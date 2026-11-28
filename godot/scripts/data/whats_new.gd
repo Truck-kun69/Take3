@@ -5,6 +5,12 @@ extends RefCounted
 ## covers it), and it can be reread from Captain Brask's page. Newest first; keep each version to a few lines.
 
 const NOTES := {
+	"0.11.6": [
+		["A new score", "Electronic music for each act that rises with the fight, brings in the boss and sinks when life runs low."],
+		["Sounds that tell things apart", "Each weapon, element hit, reaction, death and pickup has its own sound; boss attacks warn you."],
+		["Always find your hero", "No more blinking when hit, your ring shows over the pack, and danger zones no longer paint over you."],
+		["A clearer HUD", "Buffs show their names, the light meter is labelled, the streak says what it gives, and Pause has How to play."],
+	],
 	"0.11.5": [
 		["Cards you can compare", "Weapon cards show their numbers, a weapon to level is in every deal, and evolving comes about level 11."],
 		["A clearer camp", "Stations say what you can afford, wins name what they unlock, and the Shard Web lists what you can take."],

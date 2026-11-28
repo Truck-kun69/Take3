@@ -248,7 +248,8 @@ def main(build_apk=True):
                 "== the Camp", "== the coach", "== the Camp pages", "== 0.11.4 look and feel",
                 "== 0.11.4 look: light, rims, crust, albedo floor",
                 "== 0.11.5 look: enemy shots, effect colours, telegraphs, hit squash, pooled shots",
-                "== art review 2: clutter, acts, title, tone curve, accents"):
+                "== art review 2: clutter, acts, title, tone curve, accents",
+                "== adaptive music"):
         if grp in lines:
             i = lines.index(grp)
             for l in lines[i:]:
