@@ -5209,6 +5209,8 @@ func _look_vfx_tests() -> void:
 		elif d.material_override == fx.decal_mat: under += 1
 	ok(top == 2 and under >= 2 and (fx.decal_top_mat.shader.code.contains("depth_test_disabled")) and not fx.decal_mat.shader.code.contains("depth_test_disabled"),
 		"hostile telegraphs drawn over the bodies standing in them (%d), the hero's own decals under them (%d)" % [top, under])
+	ok(fx.decal_top_mat.shader.code.contains("stencil_mode read, compare_not_equal, %d;" % HeroRig.XRAY_REF),
+		"the top layer skips the hero (stencil %d): a slam on the hero repainted 84-97%% of its pixels" % HeroRig.XRAY_REF)
 	var fsh: String = (load("res://shaders/3d/foe.gdshader") as Shader).code
 	var vat_at := fsh.find("if (has_vat) {")
 	var proc_at := fsh.find("} else if (INSTANCE_CUSTOM.z < 6.5)")
