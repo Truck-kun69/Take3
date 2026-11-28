@@ -5214,6 +5214,15 @@ func _look_vfx_tests() -> void:
 	var proc_at := fsh.find("} else if (INSTANCE_CUSTOM.z < 6.5)")
 	var sq := fsh.find("VERTEX.xz *= 1.0 + hf")
 	ok(vat_at >= 0 and sq > vat_at and sq < proc_at and fsh.contains("fl * fl * 0.55;"), "animated foes squash on a hit; the hit pop eases in squares")
+	var shown := 0
+	w.inv_t = 0.5
+	w.roll_t = 0.0
+	for k in 12:
+		v.time = k * 0.01
+		v._hero(0.0)
+		if v.hero.visible: shown += 1
+	w.inv_t = 0.0
+	ok(shown == 12, "the hero stays drawn through its i-frames (%d of 12 samples; it vanished 40 ms in every 120 ms)" % shown)
 	var p0 := w._new_proj()
 	p0.prev = Vector2(5, 5)
 	w._pool.append(p0)

@@ -1357,7 +1357,10 @@ func _hero(dt: float) -> void:
 		"vel": w.vel.length(), "roll": (1.0 - w.roll_t / 0.26) if w.roll_t > 0.0 else -1.0, "jump": _hero_jp,
 		"hit": 1.0 if w.hit_t > 0.0 else 0.0, "dead": w.over and not w.won, "t": time}, dt)
 	hero.position.y += hero_y
-	hero.visible = not hide_hero and not (w.inv_t > 0.0 and w.roll_t <= 0.0 and fmod(time, 0.12) < 0.04)
+	# never blinked out: hidden 40 ms in every 120 ms of its i-frames (0.5 s after each hit, so most of a fight in a pack),
+	# the hero had no pixel at all in 2 of 7 frozen fights (and in the "fully hidden by the pack" Act IV frame of
+	# iteration 2); the i-frames show on the ring instead (FX3D._decals)
+	hero.visible = not hide_hero
 	# contact shadow under the hero on every tier (Low has no shadow maps): it shrinks and fades as the
 	# hero rises, so a jump reads as height above the ground
 	var g := ground_y(hero_p)
