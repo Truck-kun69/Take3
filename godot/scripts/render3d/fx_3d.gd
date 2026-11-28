@@ -819,6 +819,9 @@ func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner
 
 ## The hero's ring: in a pack of sixty foes (tests/combat_shot.tscn, Act I) the hero could not be told from the swarm,
 ## and the x-ray silhouette only shows where props hide them. A ring in the hero's colour and a faint pool under it.
+## The ring is drawn over the foes standing on it (decal_top_mat: no depth test, skips the hero by the stencil):
+## depth-tested, the pack hid 43-79% of it in 7 frozen fights; on top 89-97% shows and 0-2% of the hero is repainted.
+## The pool stays under the bodies (on top it washed the hero's colour over the foes beside it).
 const HERO_RING_R := 34.0
 func _decals() -> void:
 	_decal_used = 0
@@ -829,7 +832,7 @@ func _decals() -> void:
 		# the breach ring's (4.4); the soft pool under it keeps the hero's own colour
 		var rc := hc.lerp(Color.WHITE, 0.5)
 		if w.inv_t > 0.0 and w.roll_t <= 0.0: rc = hc.lerp(Color.WHITE, 0.85)    # i-frames: the ring near-white, the hero stays drawn
-		_circle(w.pp, HERO_RING_R, 1, Color(rc.r, rc.g, rc.b, 0.85), 1.0, 0.8)
+		_circle(w.pp, HERO_RING_R, 1, Color(rc.r, rc.g, rc.b, 0.85), 1.0, 0.8, false, true)
 	if w.arena_r > 0.0:
 		_circle(Vector2.ZERO, w.arena_r + 20.0, 1, Color(0.75, 0.5, 1.0, 0.8), 1.0, w.arena_r / (w.arena_r + 20.0))
 	for z in w.teles:
