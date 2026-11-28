@@ -79,7 +79,7 @@ func _ready() -> void:
 	events_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	events_lbl.add_theme_constant_override("outline_size", 5)
 	add_child(events_lbl)
-	combo_lbl = UIKit.label("", 34, UIKit.GOLD, false, "display_heavy")
+	combo_lbl = UIKit.label("", 20, UIKit.GOLD, false, "display")      # "Streak +N% XP" (it was "x364" at 34)
 	combo_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(combo_lbl)
 	# bottom: globes, action bar, experience
@@ -316,12 +316,14 @@ func _process(dt: float) -> void:
 				"eclipse", "meteor", "merchant", "forge": line += "  %ds" % ceili(ev.life)
 			et += line + "\n"
 		ev_dirty = _put("ev", events_lbl, et.strip_edges()) or ev_dirty
-	var combo_i := w.combo if w.combo >= 10 else 0
+	# the streak as what it gives: +0.2% experience a kill, at most +50% (World._step_pickups); the bare count ("x4511" at 34,
+	# in gold) was the run's kill count again and read like the hoard's multiplier
+	var combo_i := mini(50, int(w.combo * 0.2)) if w.combo >= 10 else 0
 	var combo_moved := false
 	if combo_i != _last_combo:
 		combo_moved = (_last_combo <= 0) != (combo_i <= 0)     # the streak line appeared or went
 		_last_combo = combo_i
-		_put("combo", combo_lbl, ("x%d" % combo_i) if combo_i > 0 else "")
+		_put("combo", combo_lbl, ("Streak  +%d%% XP" % combo_i) if combo_i > 0 else "")
 	if ev_dirty:
 		combo_lbl.position = Vector2(vs.x - 216 - _safe.z, events_lbl.position.y + events_lbl.get_combined_minimum_size().y + 6)
 	if boss_on and (plate_dirty or ev_dirty or combo_moved):
@@ -545,7 +547,7 @@ class Globe extends Control:
 		_liq.size = size - inset * 2.0
 		_frame.size = size
 		_val.size = size
-		_val.add_theme_font_size_override("font_size", maxi(UIKit.MIN_TEXT, int(size.x * 0.15)))     # 16 on a touch S22 (10.3 sp)
+		_val.add_theme_font_size_override("font_size", maxi(UIKit.MIN_TEXT, int(size.x * 0.21)))     # 23 on a touch S22 (was 0.15: 18, the HUD's smallest number)
 		_val.text = value_text
 		var m := _liq.material as ShaderMaterial
 		m.set_shader_parameter("fill", fill)
