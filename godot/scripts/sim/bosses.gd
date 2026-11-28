@@ -135,6 +135,7 @@ func _tyrant_windup(i: int, st: Dictionary, half: bool, guardian: bool, p: Vecto
 	st.dir = dir
 	st.s = WINDUP
 	st.atk_t = w.t                                   # the rig plays its attack clip through windup and strike
+	Sfx.play("tele_boss")                           # every wind-up (it was the arrival horn for two of six, silence for the rest)
 	match atk:
 		"cleave":
 			st.t = 0.6 if half else 0.75
@@ -150,11 +151,9 @@ func _tyrant_windup(i: int, st: Dictionary, half: bool, guardian: bool, p: Vecto
 			w.add_tele(0, w.pp, 110.0, st.t, 0.0, 22.0, true, false, -1, Color(1, 0.25, 0.3, 0.55), "a slam")
 		"summon":
 			st.t = 0.6
-			Sfx.play("boss")
 		"bell":
 			st.t = 1.3
 			w.add_tele(0, w.pp, 150.0, st.t, 0.0, 14.0, true, false, Content.El.COLD, Color(0.5, 0.95, 0.85, 0.5), "the tolling bell")
-			Sfx.play("boss")
 		"beam":
 			st.t = 1.0
 			var zb := w.add_tele(2, p, 0.0, st.t, 3.5, 6.0, true, false, -1, Color(1, 0.3, 0.9, 0.45), "the guardian's beam")
@@ -411,6 +410,7 @@ func boss_hp_frac() -> float:
 
 func on_kill(i: int, at: Vector2) -> void:
 	var f := w.sw.flags[i]
+	if (f & Swarm.F_GOBLIN) == 0: Sfx.play("boss_die")
 	var u := w.sw.uid[i]
 	if (f & Swarm.F_BOSS) != 0 and stage_uids.has(u):
 		var alive := 0

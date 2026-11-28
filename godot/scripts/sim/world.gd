@@ -1245,8 +1245,7 @@ func _lance(s: Dictionary, mul: float) -> bool:
 	for k in n:
 		var a := base + (k - (n - 1) * 0.5) * 0.2
 		_shot("lance", pp, Vector2(cos(a), sin(a)) * 640.0, float(s.dmg) * _dmg_scale("lance") * mul, 11.0, 0.95, 99, Color("fff0a0"))
-	Sfx.play("shoot", 0.7)
-	Sfx.play("thunder", 1.6, 0.35)
+	Sfx.play("w_lance")
 	return true
 
 ## Ember Mines: dropped where you stand; a foe stepping near sets one off.
@@ -1262,7 +1261,7 @@ func _mine(s: Dictionary, mul: float) -> bool:
 		var m := _shot("mine", pp + off, Vector2.ZERO, float(s.dmg) * _dmg_scale("mine") * mul, 6.0, 10.0, 0, Color("ff9a4a"), 1)
 		m.aux = float(s.rad) * stats.value("area", 1.0, wlocal["mine"])
 		live += 1
-	Sfx.play("pickup", 0.6, 0.5)
+	Sfx.play("w_mine")                    # was "pickup": no such sound, the mines were silent
 	return true
 
 ## Frost Glaive: flies out, turns, and comes home, cutting on both passes.
@@ -1275,7 +1274,7 @@ func _glaive(s: Dictionary, mul: float) -> bool:
 	for k in n:
 		var a := base + (k - (n - 1) * 0.5) * 0.5
 		_shot("glaive", pp, Vector2(cos(a), sin(a)) * 520.0, float(s.dmg) * _dmg_scale("glaive") * mul, 13.0 if weapons.glaive.evo else 10.0, 2.4, 99, Color("bfefff"), 2)
-	Sfx.play("roll", 1.3, 0.7)
+	Sfx.play("w_glaive")
 	return true
 
 ## Grave Wisps: slow seekers that find their own targets.
@@ -1286,7 +1285,7 @@ func _wisp(s: Dictionary, mul: float) -> bool:
 	for k in n:
 		var a := a0 + TAU * k / n
 		_shot("wisp", pp, Vector2(cos(a), sin(a)) * 230.0, float(s.dmg) * _dmg_scale("wisp") * mul, 5.0, 2.6, int(s.pierce) + int(stats.value("pierce", 0.0, wlocal["wisp"])), Color("a8ff8c"), 3)
-	Sfx.play("shoot", 1.5, 0.5)
+	Sfx.play("w_wisp")
 	return true
 
 ## Chain Arc: lightning that leaps from foe to foe, weakening a little at each hop.
@@ -1319,7 +1318,7 @@ func _arc(s: Dictionary, mul: float) -> bool:
 		if best < 0: break
 		i = best
 	fx.append({"k": "arc", "pos": pp, "col": Color("e2d4ff"), "life": 0.16, "t": 0.0, "pts": pts})
-	Sfx.play("thunder", 1.8, 0.4)
+	Sfx.play("w_arc")
 	return true
 
 ## Withering Aura: everything close to you takes damage on every tick.
@@ -1368,7 +1367,7 @@ func _cleave(s: Dictionary, mul: float) -> bool:
 		pts.append(pp + Vector2(cos(a), sin(a)) * r)
 	fx.append({"k": "arc", "pos": pp, "col": Color("ff8a96"), "life": 0.16, "t": 0.0, "pts": pts})
 	shatter(pp + dir * r * 0.6, r * 0.5)
-	Sfx.play("impact", 0.7, 0.9)
+	Sfx.play("w_cleave")
 	return true
 
 ## Meteor: marks a foe's position, lands a moment later.
@@ -1395,7 +1394,7 @@ func _step_meteors() -> void:
 			nova_at(m[1], float(m[2]), float(m[3]), int(m[4]), Color("ffb060"), 320.0)
 			_burst(m[1], Color("ff9a4a"), 16, 260.0)
 			shake = minf(1.0, shake + 0.12)
-			Sfx.play_at("explode", m[1])
+			Sfx.play_at("meteor", m[1])
 			meteors.remove_at(k)
 		k -= 1
 
@@ -1415,7 +1414,7 @@ func _totem(s: Dictionary, mul: float) -> bool:
 	var tot := _shot("totem", pp + face * 26.0, Vector2.ZERO, float(s.dmg) * _dmg_scale("totem") * mul, 9.0, float(s.dur), 0, Color("9fe8ff"), 4)
 	tot.aux = float(s.rate)
 	fx.append({"k": "ring", "pos": tot.pos, "r": 0.0, "max": 60.0, "col": Color("9fe8ff"), "life": 0.3, "t": 0.0})
-	Sfx.play("ice", 0.8, 0.7)
+	Sfx.play("w_totem")
 	return true
 
 func _target(max_d: float) -> int:
@@ -1667,6 +1666,9 @@ func hit(i: int, dmg: float, em: int, kdir: Vector2, kb: float, depth: int) -> v
 				_crit_stop = t
 				hitstop = maxf(hitstop, 0.025)
 				shake = minf(1.0, shake + 0.06)
+		if not crit and em > 1 and t - _hit_sfx_t > HIT_SFX_GAP:     # an element hit: fire, cold, lightning or chaos
+			_hit_sfx_t = t
+			Sfx.play("hit_fire" if (em & 2) != 0 else ("hit_cold" if (em & 4) != 0 else ("hit_light" if (em & 8) != 0 else "hit_chaos")))
 		if sw.freeze_t[i] > 0.0 and has_leg("rimeheart"):
 			dmg *= 1.2
 		if terrain.height(pp) - terrain.height(sw.pos[i]) > HIGH_GROUND:
@@ -1702,6 +1704,8 @@ func hit(i: int, dmg: float, em: int, kdir: Vector2, kb: float, depth: int) -> v
 		apply_elements(i, em, depth)
 
 const HIGH_GROUND := 24.0
+const HIT_SFX_GAP := 0.09
+var _hit_sfx_t := -9.0
 
 func _bestiary_bonus(k: int) -> float:
 	var id: String = Content.ENEMIES[k].id
@@ -1895,6 +1899,7 @@ func _react(i: int, R: Dictionary, depth: int, echo: bool) -> void:
 	if t - float(_label_t.get(R.id, -9.0)) > 0.35:       # one label per reaction kind per 0.35 s
 		_label_t[R.id] = t
 		_text(at + Vector2(0, -18), 0.0, col, 3, -1, R.name)
+		Sfx.play("react" if R.id == "thermal" else "r_" + String(R.id))
 	match R.id:
 		"septic":
 			var pay: float = sw.dot_dps(i) * maxf(sw.pois_t[i], sw.bleed_t[i]) * float(R.payout) * scale
@@ -2070,7 +2075,7 @@ func _step_special(p: Proj, dt: float) -> bool:
 			elif p.age > 0.35 and grid.nearest(p.pos, 24.0, sw) >= 0:
 				nova_at(p.pos, p.aux, p.dmg, p.el, Color("ff9a4a"), 220.0)
 				_burst(p.pos, Color("ff9a4a"), 8, 180.0)
-				Sfx.play_at("explode", p.pos)
+				Sfx.play_at("mine_pop", p.pos)
 				p.dead = true
 			return true
 		2:  # glaive: slows, turns back at the top of its arc, forgets who it cut, flies home
@@ -2280,21 +2285,22 @@ func collect(p: Dictionary) -> void:
 			gold += p.v * stats.value("gold_find", 1.0) * (2.0 if has_leg("greed") else 1.0)
 			Sfx.play("coin")
 		"heart": hp = minf(max_hp, hp + max_hp * 0.25); Sfx.play("heal")
-		"magnet": vacuum(); toast.emit("Vacuum Orb", Color("8b6bff"))
-		"frenzy": buffs.add("frenzy"); toast.emit("Overclock", Content.col(Content.BUFFS.frenzy.col))
-		"aegis": buffs.add("aegis"); toast.emit("Aegis", Color("ffd24a"))
-		"vital": buffs.add("vital"); toast.emit("Vital Surge", Color("5dff6b"))
+		"magnet": vacuum(); toast.emit("Vacuum Orb", Color("8b6bff")); Sfx.play("pick_power")
+		"frenzy": buffs.add("frenzy"); toast.emit("Overclock", Content.col(Content.BUFFS.frenzy.col)); Sfx.play("pick_power")
+		"aegis": buffs.add("aegis"); toast.emit("Aegis", Color("ffd24a")); Sfx.play("pick_power")
+		"vital": buffs.add("vital"); toast.emit("Vital Surge", Color("5dff6b")); Sfx.play("pick_power")
 		"nuke":
 			nova_at(pp, view_r, weapon_damage_base() * 9.0, (1 << Content.El.FIRE) | (1 << Content.El.PHYS), Color("e9fbff"), 380.0)
 			eshots.clear()
 			flash = 0.3; shake = 1.0
 			toast.emit("Shard Nova", Color("9fefff"))
+			Sfx.play("pick_power")
 		"item": _take_item(p.data)
 		"currency":
 			currency_run[p.data] = int(currency_run.get(p.data, 0)) + 1
 			Save.add_currency(p.data)
 			toast.emit(Content.CURRENCY[p.data].name, Content.col(Content.CURRENCY[p.data].col))
-			Sfx.play("coin")
+			Sfx.play("pick_currency")
 		"lore":
 			var id: int = int(p.data)
 			if not Save.data.lore.has(id):
@@ -2501,7 +2507,7 @@ func _on_kill(i: int) -> void:
 	var qty := stats.value("item_quantity", 1.0)
 	if elite:
 		hitstop = maxf(hitstop, 0.04)
-		Sfx.play_at("explode", at)
+		Sfx.play_at("kill_elite", at)
 		for c in 3: add_pick(at, "coin", 2.0 * (1.5 if season == "avarice" else 1.0))
 		if rng.randf() < 0.35: add_pick(at, "heart")
 		if rng.randf() < 0.4: drop_powerup(at)
@@ -2527,7 +2533,7 @@ func _on_kill(i: int) -> void:
 		add_tele(0, at, 40.0, 0.4, 3.0, 3.0, true, false, -1, Color(0.4, 1.0, 0.3, 0.35), "blight")
 	if sw.bleed[i] > 0.0 and has_leg("gorefeast"):
 		hp = minf(max_hp, hp + max_hp * 0.01)
-	Sfx.play("kill")
+	if not elite: Sfx.play("kill_big" if k == Content.E.BRUTE or k == Content.E.CHARGER or k == Content.E.BREACH else "kill")
 
 func _ethereal(k: int, at: Vector2) -> void:
 	var j := sw.add(k, at, 80.0 * lvl, 150.0, 12.0, 0.0, 0.0, Swarm.F_ALLY, 0)
