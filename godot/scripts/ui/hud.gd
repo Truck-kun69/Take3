@@ -633,6 +633,7 @@ class BuffTray extends Control:
 	const TILE := 46.0
 	const GAP := 8.0
 	const ROW := 70.0                     # a tile and its seconds under it
+	const SECS_FS := UIKit.MIN_TEXT       # seconds and stacks (they were 16: 10.2 sp on an S22)
 	var max_w := 1.0e6                    # Hud._fit_top: the room left of the timer plate and the lantern
 	func per_row() -> int:
 		return maxi(1, int((max_w + GAP) / (TILE + GAP)))
@@ -651,6 +652,7 @@ class BuffTray extends Control:
 		if w == null: return
 		var fnt := UIKit.font("num")
 		var s := TILE
+		var lfnt := UIKit.font("label")
 		var per := per_row()
 		var i := 0
 		for b in w.buffs.list:
@@ -662,11 +664,16 @@ class BuffTray extends Control:
 			var c := r.get_center()
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -12), c + Vector2(10, 0), c + Vector2(0, 12), c + Vector2(-10, 0)]), col)
 			draw_colored_polygon(PackedVector2Array([c + Vector2(0, -12), c + Vector2(10, 0), c + Vector2(0, -2)]), col.lightened(0.45))
+			# the name's first two letters: colour alone left Rift Surge / Soul Harvest and Speed Pylon / Thunderdome identical
+			var tag := String(def.name).left(2)
+			var tgw := lfnt.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT).x
+			draw_string_outline(lfnt, c + Vector2(-tgw * 0.5, 6), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT, 5, Color(0, 0, 0, 0.9))
+			draw_string(lfnt, c + Vector2(-tgw * 0.5, 6), tag, HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT, UIKit.TEXT)
 			var frac := clampf(b.t / maxf(0.01, b.dur), 0, 1)
 			draw_rect(Rect2(r.position + Vector2(5, s - 7), Vector2((s - 10) * frac, 3)), col, true)
 			var txt := "%d" % ceili(b.t)
-			draw_string_outline(fnt, r.position + Vector2(4, s + 16), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.9))
-			draw_string(fnt, r.position + Vector2(4, s + 16), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color("e8d6b0"))
+			draw_string_outline(fnt, r.position + Vector2(4, s + 17), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, SECS_FS, 4, Color(0, 0, 0, 0.9))
+			draw_string(fnt, r.position + Vector2(4, s + 17), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, SECS_FS, Color("e8d6b0"))
 			if b.stacks > 1:
-				draw_string_outline(fnt, r.position + Vector2(s - 18, 17), str(b.stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.9))
-				draw_string(fnt, r.position + Vector2(s - 18, 17), str(b.stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
+				draw_string_outline(fnt, r.position + Vector2(s - 20, 17), str(b.stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, SECS_FS, 4, Color(0, 0, 0, 0.9))
+				draw_string(fnt, r.position + Vector2(s - 20, 17), str(b.stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, SECS_FS, Color.WHITE)

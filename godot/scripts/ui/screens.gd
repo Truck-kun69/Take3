@@ -1567,6 +1567,13 @@ func show_build(w: World) -> void:
 	var bl := UIKit.label(build.strip_edges(), 16, UIKit.TEXT, true, "body")
 	bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(bl)
+	if not w.buffs.list.is_empty():                 # the HUD's tiles carry two letters; here, the names
+		v.add_child(_section("Active now"))
+		var act := []
+		for b in w.buffs.list: act.append("%s  %ds" % [Content.BUFFS[b.id].name, ceili(b.t)])
+		var al := UIKit.label("  \u00b7  ".join(act), 18, UIKit.TEXT, true, "body")
+		al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(al)
 	v.add_child(_section("This run"))
 	var m := w.metrics
 	var lines := ["Time %s  \u00b7  %d slain  \u00b7  best streak %d" % [Hud._fmt(w.t), w.kills, w.best_combo],
