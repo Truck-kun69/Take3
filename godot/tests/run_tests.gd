@@ -5218,7 +5218,7 @@ func _look_vfx_tests() -> void:
 	var vat_at := fsh.find("if (has_vat) {")
 	var proc_at := fsh.find("} else if (INSTANCE_CUSTOM.z < 6.5)")
 	var sq := fsh.find("VERTEX.xz *= 1.0 + hf")
-	ok(vat_at >= 0 and sq > vat_at and sq < proc_at and fsh.contains("fl * fl * 0.55;"), "animated foes squash on a hit; the hit pop eases in squares")
+	ok(vat_at >= 0 and sq > vat_at and sq < proc_at and fsh.contains("fl * fl * 0.25;"), "animated foes squash on a hit; the hit pop eases in squares")
 	var shown := 0
 	w.inv_t = 0.5
 	w.roll_t = 0.0

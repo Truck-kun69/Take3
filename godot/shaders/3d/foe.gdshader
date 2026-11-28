@@ -234,8 +234,11 @@ void fragment() {
 	float fl = clamp(v_custom.y * 10.0, 0.0, 1.0);
 	// short, curved hit pop in one flat warm tone (it used to be base x2, which amplified every facet and
 	// noise detail into bright dots; a hammered crowd read as confetti; found by bisecting the shader). Squared, not
-	// cubed: cubed, four frames after a hit (60 fps) only 4-13% of a foe's pixels still differed by 5 dE00
-	em += vec3(0.95, 0.72, 0.6) * fl * fl * 0.55;
+	// cubed: cubed, four frames after a hit (60 fps) only 4-13% of a foe's pixels still differed by 5 dE00. At 0.25, not
+	// 0.55: the pack a Warden or an Emberwitch hits non-stop (20-38 of 65-70 foes mid-pop in a frozen fight) sat at
+	// L* 82-87, C* 11-20 round the hero (38-62 / 29-59 without the pop), the hero 11.6 dE00 from it; at 0.25 L* 67,
+	// C* 20, 16.8 dE00, and 97% / 72% of a struck foe's pixels still change at the peak / four frames on (98 / 85)
+	em += vec3(0.95, 0.72, 0.6) * fl * fl * 0.25;
 	if (corpse) {
 		// crumble from the edges, glowing at the burn line, then gone
 		base *= 0.4 * (1.0 - 0.6 * v_custom.y);
