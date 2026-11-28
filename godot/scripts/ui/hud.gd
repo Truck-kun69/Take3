@@ -451,11 +451,15 @@ func _lantern() -> void:
 		var pc := Color("ffd27a") if not w.prophecy_done else Color("8aff9a")
 		var ptx := ("%s  %d/%d" % [Content.PROPHECIES[w.prophecy.id].name.to_upper(), int(pr.x), int(pr.y)]) if not w.prophecy_done else "PROPHECY FULFILLED"
 		_small(f4, Vector2(bar.position.x, bar.end.y + 36.0), ptx, pc)      # 20 under the hoard's line at the 18 floor
-	if eng:
-		var f2 := UIKit.font("label")
-		var et := "ENGULFED"
-		var ew := f2.get_string_size(et, HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT).x     # measured at the size _small draws
-		_small(f2, Vector2(fc.x - 14.0 - ew, bar.end.y - 1.0), et, Color(0.8, 0.68, 1.0, 0.6 + 0.4 * pulse))
+	# the meter's name: "LIGHT" while lit (the bar was unnamed until it fell under the line), "ENGULFED" under it
+	var f2 := UIKit.font("label")
+	var et := lantern_word()
+	var ew := f2.get_string_size(et, HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT).x     # measured at the size _small draws
+	_small(f2, Vector2(fc.x - 14.0 - ew, bar.end.y - 1.0), et, Color(0.8, 0.68, 1.0, 0.6 + 0.4 * pulse) if eng else Color(col, 0.9))
+
+## The lantern's word: "ENGULFED" under the line, else "LIGHT" (the name Brask's notes give it).
+func lantern_word() -> String:
+	return "ENGULFED" if w != null and w.light < World.LIGHT_ENGULF else "LIGHT"
 
 
 const LANTERN_W := 150.0
