@@ -253,10 +253,8 @@ func _process(dt: float) -> void:
 		xp_bar.position = Vector2(xl, vs.y - 26 - m.w)
 		xp_bar.size = Vector2(maxf(60.0, xr - xl), 16)
 		pause_btn.position = Vector2(vs.x - PAUSE_SIDE - 12 - m.z, 10 + m.y)
-		buffs.position = Vector2(14 + m.x, 12 + m.y)
 		buffs.size = Vector2(vs.x * 0.35, 60)
-		events_lbl.size = Vector2(minf(360, vs.x * 0.4), 0)
-		events_lbl.position = Vector2(vs.x - events_lbl.size.x - 16 - m.z, PAUSE_SIDE + 22 + m.y)       # under the pause button
+		events_lbl.size = Vector2(minf(360, vs.x * 0.4), 0)          # placed with the plate (_fit_top)
 		combo_lbl.size = Vector2(200, 0)
 		banner_box.pivot_offset = Vector2(vs.x * 0.5, 40.0)
 		banner_box.size = Vector2(vs.x, 0)
@@ -293,6 +291,7 @@ func _process(dt: float) -> void:
 	if plate_dirty:
 		top_plate.size = Vector2(0, 0)
 		top_plate.position = Vector2((vs.x - top_plate.get_combined_minimum_size().x) * 0.5, 8 + _safe.y)
+		_fit_top(vs)
 	var bf := w.bosses.boss_hp_frac()
 	var boss_on := bf >= 0.0
 	if boss_on != boss_box.visible:
@@ -302,13 +301,9 @@ func _process(dt: float) -> void:
 		boss_bar.value = bf
 		var nm := "Rift Guardian" if w.mode == "rift" else ("The Shard Herald" + ("   ·   Enraged" if w.bosses.H.get("enraged", false) else "   ·   Phase %d" % w.bosses.herald_phase()) if w.mode == "pinnacle" else String(Story.act(w.stage).boss_name))
 		_put("bn", boss_name, nm.to_upper())
-		if plate_dirty:
-			var bwid := minf(vs.x * 0.5, 640.0)
-			boss_box.size = Vector2(bwid, 0)
-			boss_box.position = Vector2((vs.x - bwid) * 0.5, top_plate.position.y + top_plate.get_combined_minimum_size().y + 6)
 	# running events: rebuilt four times a second (they show whole seconds and counts)
 	_ev_t -= dt
-	var ev_dirty := relayout
+	var ev_dirty := relayout or plate_dirty               # _fit_top may have moved the event list
 	if _ev_t <= 0.0 or relayout:
 		_ev_t = 0.25
 		var et := ""
@@ -322,11 +317,15 @@ func _process(dt: float) -> void:
 			et += line + "\n"
 		ev_dirty = _put("ev", events_lbl, et.strip_edges()) or ev_dirty
 	var combo_i := w.combo if w.combo >= 10 else 0
+	var combo_moved := false
 	if combo_i != _last_combo:
+		combo_moved = (_last_combo <= 0) != (combo_i <= 0)     # the streak line appeared or went
 		_last_combo = combo_i
 		_put("combo", combo_lbl, ("x%d" % combo_i) if combo_i > 0 else "")
 	if ev_dirty:
 		combo_lbl.position = Vector2(vs.x - 216 - _safe.z, events_lbl.position.y + events_lbl.get_combined_minimum_size().y + 6)
+	if boss_on and (plate_dirty or ev_dirty or combo_moved):
+		_place_boss(vs)
 	# banner and toasts
 	var a := 0.0
 	if banner_time > 0.0:
@@ -410,11 +409,8 @@ func _small(f: Font, p: Vector2, txt: String, c: Color) -> void:
 ## toward violet as it fades; below the Engulfed line it pulses and the flame shrinks to an ember.
 func _lantern() -> void:
 	if w.mode == "pinnacle": return
-	var tp := top_plate.position
-	var th := top_plate.get_combined_minimum_size().y
-	var wid := 150.0
-	var at := Vector2(tp.x - wid - 28.0, tp.y + th * 0.5 + 6.0)
-	if at.x < 230.0: at = Vector2(tp.x + top_plate.get_combined_minimum_size().x * 0.5 - wid * 0.5 + 10.0, tp.y + th + 8.0)   # narrow screens: under the plate
+	var wid := LANTERN_W
+	var at := lantern_at()
 	var l: float = w.light
 	var eng := l < World.LIGHT_ENGULF
 	var pulse := 0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.009)
@@ -458,6 +454,61 @@ func _lantern() -> void:
 		var et := "ENGULFED"
 		var ew := f2.get_string_size(et, HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT).x     # measured at the size _small draws
 		_small(f2, Vector2(fc.x - 14.0 - ew, bar.end.y - 1.0), et, Color(0.8, 0.68, 1.0, 0.6 + 0.4 * pulse))
+
+
+const LANTERN_W := 150.0
+var _word_w := -1.0
+## The width the lantern keeps left of its flame for its word ("ENGULFED", the longest, at the small-text size).
+func lantern_word_w() -> float:
+	if _word_w < 0.0: _word_w = UIKit.font("label").get_string_size("ENGULFED", HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT).x
+	return _word_w
+
+## Where the lantern's bar starts (its left end, mid-height): left of the timer plate, or under it on a narrow (upright)
+## screen, there shifted right so its word clears the plate's left edge (the buff tray uses the room left of the plate).
+func lantern_at() -> Vector2:
+	var tp := top_plate.position
+	var ps := top_plate.get_combined_minimum_size()
+	var at := Vector2(tp.x - LANTERN_W - 28.0, tp.y + ps.y * 0.5 + 6.0)
+	if at.x < 230.0:
+		at = Vector2(maxf(tp.x + ps.x * 0.5 - LANTERN_W * 0.5 + 10.0, tp.x + lantern_word_w() + 31.0), tp.y + ps.y + 18.0)   # 18 under: at 8 a full flame (21 tall) reached 9 units into the plate
+	return at
+
+## All the lantern draws (its word, flame and bar, the hoard and prophecy lines under it); empty when it is not drawn.
+func lantern_rect() -> Rect2:
+	if w == null or w.mode == "pinnacle": return Rect2()
+	var at := lantern_at()
+	var x0 := at.x - 31.0 - lantern_word_w()
+	return Rect2(x0, at.y - 21.0, at.x + LANTERN_W + 2.0 - x0, 69.0)
+
+## The top band kept apart (the review's S22 probe at x1.125: upright, a third buff tile drew over the timer, and in a
+## boss fight the lantern and its lines over the boss's name and bar; sideways the prophecy line over the boss name):
+## the buff tray wraps before the plate and the lantern; upright the event list starts under the lantern.
+func _fit_top(vs: Vector2) -> void:
+	var lr := lantern_rect()
+	var x0 := 14.0 + _safe.x
+	var stop := top_plate.position.x
+	if lr.size.x > 0.0: stop = minf(stop, lr.position.x)
+	buffs.position = Vector2(x0, 12.0 + _safe.y)
+	buffs.max_w = maxf(BuffTray.TILE, stop - 8.0 - x0)
+	var ex := vs.x - events_lbl.size.x - 16.0 - _safe.z
+	var ey := PAUSE_SIDE + 22.0 + _safe.y                              # under the pause button
+	if lr.size.x > 0.0 and lr.end.x + 8.0 > ex: ey = maxf(ey, lr.end.y + 6.0)
+	events_lbl.position = Vector2(ex, ey)
+
+## The boss's name and bar: centred under the plate, and under the lantern, the event list or the streak where one of
+## them shares its columns (by more than a sliver: sideways the event list's box reaches 3 units into them).
+func _place_boss(vs: Vector2) -> void:
+	var bwid := minf(vs.x * 0.5, 640.0)
+	var bx := (vs.x - bwid) * 0.5
+	var y := top_plate.position.y + top_plate.get_combined_minimum_size().y + 6.0
+	# the event list wraps (its minimum width is 0) and the streak is right-aligned: their boxes are their set widths
+	var ev := Rect2(events_lbl.position, Vector2(events_lbl.size.x, events_lbl.get_combined_minimum_size().y)) if events_lbl.text != "" else Rect2()
+	var cb := Rect2(combo_lbl.position, Vector2(combo_lbl.size.x, combo_lbl.get_combined_minimum_size().y)) if combo_lbl.text != "" else Rect2()
+	for r: Rect2 in [lantern_rect(), ev, cb]:
+		if r.size.x <= 0.0 or r.size.y <= 0.0 or r.position.y > y + 60.0: continue
+		if minf(r.end.x, bx + bwid) - maxf(r.position.x, bx) > 24.0: y = maxf(y, r.end.y + 4.0)
+	boss_box.size = Vector2(bwid, 0)
+	boss_box.position = Vector2(bx, y)
 
 
 ## Liquid globe with the bronze frame and a value in the num face.
@@ -577,6 +628,18 @@ class ActionBar extends Control:
 class BuffTray extends Control:
 	var w: World
 	var tex: Texture2D
+	const TILE := 46.0
+	const GAP := 8.0
+	const ROW := 70.0                     # a tile and its seconds under it
+	var max_w := 1.0e6                    # Hud._fit_top: the room left of the timer plate and the lantern
+	func per_row() -> int:
+		return maxi(1, int((max_w + GAP) / (TILE + GAP)))
+	## What the tray draws, from its position (canvas units).
+	func tray_size() -> Vector2:
+		var n: int = w.buffs.list.size() if w != null else 0
+		if n == 0: return Vector2.ZERO
+		var per := per_row()
+		return Vector2(mini(n, per) * (TILE + GAP) - GAP, (ceili(float(n) / per) - 1) * ROW + TILE + 20.0)
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tex = UIKit.tex("slot")
@@ -585,11 +648,13 @@ class BuffTray extends Control:
 	func _draw() -> void:
 		if w == null: return
 		var fnt := UIKit.font("num")
-		var s := 46.0
-		var x := 0.0
+		var s := TILE
+		var per := per_row()
+		var i := 0
 		for b in w.buffs.list:
 			var def: Dictionary = Content.BUFFS[b.id]
-			var r := Rect2(Vector2(x, 0), Vector2(s, s))
+			var r := Rect2(Vector2((i % per) * (s + GAP), floorf(float(i) / per) * ROW), Vector2(s, s))
+			i += 1
 			draw_texture_rect(tex, r, false)
 			var col := Content.col(def.col)
 			var c := r.get_center()
@@ -603,4 +668,3 @@ class BuffTray extends Control:
 			if b.stacks > 1:
 				draw_string_outline(fnt, r.position + Vector2(s - 18, 17), str(b.stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, 4, Color(0, 0, 0, 0.9))
 				draw_string(fnt, r.position + Vector2(s - 18, 17), str(b.stacks), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color.WHITE)
-			x += s + 8
