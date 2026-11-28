@@ -1531,6 +1531,7 @@ func show_pause(w: World) -> void:
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(b)
 	v.add_child(row)
+	v.add_child(UIKit.button("How to play", func(): show_howto(w), 54))     # Brask's notes, mid-run (they were only at the Camp)
 	var row2 := _grid(2, 8)
 	# leaving or restarting ends the run unbanked (World.end_run): the hoard is lost, which "you keep the gold" hid
 	var rb := UIKit.button("Restart Run", func(): confirm("Restart this run?", "You keep the gold and Echoes it has earned so far, and start the same run again." + hoard_loss(w), "Restart", "restart"), 54)
@@ -1544,6 +1545,19 @@ func show_pause(w: World) -> void:
 		var cl := UIKit.label(ctext, 16, Color("ffa15a"), true, "italic")
 		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(cl)
+
+## Pause > How to play: Captain Brask's drill notes (CampPages.HOW_TO) over the paused run. The coach says each thing
+## once; these notes were only at the Camp, which a run reaches only by ending it. Back returns to the pause page.
+func show_howto(w: World) -> void:
+	var v := _open(900)
+	_title(v, "How to play", "Captain Brask's notes. The run waits.")
+	var tint := Color(String(CampPages.NPCS.brask.col))
+	for e in CampPages.HOW_TO:
+		var col := UIKit.vbox(2)
+		col.add_child(UIKit.label(String(e[0]), 19, Color("cfe8c0"), false, "display"))
+		col.add_child(UIKit.label(CampPages.how_to_line(String(e[1])), 18, UIKit.TEXT, true, "italic"))
+		v.add_child(CampPages._row(col, null, tint))
+	UIKit.foot(v).add_child(UIKit.button("Back", func(): show_pause(w), 52))
 
 ## " Your unbanked hoard (N) is lost." while the run holds one; "" else.
 static func hoard_loss(w: World) -> String:

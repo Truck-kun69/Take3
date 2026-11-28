@@ -581,6 +581,10 @@ const HOW_TO := [
 	["Loot and the Camp", "Champions and bosses drop gear. Equip and craft it in Gear. At the Camp: temper weapons, fuse and salvage gear, and trade."],
 ]
 
+## A drill note as this exile plays it: left-handed, the stick is on the right half (as the coach's prompt says).
+static func how_to_line(t: String) -> String:
+	return t.replace("the left half", "the right half") if bool(Save.opt("left_handed")) else t
+
 static func show_drill(s: Screens) -> void:
 	var v := s._open(940)
 	s.parent_page = "camp"
@@ -590,7 +594,7 @@ static func show_drill(s: Screens) -> void:
 	for e in HOW_TO:
 		var left := UIKit.vbox(2)
 		left.add_child(UIKit.label(String(e[0]), 19, Color("cfe8c0"), false, "display"))
-		left.add_child(UIKit.label(String(e[1]), 15, UIKit.TEXT, true, "italic"))
+		left.add_child(UIKit.label(how_to_line(String(e[1])), 15, UIKit.TEXT, true, "italic"))
 		v.add_child(_row(left, null, Color(String(NPCS.brask.col))))
 	var wl := UIKit.vbox(2)
 	wl.add_child(UIKit.label("What's new", 19, Color("cfe8c0"), false, "display"))
