@@ -36,6 +36,7 @@ func _ready() -> void:
 		_gate_p01_tests()
 		_tyrant_fsm_tests()
 		_audio_tests()
+		await _music_tests()
 		_height_tests()
 		_interp_tests()
 		_vat_tests()
@@ -72,6 +73,9 @@ func _ready() -> void:
 	elif "voice" in args:
 		_voice_tests()
 		_pack_tests()
+		await _music_tests()
+	elif "music" in args:
+		await _music_tests()
 	elif "alpha10" in args:
 		await _alpha10_tests()
 	elif "ops" in args:
@@ -889,6 +893,96 @@ func _audio_tests() -> void:
 		var p2 := Sfx._pitch("gem", 1.0, 100400)
 		var p3 := Sfx._pitch("gem", 1.0, 101000)
 		ok(is_equal_approx(p0, 1.0) and is_equal_approx(p1, pow(2.0, 1.0 / 12.0)) and is_equal_approx(p2, pow(2.0, 2.0 / 12.0)) and is_equal_approx(p3, 1.0), "gem pickups climb a semitone each and reset after a 0.45 s gap")
+
+## 0.11.6: the adaptive score. Per act four 64 s stems (bed, pulse, drive, boss) in one AudioStreamSynchronized;
+## MusicDirector.targets() maps a state to layer volumes and a low-pass (pure: no audio device needed).
+func _vnear(a: Array, b: Array, eps: float = 0.003) -> bool:
+	if a.size() != b.size(): return false
+	for i in a.size():
+		if absf(float(a[i]) - float(b[i])) > eps: return false
+	return true
+
+func _music_tests() -> void:
+	print("== adaptive music")
+	for a in 5:
+		var lens := []
+		var loops := true
+		for k in MusicDirector.STEMS:
+			var p := "res://audio/music/%d_%s.ogg" % [a, k]
+			var st: AudioStream = load(p) if ResourceLoader.exists(p) else null
+			lens.append(st.get_length() if st != null else 0.0)
+			loops = loops and st is AudioStreamOggVorbis and (st as AudioStreamOggVorbis).loop
+		ok(MusicDirector.has_act(a) and lens.min() > 63.99 and lens.max() < 64.01, "act %d: four stems of 64 s (%s)" % [a, str(lens)])
+		ok(lens.max() - lens.min() < 0.0005, "act %d: the stems are of equal length (spread %.5f s)" % [a, lens.max() - lens.min()])
+		ok(loops, "act %d: every stem is imported looping" % a)
+	var sy := MusicDirector.build(2)
+	ok(sy.stream_count == 4 and sy.get_sync_stream(3) != null, "an act builds into one synchronised stream of four")
+	ok(ResourceLoader.exists("res://audio/music/stinger_win.ogg") and ResourceLoader.exists("res://audio/music/stinger_lose.ogg"), "win and lose stingers ship")
+	ok(not ResourceLoader.exists("res://audio/music/0.ogg"), "the old single loops are gone")
+	var calm: Dictionary = MusicDirector.targets({"mode": "calm"})
+	ok(_vnear(calm.vol, [1.5, 0.0, 0.0, 0.0]) and float(calm.lp) >= 20000.0, "title and Camp: the bed alone, no low-pass")
+	var quiet: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 0.0, "hp_frac": 1.0})
+	ok(_vnear(quiet.vol, [1.0, 0.85, 0.25, 0.0]), "a quiet run: the bed and the pulse, the drums low %s" % str(quiet.vol))
+	var press: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 1.0, "hp_frac": 1.0})
+	ok(_vnear(press.vol, [1.0, 0.85, 1.0, 0.0]), "pressure brings the drums and bass in full %s" % str(press.vol))
+	var mono := true
+	var last := -1.0
+	for k in 11:
+		var d := float(MusicDirector.targets({"mode": "run", "pressure": k / 10.0}).vol[2])
+		mono = mono and d >= last
+		last = d
+	ok(mono, "the drive layer rises with the pressure, never dips")
+	var bs: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 0.2, "boss": true, "hp_frac": 1.0})
+	ok(_vnear(bs.vol, [1.0, 0.55, 1.0, 1.0]), "a boss up: the boss layer, the drive full, the pulse eased %s" % str(bs.vol))
+	var low: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 1.0, "hp_frac": 0.15})
+	ok(_vnear(low.vol, [1.15, 0.1275, 0.2, 0.0]) and absf(float(low.lp) - 700.0) < 1.0, "low life: down to the bed, the low-pass shut %s %.0f Hz" % [str(low.vol), float(low.lp)])
+	var dark: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 1.0, "hp_frac": 1.0, "dark": 1.0})
+	ok(_vnear(dark.vol, low.vol) and absf(float(dark.lp) - 700.0) < 1.0, "the dark (Engulfed) ducks like low life")
+	var half: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 0.5, "hp_frac": 0.5})
+	ok(float(half.lp) >= 20000.0, "half life: no duck yet")
+	ok(_vnear(MusicDirector.targets({"mode": "off"}).vol, [0, 0, 0, 0]) and _vnear(MusicDirector.targets({"mode": "end"}).vol, [0, 0, 0, 0]), "off and the run's end: the stems silent")
+	ok(is_equal_approx(MusicDirector.pressure_of(4, 0, 0.0), 0.0) and is_equal_approx(MusicDirector.pressure_of(30, 0, 0.0), 1.0) and is_equal_approx(MusicDirector.pressure_of(4, 2, 0.0), 0.7), "pressure: 4 foes near is calm, 30 is full, two elites add 0.7")
+	# the live director, stepped by hand: a change of mode is a fade; the same act is never rebuilt (restarted)
+	var sv: bool = bool(Save.data.options.sound)
+	var sf: bool = bool(Save.data.options.get("sfx_safe", false))
+	Save.data.options.sound = true
+	Save.data.options.sfx_safe = false
+	var md := MusicDirector.new()
+	add_child(md)
+	md.calm()
+	md.step(1.0 / 60.0)
+	var first := md.sync
+	for f in 300: md.step(1.0 / 60.0)
+	ok(md.act == 0 and absf(float(md.vol[0]) - 1.5) < 0.05 and float(md.vol[1]) < 0.01, "calm: the bed fades up alone (%.2f)" % float(md.vol[0]))
+	md.run(0, null)
+	for f in 420: md.step(1.0 / 60.0)
+	ok(md.sync == first and md.sync != null, "title to an Act I run: the same stream plays on (no restart)")
+	ok(absf(float(md.vol[1]) - 0.85) < 0.05 and float(md.vol[3]) < 0.01, "a run: the pulse comes in (%.2f), no boss layer" % float(md.vol[1]))
+	ok(is_equal_approx(md.player.volume_db, linear_to_db(float(Save.opt("music_volume")) * MusicDirector.GAIN * md._master)), "the Music volume option sets the player's level")
+	md.run(3, null)
+	for f in 120: md.step(1.0 / 60.0)
+	ok(md.act == 3 and md.sync != first, "a new act swaps the stream once the player has faded")
+	# the CPU cost: the per-frame step with a real fight sensed four times a second
+	var w := _world({"mode": "campaign", "hero": 0, "stage": 0, "seed": 7})
+	w.stats.set_source("t", [["max_hp", "add", 1e7]]); w.hp = 1e7
+	for f in 600: w.step(1.0 / 60.0)
+	for k in 120: w.spawn_foe(Content.E.GRUNT, w.pp + Vector2.from_angle(TAU * k / 120.0) * (60.0 + (k % 5) * 35.0), 0)
+	w.step(1.0 / 60.0)
+	md.run(0, w)
+	var t0 := Time.get_ticks_usec()
+	for f in 3000: md.step(1.0 / 60.0)
+	var per := float(Time.get_ticks_usec() - t0) / 3000.0
+	var t1 := Time.get_ticks_usec()
+	for f in 500: MusicDirector.sense(w)
+	var per_sense := float(Time.get_ticks_usec() - t1) / 500.0
+	print("  music director: %.1f us per frame (sense %.1f us at 4 Hz; %d foes near, pressure %.2f)" % [per, per_sense, int(md.state.get("near", 0)), md.press])
+	ok(per < 60.0, "the director costs under 60 us a frame (%.1f us)" % per)
+	ok(md.press > 0.8 and int(md.state.get("near", 0)) >= 30, "a crowd around the hero raises the pressure (%.2f)" % md.press)
+	md.off()
+	md.queue_free()
+	Save.data.options.sound = sv
+	Save.data.options.sfx_safe = sf
+	await get_tree().process_frame
 
 ## A spot facing a cliff band: walkable here, walkable 150-200 units ahead, a cliff cell in between.
 func _find_cliff_crossing(w: World) -> Array:

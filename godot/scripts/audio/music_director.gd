@@ -1,0 +1,256 @@
+class_name MusicDirector
+extends Node
+## The adaptive score (tools/audio/synth_music.py). Per act, four synchronised 64 s stems in one
+## AudioStreamSynchronized, played by one AudioStreamPlayer on the Music bus:
+##   bed    somber pad and drone: alone on the title and in the Camp
+##   pulse  the high arpeggio: in with every run
+##   drive  drums and bass: with the pressure (foes close to the hero, elites near, recent hurt)
+##   boss   the boss layer: while a boss is up
+## Low life or the dark ducks everything to the bed and closes a low-pass on the Music bus. Every change is a fade of
+## the stems' volumes: the stream starts once and plays on, never restarted by a change of mix. Only a change of act
+## swaps the stream, after the player has faded out. The run's end plays a stinger (music/stinger_win|lose.ogg) over
+## the faded stems, then the bed comes back. The pure part, targets(), is what the tests check.
+## Volumes: the player is at music_volume x GAIN (the stems are mastered for -15 LUFS at full mix, so the run sits near
+## -21 LUFS in game). VoiceBank ducks the Music bus itself; the director only touches its player, the stems and the
+## low-pass effect it adds to the Music bus, so the two never fight. Off with sound off and on the Safe sound engine.
+
+const STEMS := ["bed", "pulse", "drive", "boss"]
+const DIR := "res://audio/music/"
+const GAIN := 0.5
+const STINGER_GAIN := 1.0
+const TAU_IN := 1.4               # seconds: a layer rising (time constant of the fade)
+const TAU_OUT := 2.2              # a layer falling
+const TAU_BOSS := 0.5             # the boss layer arriving
+const TAU_MASTER := 0.35          # the whole player (act switch, run end)
+const LP_OPEN := 20000.0
+const LP_SHUT := 700.0
+const SENSE_DT := 0.25            # the fight is sampled four times a second
+const NEAR_R := 260.0
+const END_HOLD := 5.0             # seconds of stinger before the bed returns
+
+var player: AudioStreamPlayer
+var stinger_player: AudioStreamPlayer
+var sync: AudioStreamSynchronized
+var act := -1                     # the act whose stems are loaded
+var mode := "off"                 # "off", "calm", "run", "end"
+var w: World
+var vol := [0.0, 0.0, 0.0, 0.0]   # smoothed linear volumes per stem
+var lp := LP_OPEN
+var press := 0.0                  # smoothed pressure 0..1
+var state := {}                   # the last sensed state (targets() input)
+var _master := 0.0
+var _want_act := -1
+var _sense_t := 0.0
+var _end_t := 0.0
+var _last_sting := -100000
+var _lpf: AudioEffectLowPassFilter
+var _lp_bus := -1
+var _lp_idx := -1
+var _stingers := {}
+var _applied := [-1.0, -1.0, -1.0, -1.0]
+
+func _ready() -> void:
+	player = AudioStreamPlayer.new()
+	player.bus = &"Music"
+	add_child(player)
+	stinger_player = AudioStreamPlayer.new()
+	stinger_player.bus = &"Music"
+	add_child(stinger_player)
+
+## The stems of one act exist (the game falls back to the old ambience when they do not).
+static func has_act(a: int) -> bool:
+	for k in STEMS:
+		if not ResourceLoader.exists(DIR + "%d_%s.ogg" % [a, k]): return false
+	return true
+
+## The four stems as one synchronised stream, each looping (equal lengths keep them locked).
+static func build(a: int) -> AudioStreamSynchronized:
+	var s := AudioStreamSynchronized.new()
+	s.stream_count = STEMS.size()
+	for i in STEMS.size():
+		var st: AudioStream = load(DIR + "%d_%s.ogg" % [a, STEMS[i]])
+		if st is AudioStreamOggVorbis: (st as AudioStreamOggVorbis).loop = true
+		s.set_sync_stream(i, st)
+		s.set_sync_stream_volume(i, -80.0)
+	return s
+
+## Layer volumes (linear: bed, pulse, drive, boss) and the low-pass cutoff for a state.
+##   mode "calm": the bed alone, lifted (nothing else plays on the title)
+##   mode "run": bed + pulse; the drive follows pressure 0..1; a boss up brings the boss layer, the drive full and
+##     the pulse eased back
+##   danger (life under 35%, or the dark: Engulfed, an Eclipse) fades all but the bed and shuts the low-pass
+##   anything else ("off", "end"): silent
+static func targets(s: Dictionary) -> Dictionary:
+	var m := String(s.get("mode", "off"))
+	if m == "calm": return {"vol": [1.5, 0.0, 0.0, 0.0], "lp": LP_OPEN}
+	if m != "run": return {"vol": [0.0, 0.0, 0.0, 0.0], "lp": LP_OPEN}
+	var p := clampf(float(s.get("pressure", 0.0)), 0.0, 1.0)
+	var pulse := 0.85
+	var drive := 0.25 + 0.75 * smoothstep(0.0, 1.0, p)
+	var bl := 0.0
+	if bool(s.get("boss", false)):
+		pulse = 0.55; drive = 1.0; bl = 1.0
+	var low := clampf((0.35 - float(s.get("hp_frac", 1.0))) / 0.2, 0.0, 1.0)
+	var danger := maxf(low, clampf(float(s.get("dark", 0.0)), 0.0, 1.0))
+	pulse *= 1.0 - 0.85 * danger
+	drive *= 1.0 - 0.8 * danger
+	bl *= 1.0 - 0.5 * danger
+	return {"vol": [1.0 + 0.15 * danger, pulse, drive, bl], "lp": LP_OPEN * pow(LP_SHUT / LP_OPEN, danger)}
+
+## Pressure from a crowd count, elites near and recent damage (a share of max life).
+static func pressure_of(near: int, elites: int, hurt_share: float) -> float:
+	return clampf(clampf((near - 4) / 26.0, 0.0, 1.0) + 0.35 * mini(elites, 2) + clampf(hurt_share * 2.0, 0.0, 0.5), 0.0, 1.0)
+
+static func audible() -> bool:
+	return bool(Save.opt("sound")) and not bool(Save.opt("sfx_safe"))
+
+# ---------------------------------------------------------------- what the game calls
+## The title and the Camp: the bed of the act already loaded (no restart), else Act I's.
+func calm() -> bool:
+	w = null
+	mode = "calm"
+	return _want(act if act >= 0 else 0)
+
+## A run starts: its act's stems (the stream is swapped only when the act changes).
+func run(stage: int, world: World) -> bool:
+	w = world
+	press = 0.0
+	_sense_t = 0.0
+	state = {"mode": "run", "pressure": 0.0}
+	mode = "run"
+	return _want(stage)
+
+## The run is over: the stems fade out under a stinger, then the bed returns. False when no stinger can play (the
+## caller keeps its own sound).
+func sting(win: bool) -> bool:
+	if not audible() or float(Save.opt("music_volume")) <= 0.001: return false
+	var k := "win" if win else "lose"
+	if not _stingers.has(k):
+		var p := DIR + "stinger_%s.ogg" % k
+		if not ResourceLoader.exists(p): return false
+		_stingers[k] = load(p)
+	var now := Time.get_ticks_msec()
+	if now - _last_sting > 6000:                       # a boss victory and the run's end a moment later: one stinger
+		_last_sting = now
+		stinger_player.stream = _stingers[k]
+		stinger_player.volume_db = linear_to_db(maxf(0.0001, float(Save.opt("music_volume")) * STINGER_GAIN))
+		stinger_player.play()
+	w = null
+	mode = "end"
+	_end_t = END_HOLD
+	return true
+
+func off() -> void:
+	mode = "off"
+	w = null
+	if player.playing: player.stop()
+	stinger_player.stop()
+	_master = 0.0
+	_set_lp(LP_OPEN)
+
+func apply_options() -> void:
+	if not audible():
+		if player.playing: player.stop()
+		stinger_player.stop()
+		_master = 0.0
+	_apply_volume()
+
+func _want(a: int) -> bool:
+	if not has_act(a): return false
+	_want_act = a
+	return true
+
+# ---------------------------------------------------------------- every frame
+func _process(dt: float) -> void:
+	step(dt)
+
+func step(dt: float) -> void:
+	if not audible() or mode == "off" or _want_act < 0:
+		if player.playing and _master <= 0.001: player.stop()
+		_master = move_toward(_master, 0.0, dt * 4.0)
+		_apply_volume()
+		return
+	if mode == "end":
+		_end_t -= dt
+		if _end_t <= 0.0:
+			mode = "calm"
+	if mode == "run" and w != null:
+		_sense_t -= dt
+		if _sense_t <= 0.0:
+			_sense_t = SENSE_DT
+			state = sense(w)
+		var raw := float(state.get("raw", 0.0))
+		press += (raw - press) * (1.0 - exp(-dt / (0.7 if raw > press else 4.0)))   # quick to rise, slow to calm
+		state["pressure"] = press
+	var s := state if mode == "run" else {"mode": mode}
+	var tg := targets(s)
+	# the act: swap the stream only once the player is silent
+	var ready := act == _want_act and sync != null
+	if not ready:
+		_master = move_toward(_master, 0.0, dt / TAU_MASTER)
+		if _master <= 0.001 or not player.playing:
+			player.stop()
+			sync = build(_want_act)
+			act = _want_act
+			player.stream = sync
+			for i in 4:
+				vol[i] = 0.0
+				_applied[i] = -1.0
+			player.play()
+			Diag.first("music act %d" % act)
+	else:
+		if not player.playing: player.play()
+		var mt := 0.0 if mode == "end" else 1.0
+		_master += (mt - _master) * (1.0 - exp(-dt / TAU_MASTER))
+	for i in 4:
+		var t: float = tg.vol[i]
+		var tau := TAU_BOSS if (i == 3 and t > vol[i]) else (TAU_IN if t > vol[i] else TAU_OUT)
+		vol[i] += (t - vol[i]) * (1.0 - exp(-dt / tau))
+		if absf(vol[i] - t) < 0.002: vol[i] = t
+	lp += (float(tg.lp) - lp) * (1.0 - exp(-dt / 0.6))
+	_apply_volume()
+	_apply_stems()
+	_set_lp(lp)
+
+## The fight around the hero (four times a second): foes near, elites near, recent hurt, life, the dark, a boss up.
+static func sense(world: World) -> Dictionary:
+	var c := world.grid.query(world.pp, NEAR_R, world.sw)
+	var elites := 0
+	var near := 0
+	for q in c:
+		var i: int = world.grid.results[q]
+		if i >= world.sw.n or (world.sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		near += 1
+		if (world.sw.flags[i] & Swarm.F_ELITE) != 0: elites += 1
+	var boss := world.bosses != null and world.bosses.boss_hp_frac() >= 0.0
+	if not boss and world.bosses != null and world.bosses.exile_uid >= 0:
+		boss = world.sw.index_of(world.bosses.exile_uid) >= 0
+	var dark := world.engulfed()
+	if world.director != null and world.director.eclipse(): dark = maxf(dark, 0.6)
+	return {"mode": "run", "raw": pressure_of(near, elites, world.recent_dmg / maxf(1.0, world.max_hp)),
+		"boss": boss, "hp_frac": world.hp / maxf(1.0, world.max_hp), "dark": dark, "near": near, "elites": elites}
+
+func _apply_volume() -> void:
+	player.volume_db = linear_to_db(maxf(0.00001, float(Save.opt("music_volume")) * GAIN * _master))
+
+func _apply_stems() -> void:
+	if sync == null: return
+	for i in 4:
+		if absf(vol[i] - _applied[i]) < 0.001: continue
+		_applied[i] = vol[i]
+		sync.set_sync_stream_volume(i, linear_to_db(maxf(vol[i], 0.0001)))
+
+## The low-pass: an AudioEffectLowPassFilter added to the Music bus once, enabled only while it is closing.
+func _set_lp(hz: float) -> void:
+	if _lp_bus < 0:
+		_lp_bus = AudioServer.get_bus_index("Music")
+		if _lp_bus < 0: return
+		_lpf = AudioEffectLowPassFilter.new()
+		_lpf.db = AudioEffectFilter.FILTER_12DB
+		_lpf.cutoff_hz = LP_OPEN
+		AudioServer.add_bus_effect(_lp_bus, _lpf)
+		_lp_idx = AudioServer.get_bus_effect_count(_lp_bus) - 1
+	var on := hz < 16000.0
+	if AudioServer.is_bus_effect_enabled(_lp_bus, _lp_idx) != on:
+		AudioServer.set_bus_effect_enabled(_lp_bus, _lp_idx, on)
+	if on: _lpf.cutoff_hz = hz

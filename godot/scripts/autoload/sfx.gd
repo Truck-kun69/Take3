@@ -6,7 +6,8 @@ extends Node
 ## crack over a rumble, and loot drops a bell-like chord whose brightness rises with rarity.
 ## Authored audio wins when present:
 ##   res://audio/sfx/<name>.(wav|ogg|mp3)      replaces a synthesized sound of the same name
-##   res://audio/music/<stage index>.(ogg|mp3)  replaces the generated stage ambience
+##   res://audio/music/<act>_<bed|pulse|drive|boss>.ogg  the adaptive score (MusicDirector, child `music`); an act
+##   without its four stems falls back to res://audio/music/<act>.(ogg|mp3), then to the generated ambience
 ## Playback: one player per sound, its stream set once (up to 3 overlapping voices; 5 for the
 ## rapid-fire gem, impact and kill, where a new voice cuts off the oldest instead of being muted for
 ## 50 ms), a cap on new voices per frame, and positional sounds through play_at(): a small pool of
@@ -47,6 +48,7 @@ var _pan := {}                  # name -> Array of AudioStreamPlayer2D (streams 
 var _pan_start := {}            # name -> PackedInt64Array: when each voice started (oldest is stolen)
 var _climb_ms := {}
 var _climb_step := {}
+var music: MusicDirector          # the adaptive score: title/Camp bed, run layers, boss, stingers
 
 # layer: [freq, seconds, wave (0 sine 1 square 2 saw 3 triangle 4 noise), slide, volume, delay, lowpass 0..1]
 const DEFS := {
@@ -132,6 +134,8 @@ func _ready() -> void:
 	_ear = AudioListener2D.new()
 	add_child(_ear)
 	_ear.make_current()
+	music = MusicDirector.new()
+	add_child(music)
 
 func _voices(k: String, safe: bool) -> int:
 	if safe: return 1
@@ -206,7 +210,10 @@ func _bake(layers: Array) -> AudioStreamWAV:
 	return w
 
 ## Stage ambience: wind (filtered noise with slow gusts) over a detuned low drone, 8 s seamless loop.
-func start_ambience(stage: int) -> void:
+func start_ambience(stage: int, world = null) -> void:
+	if music != null and music.run(stage, world):     # the act's stems exist: the director plays them (it stays silent
+		ambience.stop()                                  # with sound off and on the Safe engine, like the ambience)
+		return
 	if not Save.opt("sound") or Save.opt("sfx_safe"):
 		ambience.stop()
 		return
@@ -218,9 +225,11 @@ func start_ambience(stage: int) -> void:
 	Diag.first("ambience %d" % stage)
 	ambience.play()
 
+## The run's sounds stop; the title and the Camp get the calm bed (the act already loaded plays on, no restart).
 func stop_ambience() -> void:
 	ambience.stop()
 	fire_stop()
+	if music != null: music.calm()
 
 # ---------------------------------------------------------------- the Emberwitch's blaze (Contagion)
 const FIRE_FULL := 40.0            # foes burning at which the wildfire rumble has fully taken over
@@ -360,6 +369,8 @@ func _ambience_loop(stage: int) -> AudioStreamWAV:
 func play(name: String, pitch: float = 1.0, gain: float = 1.0) -> void:
 	if not Save.opt("sound") or not players.has(name):
 		return
+	if (name == "win" or name == "lose") and music != null and music.sting(name == "win"):
+		return                                           # the score's own stinger, in its key, over the faded stems
 	var now := Time.get_ticks_msec()
 	# repeats: rapid sounds only skip a second copy in the same frame (their extra voices cut off the
 	# oldest); everything else keeps a 50 ms gap
@@ -400,6 +411,7 @@ func apply_options() -> void:
 	if ambience.playing: ambience.volume_db = linear_to_db(maxf(0.001, float(Save.opt("music_volume")) * 0.35))
 	for k in players: players[k].max_polyphony = _voices(k, bool(Save.opt("sfx_safe")))
 	if Save.opt("sfx_safe") or not Save.opt("sound"): ambience.stop()
+	if music != null: music.apply_options()
 
 ## Positional: panned left/right and attenuated around the hero (silent past ~1000 units). Each sound
 ## has PAN_VOICES fixed-stream voices; a new play takes a free one or cuts off the oldest. The Safe

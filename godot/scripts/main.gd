@@ -330,7 +330,7 @@ func start(cfg: Dictionary) -> void:
 	touch.visible = true
 	screens.close()
 	state = "play"
-	Sfx.start_ambience(world.stage)
+	Sfx.start_ambience(world.stage, world)
 	subtitles.in_run = true
 	voice_dir.quiet_open = first_steps
 	voice_dir.bind(world)
