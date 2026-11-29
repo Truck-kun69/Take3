@@ -5340,6 +5340,8 @@ func _look_vfx_tests() -> void:
 		"hostile telegraphs and the hero's ring drawn over the bodies standing in them (%d), the hero's pool under them (%d)" % [top, under])
 	ok(fx.decal_top_mat.shader.code.contains("stencil_mode read, compare_not_equal, %d;" % HeroRig.XRAY_REF),
 		"the top layer skips the hero (stencil %d): a slam on the hero repainted 84-97%% of its pixels" % HeroRig.XRAY_REF)
+	ok(fx.decal_top_mat.render_priority > 0 and fx.decal_top_mat.render_priority < (fx.esh_mm.material_override as ShaderMaterial).render_priority,
+		"the top layer draws after the hero's x-ray pass (its stencil) and under the enemy shots (priority %d)" % fx.decal_top_mat.render_priority)
 	var fsh: String = (load("res://shaders/3d/foe.gdshader") as Shader).code
 	var vat_at := fsh.find("if (has_vat) {")
 	var proc_at := fsh.find("} else if (INSTANCE_CUSTOM.z < 6.5)")

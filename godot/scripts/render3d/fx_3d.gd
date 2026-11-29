@@ -160,6 +160,10 @@ void fragment() {
 	add_child(bolts)
 	decal_mat = _shader("res://shaders/3d/decal.gdshader")
 	decal_top_mat = _shader("res://shaders/3d/decal_top.gdshader")
+	# after the hero's x-ray pass (priority 0), whose stencil write is what the layer skips: at equal priority the order
+	# went by depth, and a slam repainted 96-98% of the x-ray silhouette of a Warden in the Act V pack or behind its boss
+	# (mean 21-22 dE00, the silhouette washed pink); drawn after it, 36-58% (mean 11-16). Still under enemy shots (100).
+	decal_top_mat.render_priority = 1
 	# 9 x 9 quads: the shaders drape every vertex onto the terrain (16-unit height cells), so a telegraph or
 	# a crater bends over a hill instead of cutting through it between its four corners
 	var plane := PlaneMesh.new()
