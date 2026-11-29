@@ -523,7 +523,9 @@ static func show_trader(s: Screens) -> void:
 		var it: Dictionary = e.it
 		var rc := Content.col(Content.RARITY_COL[int(it.rarity)])
 		var left := UIKit.vbox(2)
-		left.add_child(UIKit.label(Items.name_of(it), 20, rc, false, "display"))
+		# the name wraps: a long one (the stock changes daily) kept the row at its full width, so upright at the Largest
+		# UI scale the page ran 13 units off a 560-unit canvas on some days (the -- ops Largest test, date-dependent)
+		left.add_child(UIKit.label(Items.name_of(it), 20, rc, true, "display"))
 		var sub := UIKit.vbox(0)                    # stacked and wrapping: side by side they widened the page off a phone held upright
 		sub.add_child(UIKit.label("%s %s  ·  item level %d  ·  score %d" % [Content.RARITY_NAME[int(it.rarity)], Content.SLOT_NAME[it.slot], int(it.ilvl), int(Items.score(it))], 14, UIKit.DIM, true, "italic"))
 		var cur: Dictionary = d.equipped.get(it.slot, {})
