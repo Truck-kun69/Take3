@@ -950,6 +950,7 @@ func _music_tests() -> void:
 	var md := MusicDirector.new()
 	add_child(md)
 	md.calm()
+	md.step(MusicDirector.START_DELAY + 0.01)          # the first stream waits START_DELAY after boot
 	md.step(1.0 / 60.0)
 	var first := md.sync
 	for f in 300: md.step(1.0 / 60.0)

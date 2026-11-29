@@ -227,10 +227,16 @@ def main(build_apk=True):
     check(rows == total and not unmatched, f"texel budget: {rows} rows for {total} imported .ctex under models/** (recursive), {len(unmatched)} skipped, {len(scoped)} unbudgeted in models/{{heroes,bosses,foes,props}}")
     # 5 ----------------------------------------------------------------
     section("5. engine: headless boot, chunk dressing, unit tests")
-    r = subprocess.run([GODOT, "--headless", "--path", GD, "--quit"], capture_output=True, text=True, timeout=600)
+    # on a fresh profile, as on a CI runner or a phone's first launch: an empty user-data dir (XDG_DATA_HOME), so the
+    # boot takes the default options (sound on: the title's music plays). A developer's own profiles (sound off in the
+    # test profiles) hid a music leak at exit that only CI's fresh profile showed (0.11.6)
+    import tempfile
+    with tempfile.TemporaryDirectory() as fresh:
+        r = subprocess.run([GODOT, "--headless", "--path", GD, "--quit"], capture_output=True, text=True, timeout=600,
+                           env=dict(os.environ, XDG_DATA_HOME=fresh))
     errs = [l for l in (r.stdout + r.stderr).splitlines() if re.match(r"^(ERROR|SCRIPT ERROR|WARNING|USER ERROR)", l)]
     for l in errs[:10]: print("      " + l)
-    check(r.returncode == 0 and not errs, f"godot --headless --quit: exit {r.returncode}, {len(errs)} error or warning lines")
+    check(r.returncode == 0 and not errs, f"godot --headless --quit on a fresh profile: exit {r.returncode}, {len(errs)} error or warning lines")
     r = subprocess.run([GODOT, "--headless", "--path", GD, "res://tests/gate_chunk.tscn"], capture_output=True, text=True, timeout=1800)
     out = r.stdout + r.stderr
     for l in out.splitlines():

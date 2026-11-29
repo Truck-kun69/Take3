@@ -27,6 +27,7 @@ const LP_SHUT := 700.0
 const SENSE_DT := 0.25            # the fight is sampled four times a second
 const NEAR_R := 260.0
 const END_HOLD := 5.0             # seconds of stinger before the bed returns
+const START_DELAY := 0.6          # seconds after boot before the first stem plays: the title fades in, then its bed
 
 var player: AudioStreamPlayer
 var stinger_player: AudioStreamPlayer
@@ -48,6 +49,7 @@ var _lp_bus := -1
 var _lp_idx := -1
 var _stingers := {}
 var _applied := [-1.0, -1.0, -1.0, -1.0]
+var _age := 0.0
 
 func _ready() -> void:
 	player = AudioStreamPlayer.new()
@@ -56,6 +58,20 @@ func _ready() -> void:
 	stinger_player = AudioStreamPlayer.new()
 	stinger_player.bus = &"Music"
 	add_child(stinger_player)
+
+## At exit (the tree torn down): stop and drop the streams and the low-pass. A stopped playback is freed by the audio
+## server's mix thread, so one stopped in the last frame before exit can still be counted as leaked; START_DELAY keeps
+## the boot's first frames (the release gate's `godot --headless --quit` on a fresh profile) free of any playback.
+func _exit_tree() -> void:
+	player.stop()
+	stinger_player.stop()
+	player.stream = null
+	stinger_player.stream = null
+	sync = null
+	_stingers.clear()
+	if _lp_bus >= 0 and _lp_idx >= 0 and _lp_idx < AudioServer.get_bus_effect_count(_lp_bus):
+		AudioServer.remove_bus_effect(_lp_bus, _lp_idx)
+	_lp_bus = -1
 
 ## The stems of one act exist (the game falls back to the old ambience when they do not).
 static func has_act(a: int) -> bool:
@@ -186,6 +202,9 @@ func step(dt: float) -> void:
 	var tg := targets(s)
 	# the act: swap the stream only once the player is silent
 	var ready := act == _want_act and sync != null
+	if not ready and act < 0 and _age < START_DELAY:   # the very first stream waits for the title to settle
+		_age += dt
+		return
 	if not ready:
 		_master = move_toward(_master, 0.0, dt / TAU_MASTER)
 		if _master <= 0.001 or not player.playing:
