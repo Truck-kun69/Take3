@@ -81,10 +81,21 @@ const RANK_NAME := ["Untempered", "Tempered", "Honed", "Keen", "Rift-forged", "M
 static func temper_rank(d: Dictionary, wid: String) -> int:
 	return clampi(int((d.get("temper", {}) as Dictionary).get(wid, 0)), 0, TEMPER_MAX)
 
-## The next rank's cost, or {} when the weapon is a masterwork.
+## A profile's first temper is Doran's to give. Bot newcomers falling at 1.5-4 min brought home 77-430 Gold, 0-3 Ore
+## and 0-4 Scrap, and 3 of 4 first visits could not pay rank 1 (500 Gold, 1 Ore, 6 Scrap): the Camp's first night had
+## nothing to do. One rank, once, so a won run (6,000-12,000 Gold, 12 Ore) tempers exactly as before.
+const FIRST_TEMPER := {"gold": 0}
+
+## True until the profile has tempered any weapon.
+static func first_temper(d: Dictionary) -> bool:
+	return (d.get("temper", {}) as Dictionary).is_empty()
+
+## The next rank's cost, or {} when the weapon is a masterwork (a profile's first temper: FIRST_TEMPER).
 static func temper_cost(d: Dictionary, wid: String) -> Dictionary:
 	var r := temper_rank(d, wid)
-	return {} if r >= TEMPER_MAX else (TEMPER_COST[r] as Dictionary).duplicate()
+	if r >= TEMPER_MAX: return {}
+	if r == 0 and first_temper(d): return FIRST_TEMPER.duplicate()
+	return (TEMPER_COST[r] as Dictionary).duplicate()
 
 static func temper(d: Dictionary, wid: String) -> String:
 	if not Content.WEAPONS.has(wid): return "No such weapon."
@@ -288,7 +299,7 @@ static func trader_ilvl(d: Dictionary) -> int:
 
 static func price_of(it: Dictionary) -> int:
 	match int(it.rarity):
-		Content.Rarity.MAGIC: return 300 + 6 * int(it.ilvl)
+		Content.Rarity.MAGIC: return 150 + 6 * int(it.ilvl)       # 210 at item level 10 (was 360): within a lost second run's purse
 		Content.Rarity.RARE: return 900 + 18 * int(it.ilvl)
 		Content.Rarity.LEGENDARY: return 6000 + 30 * int(it.ilvl)
 	return 100

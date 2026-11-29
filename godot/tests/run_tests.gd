@@ -3650,8 +3650,14 @@ func _camp_tests() -> void:
 	# ---- the Weaponsmith
 	d.gold = 0
 	ok(Camp.temper_rank(d, "bolt") == 0, "an untouched weapon is rank 0")
-	ok(Camp.temper(d, "bolt") != "" and Camp.temper_rank(d, "bolt") == 0, "tempering without the cost is refused and changes nothing")
 	ok(Camp.temper(d, "lance") != "", "a locked weapon cannot be tempered (lance is earned first)")
+	# Doran's first temper is free (Camp.FIRST_TEMPER): bot newcomers falling at 1.5-4 min brought home 77-430 Gold, 0-3 Ore
+	# and 0-4 Scrap, and 3 of 4 first visits could not pay rank 1's 500 Gold, 1 Ore and 6 Scrap
+	var sc0 := Camp.mat(d, "scrap")
+	ok(Camp.first_temper(d) and Camp.temper(d, "orbit") == "" and Camp.temper_rank(d, "orbit") == 1 and int(d.gold) == 0 and Camp.mat(d, "scrap") == sc0
+		and Camp.mat(d, "ore") == 0, "a profile's first temper is free: rank 1 for no gold, ore or scrap")
+	ok(not Camp.first_temper(d) and Camp.temper_cost(d, "bolt") == Camp.TEMPER_COST[0] and Camp.temper(d, "bolt") != "" and Camp.temper_rank(d, "bolt") == 0,
+		"once: the next weapon's rank 1 costs %s, and tempering without it is refused and changes nothing" % Camp.cost_text(Camp.TEMPER_COST[0]))
 	d.gold = 100000; d.materials.ore = 100; d.materials.scrap = 1000
 	var g0 := int(d.gold)
 	ok(Camp.temper(d, "bolt") == "" and Camp.temper_rank(d, "bolt") == 1, "tempering raises the rank")
@@ -3788,6 +3794,9 @@ func _camp_tests() -> void:
 	for e in s1:
 		if not Items.valid(e.it) or int(e.price) <= 0 or int(e.it.rarity) < 1: ok_items = false
 	ok(ok_items, "stock items are valid, priced, and Magic or better")
+	var pm := Items.make("ring", Content.Rarity.MAGIC, 10, rng)
+	ok(Camp.price_of(pm) == 210 and Camp.price_of(Items.make("ring", Content.Rarity.RARE, 10, rng)) == 1080,
+		"Sella's Magic item at item level 10 costs %d Gold (was 360; a lost second run's purse held 170-430), a Rare still 1080" % Camp.price_of(pm))
 	var s2 := Camp.trader_stock(dt, "2026-11-26")
 	ok(JSON.stringify(s1) != JSON.stringify(s2), "a new day brings new stock")
 	dt.gold = 0
@@ -4486,6 +4495,10 @@ func _camp_ui_tests() -> void:
 	sv.data = sv.defaults()
 	sv.data.gold = 404
 	sv.data.materials = {"scrap": 0, "ore": 1}
+	# before any temper the purse always has one: Doran's first is free (Camp.FIRST_TEMPER), and the end tip names him
+	var next_free: Array = CampPages.next_station(sv.data)
+	var free_status := CampPages._status(sv.data, "smith")
+	sv.data.temper = {"orbit": 1}                     # that free temper taken: the rest cost their price
 	var rng2 := RandomNumberGenerator.new(); rng2.seed = 4
 	for k in 3: sv.data.stash.append(Items.make("ring", Content.Rarity.MAGIC, 8, rng2))
 	var kiln0 := CampPages._status(sv.data, "kiln")
@@ -4505,8 +4518,9 @@ func _camp_ui_tests() -> void:
 	for b in mn.screens.find_children("*", "Button", true, false):
 		if _live(b) and b.has_meta("nim_note"): note1 = true
 	sv.data = d0
-	ok(not kiln0.contains("ready") and kiln0.begins_with("Needs") and next0[0] == "nim" and note0 and kiln1.begins_with("1 fusion ready") and next1[0] == "smith" and not note1,
-		"the Camp says only what the purse can do: a fusion is ready when it is paid for, the end tip names Nim while there is no scrap, and the smith points to Nim's bench (%s | %s | %s %s; then %s | %s %s)" % [kiln0, next0[0], note0, next0[1], kiln1, next1[0], note1])
+	ok(next_free[0] == "smith" and free_status.ends_with("one is ready") and not kiln0.contains("ready") and kiln0.begins_with("Needs") and next0[0] == "nim" and note0
+		and kiln1.begins_with("1 fusion ready") and next1[0] == "smith" and not note1,
+		"the Camp says only what the purse can do: Doran's first temper is free (%s | %s), a fusion is ready when it is paid for, the end tip names Nim while there is no scrap, and the smith points to Nim's bench (%s | %s | %s %s; then %s | %s %s)" % [free_status, next_free[1], kiln0, next0[0], note0, next0[1], kiln1, next1[0], note1])
 	# a first clear of Act I opens Act II, the Daily Rift, the Atlas, Greater Rifts and Torment I: the end screen named only
 	# the new weapons, below the fold at an S22's scale; Modes was lit only for a prophecy; its Torment tile's tap did
 	# nothing; the season, the sky and the fragments came first and pushed 4 of its 6 rows below the fold

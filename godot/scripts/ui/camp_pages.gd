@@ -129,6 +129,7 @@ static func _status(d: Dictionary, id: String) -> String:
 ## The first station with something a player can do now, and Brask's line for it (the end of a new exile's run names it:
 ## it named Doran, whose six Temper buttons were all disabled after a first run of 404 gold and no scrap).
 static func next_station(d: Dictionary) -> Array:
+	if Camp.first_temper(d): return ["smith", "At the Camp, Doran tempers your first weapon for free. Pick the one you carry."]
 	for id in Camp.pool(d):
 		var c := Camp.temper_cost(d, id)
 		if not c.is_empty() and Camp.can_pay(d, c): return ["smith", "Bring that gold and ore to the Camp. Doran can temper a weapon now."]
@@ -247,7 +248,8 @@ static func _act(txt: String, cost: Dictionary, d: Dictionary, cb: Callable, w: 
 	b.disabled = not cost.is_empty() and not Camp.can_pay(d, cost)
 	c.add_child(b)
 	if not cost.is_empty():
-		var l := UIKit.label(Camp.cost_text(cost, true), 13, UIKit.DIM if Camp.can_pay(d, cost) else Color("ff8a7a"), true, "italic")
+		var ct := Camp.cost_text(cost, true)
+		var l := UIKit.label(ct if ct != "" else "Free, the first one", 13, UIKit.DIM if Camp.can_pay(d, cost) else Color("ff8a7a"), true, "italic")
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		l.custom_minimum_size.x = w
 		c.add_child(l)
