@@ -21,8 +21,10 @@ const STAGE_LOOK := [
 		"rim": Color(0.74, 1.0, 0.98)},                   # III: frost-cyan
 	{"sky": Color(0.17, 0.32, 0.54), "gnd": Color(0.08, 0.055, 0.05), "sun": Color(0.6, 0.85, 1.0), "amb": Color(0.15, 0.3, 0.5), "fog": Color(0.03, 0.08, 0.16), "bg": Color(0.01, 0.03, 0.07), "eye": Color(1.0, 0.3, 0.85),
 		"rim": Color(0.85, 0.85, 0.85), "sat": 0.75,       # IV: neutral (rift-violet foes sank 14 luma under the blue ground)
-		"clutter": Color(0.21, 0.74, 1.79)},              # IV: navy rocks and black-green bushes stood out 1.16-1.51x as much as
+		"clutter": Color(0.21, 0.74, 1.79), "rim_k": 0.9}, # IV: navy rocks and black-green bushes stood out 1.16-1.51x as much as
 		                                                  # its foes; the ground's hue (linear r:g:b 0.30 : 1.05 : 2.56 at Y 1) at 0.7: 0.80x
+		                                                  # in one frame, 0.86-1.10 in five more; its foes' rim at 0.9 (the
+		                                                  # props untouched): 0.36-0.87, the foes still at or under the hero's L*
 	{"sky": Color(0.22, 0.33, 0.38), "gnd": Color(0.09, 0.075, 0.05), "sun": Color(0.9, 0.74, 0.5), "amb": Color(0.2, 0.3, 0.32), "fog": Color(0.07, 0.12, 0.13), "bg": Color(0.02, 0.04, 0.05), "eye": Color(0.6, 1.0, 0.85),
 		"rim": Color(0.2, 1.0, 0.8), "rim_k": 0.35}                      # V: bioluminescent-teal; a candle-warm sun (same luma as the
 		                                                  # old 0.62, 0.78, 0.8): Act I's cool light gave V Act I's colours

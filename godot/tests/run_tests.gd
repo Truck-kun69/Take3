@@ -5258,6 +5258,8 @@ func _look_art2_tests() -> void:
 	ok(pbr >= 3 and over == 0, "the title's imported props keep their maps (%d, %d overridden): the prop shader drew them white x tint, lilac at L* 31 round an exile at L* 8" % [pbr, over])
 	var lk: Array = WorldView3D.STAGE_LOOK
 	var c4: Color = lk[3].get("clutter", Color(1, 1, 1))
+	ok(float(lk[3].get("rim_k", WorldView3D.RIM_FOE)) >= 0.85,
+		"Act IV's foes carry a 0.9 rim: with the clutter tint alone its rocks and bushes still stood out 0.86-1.10x as much as its foes (target 0.8)")
 	ok(c4.b > c4.r * 4.0 and c4.b > c4.g * 2.0, "Act IV's rocks and bushes take its blue ground's hue (%s): they stood out 1.16-1.51x as much as its foes" % str(c4))
 	var sky0: Color = lk[0].sky
 	var sun4: Color = lk[4].sun
