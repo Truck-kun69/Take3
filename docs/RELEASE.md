@@ -40,6 +40,7 @@ not to a copied text).
 
 ## APK size
 
+0.11.7: 148.26 MB (148,262,120 bytes): bed and pulse stems at Vorbis q0 (-1.17 MB), two warning cues.
 0.11.6: 149.42 MB (149,420,872 bytes): the synthesised adaptive score (9.7 MB of Vorbis stems, replacing the 1.7 MB Lyria loops) and 25 new effects.
 0.11.5: 140.96 MB (140,957,857 bytes): scripts, three new shaders and constants (no new assets).
 0.11.4: 140.95 MB (140,945,328 bytes): script, shader and constant changes only (no new assets).
