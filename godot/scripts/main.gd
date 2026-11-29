@@ -25,6 +25,7 @@ var coach: Coach                   # the first-run tutorial prompts (Captain Bra
 var bot_drive := false          # tests/screenshots: input comes from a Bot instead of devices
 
 func _ready() -> void:
+	get_tree().auto_accept_quit = false              # the window's close goes through _quit_clean()
 	_input_map()
 	# the run renderers (3D, or classic 2D) are created on demand in _bind_view: only the one in use exists
 	menu_stage = MenuStage3D.new()
@@ -721,6 +722,20 @@ func _notification(what: int) -> void:
 		_pause()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:      # Android back button
 		back()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		_quit_clean()
+
+## The window closes: every sound stops first, the tree quits 0.15 s later. A playback stopped in the very last frame
+## is freed by the audio server's next mix, which never comes: quitting with the title's bed playing leaked 18 objects
+## and 8 resources on a fresh profile (tests/quit_probe.tscn, run by the gate).
+var _quitting := false
+func _quit_clean() -> void:
+	if _quitting: return
+	_quitting = true
+	Sfx.silence()
+	VoiceBank.stop_all()
+	await get_tree().create_timer(0.15, true, false, true).timeout
+	get_tree().quit()
 
 # ================================================================= screen actions
 func _on_act(what: String, arg) -> void:

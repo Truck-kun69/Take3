@@ -237,6 +237,20 @@ def main(build_apk=True):
     errs = [l for l in (r.stdout + r.stderr).splitlines() if re.match(r"^(ERROR|SCRIPT ERROR|WARNING|USER ERROR)", l)]
     for l in errs[:10]: print("      " + l)
     check(r.returncode == 0 and not errs, f"godot --headless --quit on a fresh profile: exit {r.returncode}, {len(errs)} error or warning lines")
+    # and a quit with the title's bed playing: tests/quit_probe.tscn boots main, waits 2 s, sends the window's close
+    # request; main silences every sound before it quits, so the audio server is left no playback to leak (0.11.7)
+    clean = 0
+    for k in range(3):
+        with tempfile.TemporaryDirectory() as fresh:
+            r = subprocess.run([GODOT, "--headless", "--path", GD, "res://tests/quit_probe.tscn"], capture_output=True, text=True,
+                               timeout=600, env=dict(os.environ, XDG_DATA_HOME=fresh))
+        o = r.stdout + r.stderr
+        if r.returncode == 0 and "QUITPROBE music playing=true" in o and "leaked at exit" not in o and "still in use" not in o:
+            clean += 1
+        else:
+            for l in o.splitlines():
+                if "QUITPROBE" in l or "leaked" in l or "still in use" in l: print("      " + l)
+    check(clean == 3, f"fresh boot, the title's bed playing, window closed: {clean} of 3 exits clean")
     r = subprocess.run([GODOT, "--headless", "--path", GD, "res://tests/gate_chunk.tscn"], capture_output=True, text=True, timeout=1800)
     out = r.stdout + r.stderr
     for l in out.splitlines():

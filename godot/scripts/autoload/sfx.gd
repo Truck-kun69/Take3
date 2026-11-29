@@ -408,6 +408,16 @@ func _pitch(name: String, pitch: float, now: int) -> float:
 	ps = clampf(ps, 0.5, 2.5)
 	return ps if is_finite(ps) else 1.0
 
+## Everything quiet at once (the window closing): every effect and positional voice, the ambience, the fire bed and
+## the score. Nothing is left for the audio server to free after the tree is gone.
+func silence() -> void:
+	for k in players: players[k].stop()
+	for k in _pan:
+		for q in _pan[k]: q.stop()
+	ambience.stop()
+	fire_stop()
+	if music != null: music.off()
+
 ## Option change: polyphony follows the Safe setting; the ambience follows Music.
 func apply_options() -> void:
 	if ambience.playing: ambience.volume_db = linear_to_db(maxf(0.001, float(Save.opt("music_volume")) * 0.35))

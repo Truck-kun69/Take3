@@ -981,6 +981,37 @@ func _music_tests() -> void:
 	ok(md.press > 0.8 and int(md.state.get("near", 0)) >= 30, "a crowd around the hero raises the pressure (%.2f)" % md.press)
 	md.off()
 	md.queue_free()
+	await get_tree().process_frame
+	# quitting: nothing left playing. off() stops both players; leaving the tree drops the streams and takes the
+	# director's own low-pass off the Music bus; Sfx.silence() (the window's close) stops every player there is
+	var mb := AudioServer.get_bus_index("Music")
+	var fx0 := AudioServer.get_bus_effect_count(mb)
+	var mq := MusicDirector.new()
+	add_child(mq)
+	mq.calm()
+	for f in 60: mq.step(1.0 / 60.0)
+	var was := mq.player.playing
+	mq.off()
+	ok(was and not mq.player.playing and not mq.player.has_stream_playback() and not mq.stinger_player.has_stream_playback(), "off(): the bed was playing (%s), no playback is left" % str(was))
+	var fx1 := AudioServer.get_bus_effect_count(mb)
+	remove_child(mq)
+	ok(mq.player.stream == null and mq.sync == null and fx1 == fx0 + 1 and AudioServer.get_bus_effect_count(mb) == fx0, "leaving the tree: the streams are dropped, the low-pass comes off the Music bus (%d -> %d -> %d)" % [fx0, fx1, AudioServer.get_bus_effect_count(mb)])
+	mq.free()
+	Sfx.silence()
+	var alive := 0
+	for k in Sfx.players:
+		if Sfx.players[k].playing: alive += 1
+	ok(alive == 0 and not Sfx.ambience.playing and not Sfx.music.player.playing, "Sfx.silence(): no effect, ambience or music player left playing")
+	# the director reads the three sound options and the live run: nothing dated, nothing saved
+	var src := FileAccess.get_file_as_string("res://scripts/audio/music_director.gd")
+	var bad: Array = []
+	for k in ["Save.data", "Moon", "Daily", "get_datetime", "get_date", "get_unix_time", "get_time_dict", "OS.get_"]:
+		if src.contains(k): bad.append(k)
+	var re := RegEx.create_from_string("Save\\.opt\\(\"([a-z_]+)\"\\)")
+	var keys := {}
+	for m in re.search_all(src): keys[m.get_string(1)] = true
+	var stray: Array = keys.keys().filter(func(k): return not (k in ["sound", "sfx_safe", "music_volume"]))
+	ok(src.length() > 0 and bad.is_empty() and stray.is_empty() and keys.size() == 3, "the director depends on no date or saved state, only the sound, sfx_safe and music_volume options %s %s" % [str(bad), str(stray)])
 	Save.data.options.sound = sv
 	Save.data.options.sfx_safe = sf
 	await get_tree().process_frame

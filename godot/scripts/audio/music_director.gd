@@ -69,9 +69,16 @@ func _exit_tree() -> void:
 	stinger_player.stream = null
 	sync = null
 	_stingers.clear()
-	if _lp_bus >= 0 and _lp_idx >= 0 and _lp_idx < AudioServer.get_bus_effect_count(_lp_bus):
-		AudioServer.remove_bus_effect(_lp_bus, _lp_idx)
+	var k := _lp_index()                             # by identity: another effect added or removed shifts indices
+	if k >= 0: AudioServer.remove_bus_effect(_lp_bus, k)
 	_lp_bus = -1
+	_lpf = null
+
+func _lp_index() -> int:
+	if _lp_bus < 0 or _lpf == null: return -1
+	for k in AudioServer.get_bus_effect_count(_lp_bus):
+		if AudioServer.get_bus_effect(_lp_bus, k) == _lpf: return k
+	return -1
 
 ## The stems of one act exist (the game falls back to the old ambience when they do not).
 static func has_act(a: int) -> bool:
@@ -268,7 +275,8 @@ func _set_lp(hz: float) -> void:
 		_lpf.db = AudioEffectFilter.FILTER_12DB
 		_lpf.cutoff_hz = LP_OPEN
 		AudioServer.add_bus_effect(_lp_bus, _lpf)
-		_lp_idx = AudioServer.get_bus_effect_count(_lp_bus) - 1
+	_lp_idx = _lp_index()
+	if _lp_idx < 0: return
 	var on := hz < 16000.0
 	if AudioServer.is_bus_effect_enabled(_lp_bus, _lp_idx) != on:
 		AudioServer.set_bus_effect_enabled(_lp_bus, _lp_idx, on)
