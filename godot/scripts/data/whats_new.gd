@@ -5,6 +5,11 @@ extends RefCounted
 ## covers it), and it can be reread from Captain Brask's page. Newest first; keep each version to a few lines.
 
 const NOTES := {
+	"0.11.7": [
+		["A first gift at the Camp", "Doran tempers your first weapon for free, and Sella's Magic gear costs half as much."],
+		["Every boss warns you", "The Rogue Exile and the Shard Herald now sound before they strike; the boss music changes halfway."],
+		["Clearer fights", "Act IV's foes stand out from its rocks, and danger zones no longer paint over your hero's silhouette."],
+	],
 	"0.11.6": [
 		["A new score", "Electronic music for each act that rises with the fight, brings in the boss and sinks when life runs low."],
 		["Sounds that tell things apart", "Each weapon, element hit, reaction, death and pickup has its own sound; boss attacks warn you."],
