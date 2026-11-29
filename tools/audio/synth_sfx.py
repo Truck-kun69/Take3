@@ -258,6 +258,37 @@ def tele_boss():        # a boss winding up: a sharp tritone stab and a rising s
     return wet(stab + scrape * 0.9 + thud, mix=0.15)
 
 
+def tele_exile():       # a rogue exile winding up: three quick rising ticks (a countdown), then a bright struck ring
+    n = N(0.62)
+    y = np.zeros(n)
+    for at, f in [(0.0, 2900.0), (0.085, 3300.0), (0.17, 3750.0)]:
+        m = N(0.05)
+        D.place(y, D.partials([f, f * 1.52], [0.6, 0.3], [0.045, 0.03], m) * np.minimum(1, np.arange(m) / 20.0), N(at), 0.8)
+    m = n - N(0.255)
+    ring = D.fm(D.expo(4300, 3100, m), 1.41, D.lin(1.3, 0.2, m), m) * D.env(m, 0.001, 0.32)
+    D.place(y, ring, N(0.255), 0.75)
+    th = D.sine(D.expo(130, 65, m), m) * D.env(m, 0.001, 0.1) * 0.5
+    D.place(y, th, N(0.255))
+    return wet(y, mix=0.15)
+
+
+def tele_herald():      # the Shard Herald drawing breath to sing: a glassy vowel rising a minor third, shards over it
+    n = N(0.95)
+    t = np.arange(n) / SR
+    f = 622.25 * 2 ** (3 / 12 * np.clip((t - 0.12) / 0.38, 0, 1))
+    vib = 1 + 0.011 * np.sin(2 * np.pi * 6.0 * t) * np.clip(t / 0.3, 0, 1)
+    v = D.saw(f * vib, n) + D.saw(f * 1.5 * vib, n, 0.3) * 0.45
+    v = D.filt(D.filt(v, "peak", 950, q=4.0), "peak", 2900, q=3.0)
+    v = D.filt(v, "lp", 5200, order=3) * D.adsr(n, 0.1, 0.3, 0.8, 0.22, 0.7)
+    rng = np.random.default_rng(38)
+    sh = np.zeros(n)
+    for k in range(12):
+        m = N(0.09)
+        fs = rng.uniform(3000, 6200)
+        D.place(sh, D.partials([fs, fs * 1.43], [0.5, 0.3], [0.08, 0.05], m), N(rng.uniform(0.3, 0.75)), rng.uniform(0.2, 0.45))
+    return wet(v * 0.5 + sh, HALL, 0.22)
+
+
 def hurt_layer(godot):  # the recorded grunt (kept) plus a bright sting so the hit cuts above the music's body
     src = os.path.join(godot, "audio", "sfx", "hurt.wav") if godot else ""
     base = M.load(src, mono=True).astype(float) if src and os.path.exists(src) else np.zeros(N(0.4))
@@ -277,7 +308,8 @@ SOUNDS = {
     "r_hemoarc": (r_hemoarc, -21.0), "r_septic": (r_septic, -21.0), "r_frostbite": (r_frostbite, -21.0),
     "kill_big": (kill_big, -20.0), "kill_elite": (kill_elite, -17.0), "boss_die": (boss_die, -12.0),
     "pick_currency": (pick_currency, -25.0), "pick_power": (pick_power, -20.0),
-    "tele_boss": (tele_boss, -15.0), "hurt": (None, -18.0),
+    "tele_boss": (tele_boss, -15.0), "tele_exile": (tele_exile, -16.0), "tele_herald": (tele_herald, -15.0),
+    "hurt": (None, -18.0),
 }
 
 

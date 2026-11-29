@@ -272,16 +272,19 @@ func _exile(i: int, st: Dictionary, dt: float) -> void:
 					var a := base + (k - 2) * 0.16
 					w.spawn_eshot(p, Vector2(cos(a), sin(a)) * 260.0, dmg, 6.0, Color("aef4ff"))
 				st.atk = 1.6
+				Sfx.play("tele_exile")
 			"nova":
 				if to.length() < 170.0:
 					w.add_tele(0, p, 130.0, 0.6, 0.0, dmg * 1.8, true, false, -1, Color(1, 0.5, 0.3, 0.5), exile_name)
 					st.atk = 2.2
+					Sfx.play("tele_exile")
 				else:
 					st.atk = 0.3
 			_:
 				for k in 3:
 					w.add_tele(0, w.pp + Vector2(w.rng.randf_range(-70, 70), w.rng.randf_range(-70, 70)), 50.0, 0.9, 0.0, dmg * 1.5, true, false, -1, Color(0.8, 0.6, 1, 0.5), exile_name)
 				st.atk = 2.5
+				Sfx.play("tele_exile")
 	var frac := clampf(w.sw.hp[i] / w.sw.mhp[i], 0.0, 1.0)
 	if st.blink_hp - frac > 0.15:            # blinks away after taking a big chunk
 		st.blink_hp = frac
@@ -342,6 +345,7 @@ func _herald(i: int, dt: float) -> void:
 		atk = "volley"
 	H.last = atk
 	H.atk_t = w.t
+	Sfx.play("tele_herald")                         # the Herald draws breath: its own wind-up cue
 	var em := 3.0 if H.enraged else 1.0
 	var dmg := 14.0 * em
 	match atk:
