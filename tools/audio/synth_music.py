@@ -416,10 +416,59 @@ def drive(act, G):
     return cue_slot(mix)
 
 
+def anvil():
+    def a():
+        n = D.n_of(0.25)
+        return D.partials([1180, 1810, 2650, 3420], [0.5, 0.35, 0.25, 0.15], [0.2, 0.15, 0.1, 0.08], n) * np.minimum(1, np.arange(n) / 30.0)
+    return cached(("anvil",), a)
+
+
+def siren(m, n):
+    """The boss B section's counter-voice: a high detuned saw pair with a slow vibrato, swelling over two bars."""
+    def s():
+        f = mtof(m)
+        t = np.arange(n) / SR
+        vib = 1 + 0.006 * np.sin(2 * np.pi * 5.2 * t)
+        y = D.saw(f * vib, n) + D.saw(f * 1.008 * vib, n, 0.4)
+        return D.filt(y, "lp", 2400) * D.adsr(n, 0.35, 0.6, 0.8, 0.5, n / SR - 0.5)
+    return cached(("siren", m, n), s)
+
+
+def boss_b(act, G, out, bar, root, q):
+    """B: another body, not more of the same. Full triad stabs about 1.5 octaves above A's root-and-fifth gallop, on a
+    3-3-2 figure; four-on-the-floor heavy kicks with anvil off-beats instead of the toms; a high siren on the chord's
+    fifth every two bars; a snare roll into each phrase."""
+    tri = voicing(root, q, act["key"] + 19, 3)
+    for s, hit in enumerate("x..x..x.x..x..x."):
+        if hit == ".":
+            continue
+        v = sum(stab(m, D.n_of(0.3), s) for m in tri) / 2.0
+        D.place(out, D.pan(v, [-0.4, 0.4, 0.0][s % 3]), G.pos(bar, s), 0.3, wrap=True)
+    for s in (0, 4, 8, 12):
+        D.place(out, D.pan(kick("heavy"), 0.0), G.pos(bar, s), 0.5, wrap=True)
+    for k, s in enumerate((2, 6, 10, 14)):
+        D.place(out, D.pan(anvil(), -0.3 if k % 2 else 0.3), G.pos(bar, s), 0.32, wrap=True)
+    if bar % 2 == 0:
+        fifth = [m for m in voicing(root, q, act["key"] + 31, 3)][-1]
+        D.place(out, D.pan(siren(fifth, int(2 * G.bar)), 0.0), G.pos(bar), 0.16, wrap=True)
+    if bar % 4 == 3:
+        for s in range(8, 16):
+            D.place(out, D.pan(snare("snare"), 0.0), G.pos(bar, s), 0.12 + 0.03 * (s - 8), wrap=True)
+    if bar % 4 == 0:
+        D.place(out, D.pan(crash(), 0.0), G.pos(bar), 0.25, wrap=True)
+    if bar % 8 == 6:
+        n = int(2 * G.bar)
+        r = D.sweep(D.noise(n, 50 + bar), D.expo(400, 6000, n), "bp", width=1.5) * np.linspace(0, 1, n) ** 2
+        D.place(out, D.pan(r, 0.0), G.pos(bar), 0.25, wrap=True)
+
+
 def boss(act, G):
     out = np.zeros((L, 2))
     for bar in range(G.bars):
         b0, nb, root, q, sec = G.at(bar)
+        if sec == "B":
+            boss_b(act, G, out, bar, root, q)
+            continue
         pat = act["gal" + sec]
         tones = [root - 12 if root - 12 >= 40 else root, root + 7 - 12 if root - 5 >= 40 else root + 7, root]
         for s in range(16):
@@ -485,8 +534,28 @@ def stinger(win):
 
 STEMS = {"bed": bed, "pulse": pulse, "drive": drive, "boss": boss}
 TARGET = {"bed": -20.0, "pulse": -22.0, "drive": -18.0, "boss": -19.5}      # integrated LUFS per stem
-QUAL = {"bed": 1, "pulse": 1, "drive": 1, "boss": 0}                         # Vorbis quality
+QUAL = {"bed": 0, "pulse": 0, "drive": 1, "boss": 0}                         # Vorbis quality (codec_sweep.py: the lowest that holds)
+QUAL_ACT = {4: {"bed": 1}}       # Act V's organ bed (sparse partials) moves 1.24 dB at q0, over the 1.0 dB limit: it keeps q1
 MONO = {"drive"}
+RATE = {"bed": 44100, "pulse": 44100, "drive": 44100, "boss": 44100}       # stem sample rate (circularly resampled)
+
+
+def resample(x, rate):
+    """Band-limited circular resampling by FFT: the loop stays seamless and exactly 64 s at the new rate."""
+    if rate == SR:
+        return x
+    n = x.shape[0]
+    m = int(round(n * rate / SR))
+    X = np.fft.rfft(x, axis=0)
+    k = m // 2 + 1
+    Y = np.zeros((k,) + X.shape[1:], dtype=complex)
+    c = min(k, X.shape[0])
+    Y[:c] = X[:c]
+    taper = np.ones(c)
+    w = max(1, int(c * 0.02))                         # a short taper under the new Nyquist: no ringing from a brick wall
+    taper[-w:] = np.linspace(1, 0, w)
+    Y[:c] *= taper[:, None] if X.ndim == 2 else taper
+    return np.fft.irfft(Y, n=m, axis=0) * (m / n)
 
 
 def norm_to(x, lufs):
@@ -520,6 +589,16 @@ def level(x, lufs, tp=-1.0):
     return y
 
 
+def write_stem(x, rate, wav):
+    import wave
+    y = np.clip(resample(x, rate), -1, 1)
+    with wave.open(wav, "wb") as w:
+        w.setnchannels(1 if y.ndim == 1 else y.shape[1])
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((y * 32767).astype("<i2").tobytes())
+
+
 def encode(wav, ogg, q, mono):
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", wav, "-ac", "1" if mono else "2", "-c:a", "libvorbis", "-q:a", str(q), ogg], check=True)
 
@@ -533,6 +612,12 @@ def main(argv):
         for kv in argv[argv.index("--q") + 1].split(","):
             k, v = kv.split("=")
             QUAL[k] = float(v)
+    if "--rate" in argv:
+        for kv in argv[argv.index("--rate") + 1].split(","):
+            k, v = kv.split("=")
+            RATE[k] = int(v)
+    if "--mono" in argv:
+        MONO.update(argv[argv.index("--mono") + 1].split(","))
     info = {}
     for ai in acts:
         act = ACTS[ai]
@@ -554,8 +639,10 @@ def main(argv):
         info[ai] = {"name": act["name"], "bpm": act["bpm"], "bars": G.bars, "A_bars": G.nA}
         for k, x in stems.items():
             w = os.path.join(out, "%d_%s.wav" % (ai, k))
-            D.write_wav(w, x)
-            encode(w, os.path.join(out, "%d_%s.ogg" % (ai, k)), QUAL[k], k in MONO)
+            if k in MONO and x.ndim == 2:
+                x = x.mean(axis=1)
+            write_stem(x, RATE[k], w)
+            encode(w, os.path.join(out, "%d_%s.ogg" % (ai, k)), QUAL_ACT.get(ai, {}).get(k, QUAL[k]), k in MONO)
             if not keep_wav:
                 os.remove(w)
         print("act", ai, act["name"], "rendered", flush=True)
