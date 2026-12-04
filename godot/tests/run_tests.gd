@@ -4663,6 +4663,20 @@ func _look_render_tests() -> void:
 
 func _look_feel_tests() -> void:
 	print("== 0.11.4 look and feel")
+	var hb := UIKit.button("Tick", func(): pass)
+	add_child(hb)
+	var hsv: Node = get_node("/root/Save")
+	var hkeep: bool = bool(hsv.opt("haptics"))
+	var h0 := UIKit.haptic_taps
+	hsv.data.options.haptics = true
+	hb.button_down.emit()
+	var h_on := UIKit.haptic_taps - h0
+	hsv.data.options.haptics = false
+	hb.button_down.emit()
+	var h_off := UIKit.haptic_taps - h0 - h_on
+	hsv.data.options.haptics = hkeep
+	hb.free()
+	ok(h_on == 1 and h_off == 0, "a menu press ticks the haptics once with Haptics on (%d), never with it off (%d)" % [h_on, h_off])
 	var s22: float = main_script().phone_ui_scale(Vector2(2340, 1080), 422.0)
 	ok(absf(s22 - 1.127) < 0.01, "an S22 held sideways scales the UI x%.3f (a unit 0.57 sp -> 0.64 sp)" % s22)
 	ok(absf(main_script().phone_ui_scale(Vector2(1080, 2340), 422.0) - s22) < 0.001, "the same held upright")

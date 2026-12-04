@@ -200,10 +200,17 @@ static func button(txt: String, cb: Callable, min_h: int = 56) -> Button:
 	press_fx(b)
 	return b
 
-## Tactile press: the control dips to 96% while held and springs back (polish pass).
+## Tactile press: the control dips to 96% while held and springs back (polish pass), and with Haptics on (Options >
+## Game) a light tick on touch-down, as the run's touch buttons give (TouchControls._press, 15 ms): the menus gave none.
+const HAPTIC_MS := 10
+const HAPTIC_AMP := 0.35
+static var haptic_taps := 0          # touch-downs that asked for a tick (tests)
 static func press_fx(b: BaseButton) -> void:
 	b.resized.connect(func(): b.pivot_offset = b.size * 0.5)
 	b.button_down.connect(func():
+		if bool(Save.opt("haptics")):
+			haptic_taps += 1
+			Input.vibrate_handheld(HAPTIC_MS, HAPTIC_AMP)
 		var tw := b.create_tween()
 		tw.tween_property(b, "scale", Vector2(0.96, 0.96), 0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT))
 	b.button_up.connect(func():
