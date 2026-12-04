@@ -339,6 +339,29 @@ func showcase() -> void:
 	if _want_id != hero_id: _cast_on_swap = true      # still loading: they cast when they appear
 	else: _cast_t = 0.0
 
+## The idle flourish and the rift's swell keep the bed's time: its chords change every PHRASE_BARS bars (5.33 s at Act
+## I's 90 BPM). They ran on their own 5.0 s and 3.7 s clocks and drifted through the bed (a cast 0.33 s later in each
+## phrase). Without music (sound off, the Safe engine) the phrase runs on the stage's own clock.
+const PHRASE_BARS := 2
+const PHRASE_GAP := 2.0               # seconds: a showcase cast (Heroes) is not followed by a phrase cast sooner
+var _last_idx := -1
+var _mclock := -1.0                   # the bed's clock as the stage keeps it (see _bed_clock)
+
+func _phrase_len() -> float:
+	var a: int = Sfx.music.act if Sfx.music != null and Sfx.music.act >= 0 else 0
+	return MusicDirector.bar_s(a) * PHRASE_BARS
+
+## The stems' position moves in mix-sized steps and can step back a little: the stage advances its own copy by dt and
+## eases it toward the stems' (a few ms a frame, so it never runs backwards), and snaps on a jump (the start, the loop).
+func _bed_clock(dt: float) -> float:
+	var c: float = Sfx.music.clock() if Sfx.music != null else -1.0
+	if c < 0.0:
+		_mclock = -1.0
+		return t
+	if _mclock < 0.0 or absf(c - _mclock) > 0.5: _mclock = c
+	else: _mclock += dt + (c - _mclock) * minf(1.0, dt * 4.0)
+	return _mclock
+
 func hide_stage() -> void:
 	visible = false
 
@@ -347,7 +370,12 @@ func _process(dt: float) -> void:
 	if not visible: return
 	t += dt
 	_cast_t += dt
-	if _cast_t > 5.0: _cast_t = 0.0
+	var phr := _phrase_len()
+	var ck := _bed_clock(dt)
+	var ph := fposmod(ck, phr)
+	var idx := int(floor(ck / phr))
+	if idx != _last_idx and ph < 0.5 * phr and _cast_t > PHRASE_GAP: _cast_t = 0.0   # a chord change: the exile casts on it
+	_last_idx = idx
 	if hero != null:
 		var face := Vector2(0.55, 1.0).normalized()
 		# HeroRig positions in its parent's space; the stage itself is offset to ORIGIN
@@ -363,8 +391,9 @@ func _process(dt: float) -> void:
 		_frame()
 	crystal.position.y = 112.0 + sin(t * 0.8) * 6.0
 	crystal.rotation.y = t * 0.3
-	crystal_mat.emission_energy_multiplier = 1.4 + 0.6 * sin(t * 1.7)
-	rift_light.light_energy = RIFT_E * (0.89 + 0.22 * sin(t * 1.7))
+	var sw := cos(TAU * ph / phr)                       # 1 on the chord change: the rift swells with the bed's phrase
+	crystal_mat.emission_energy_multiplier = 1.4 + 0.6 * sw
+	rift_light.light_energy = RIFT_E * (0.89 + 0.22 * sw)
 	for i in braziers.size():
 		braziers[i].light_energy = BRAZIER_E * (1.0 + 0.12 * sin(t * 9.0 + i * 2.0) + 0.07 * sin(t * 23.0 + i))
 	terrain_mat.set_shader_parameter("time", t)

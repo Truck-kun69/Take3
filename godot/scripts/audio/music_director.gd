@@ -28,6 +28,7 @@ const SENSE_DT := 0.25            # the fight is sampled four times a second
 const NEAR_R := 260.0
 const END_HOLD := 5.0             # seconds of stinger before the bed returns
 const START_DELAY := 0.6          # seconds after boot before the first stem plays: the title fades in, then its bed
+const BPM := [90, 105, 120, 135, 150]   # each act's tempo (tools/audio/synth_music.py: a whole number of bars in 64 s)
 
 var player: AudioStreamPlayer
 var stinger_player: AudioStreamPlayer
@@ -126,6 +127,16 @@ static func pressure_of(near: int, elites: int, hurt_share: float) -> float:
 
 static func audible() -> bool:
 	return bool(Save.opt("sound")) and not bool(Save.opt("sfx_safe"))
+
+## One bar of an act's stems, in seconds (Act I: 2.67).
+static func bar_s(a: int) -> float:
+	return 240.0 / float(BPM[clampi(a, 0, BPM.size() - 1)])
+
+## Seconds into the playing stems' loop as heard now (the mix's latency taken off), or -1 while nothing plays: the
+## title stage keeps its idle motion on this clock (MenuStage3D).
+func clock() -> float:
+	if player == null or sync == null or not player.playing: return -1.0
+	return maxf(0.0, player.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency())
 
 # ---------------------------------------------------------------- what the game calls
 ## The title and the Camp: the bed of the act already loaded (no restart), else Act I's.
