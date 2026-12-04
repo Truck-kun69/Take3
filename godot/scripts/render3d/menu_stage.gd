@@ -11,6 +11,7 @@ const HERO_AT := Vector2(-45, 30)     # sim-space spot the hero stands on, betwe
 const BRAZIER_E := 6.0
 const RIFT_E := 5.4
 const KEY_E := 4.2
+const SPOT_E := 12.0
 var frame_x := 0.62                   # where on screen (0..1) the hero should stand; set by the menu layout
 var frame_y := 0.5                    # and how far down (0 top, 1 bottom): portrait menus raise the hero
 var cam: Camera3D
@@ -20,6 +21,7 @@ var crystal: MeshInstance3D
 var crystal_mat: StandardMaterial3D
 var rift_light: OmniLight3D
 var key_light: OmniLight3D
+var spot: SpotLight3D
 var braziers: Array[OmniLight3D] = []
 var fog_mat: ShaderMaterial
 var terrain_mat: ShaderMaterial
@@ -81,7 +83,7 @@ func _ready() -> void:
 	prop_mat.set_shader_parameter("tint", Color(0.7, 0.68, 0.75))
 	prop_mat.set_shader_parameter("glow_col", Color("8fd8ff"))
 	for spec in [["pillar", Vector3(-190, 0, -90), 1.4, 0.3], ["pillar", Vector3(150, 0, -150), 1.7, 1.2], ["pillar", Vector3(-60, 0, -220), 1.2, 2.0],
-			["rock", Vector3(90, 0, 40), 1.2, 0.5], ["rock", Vector3(-150, 0, 30), 1.0, 2.2], ["crystal", Vector3(110, 0, -60), 1.0, 0.4], ["bones", Vector3(-40, 0, 60), 1.0, 1.0]]:
+			["rock", Vector3(90, 0, 40), 1.2, 0.5], ["rock", Vector3(-150, 0, 30), 1.0, 2.2], ["crystal", Vector3(110, 0, -60), 1.0, 0.4], ["bones", Vector3(-95, 0, -40), 1.0, 1.0]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = Models.prop_mesh(spec[0])
 		# imported PBR props keep their own maps, as in the run (WorldView3D._build_cell): the pillar, rock and bones
@@ -131,6 +133,18 @@ func _ready() -> void:
 	# warm key light from the camera side and a cool rim from behind, so textured heroes read on the dark stage
 	key_light = _omni(Vector3(HERO_AT.x + 70, 90, HERO_AT.y + 110), Color(1.0, 0.82, 0.62), 260.0, KEY_E)
 	_omni(Vector3(HERO_AT.x - 40, 70, HERO_AT.y - 80), Color(0.55, 0.65, 1.0), 200.0, 5.0)
+	# the stage spot: the exile drew at L* 7-8 on a floor at 13-16 (a dark silhouette); lit from above the camera side
+	# they stand at L* 14-16 over it (the bones beside, no longer 30 units in front hiding 14-15% of them)
+	spot = SpotLight3D.new()
+	spot.position = Vector3(HERO_AT.x + 30, 190, HERO_AT.y + 110)
+	spot.light_color = Color(1.0, 0.86, 0.7)
+	spot.light_energy = SPOT_E
+	spot.spot_range = 320.0
+	spot.spot_angle = 13.0
+	spot.spot_attenuation = 0.5
+	spot.spot_angle_attenuation = 2.0
+	add_child(spot)
+	spot.look_at(global_position + Vector3(HERO_AT.x, 30, HERO_AT.y), Vector3.UP)
 	fog_mat = ShaderMaterial.new()
 	fog_mat.shader = load("res://shaders/3d/fog.gdshader")
 	fog_mat.set_shader_parameter("fog_col", Color(0.35, 0.33, 0.45))
@@ -240,6 +254,7 @@ func show_stage(hero_index: int) -> void:
 		hero = HeroRig.new()
 		add_child(hero)
 		hero.build(hero_id, Content.col(h.col))
+		hero.set_rim(Content.col(h.col), WorldView3D.RIM_OWN)     # the run's own-colour rim (the title had none)
 		hero.scale = Vector3.ONE * 1.5
 		_cast_t = 0.6                                    # greet with a cast flourish
 

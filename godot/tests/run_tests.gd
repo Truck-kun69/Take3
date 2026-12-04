@@ -5270,6 +5270,15 @@ func _look_art2_tests() -> void:
 			if (c as MeshInstance3D).material_override != null: over += 1
 	ms.queue_free()
 	ok(pbr >= 3 and over == 0, "the title's imported props keep their maps (%d, %d overridden): the prop shader drew them white x tint, lilac at L* 31 round an exile at L* 8" % [pbr, over])
+	var ms4 := MenuStage3D.new()
+	add_child(ms4)
+	var bones_at := Vector3.ZERO
+	for c in ms4.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).mesh == Models.prop_mesh("bones"): bones_at = (c as MeshInstance3D).position
+	var hz := MenuStage3D.HERO_AT.y
+	ok(ms4.spot != null and is_equal_approx(ms4.spot.light_energy, MenuStage3D.SPOT_E) and not ms4.spot.shadow_enabled and bones_at.z < hz,
+		"title stage: a stage spot on the exile (they drew at L* 7-8 on a floor at 13-16), the bones behind them (z %.0f < %.0f; in front they hid 14-15%%)" % [bones_at.z, hz])
+	ms4.queue_free()
 	var lk: Array = WorldView3D.STAGE_LOOK
 	var c4: Color = lk[3].get("clutter", Color(1, 1, 1))
 	ok(float(lk[3].get("rim_k", WorldView3D.RIM_FOE)) >= 0.85,
