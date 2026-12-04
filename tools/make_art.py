@@ -6,6 +6,8 @@
   tools/emblem.png           the falling-shard emblem (source of godot/icon.png)
   godot/icon.png             512x512 app icon
   godot/ui/panel.png         9-slice panel: dark weathered slate with a double bronze rim and corner filigree
+  godot/ui/crest.png         the panel's top crest, drawn by UIKit.sheet at its own size (in the panel's stretched
+                              top edge it was smeared 1.5-7.5x wide with the sheet's width)
   godot/ui/btn_*.png         9-slice buttons: normal, hover (ember glow), pressed (inset), disabled
   godot/ui/card.png          9-slice card frame (neutral silver, tinted per rarity/type in Godot)
   godot/ui/tile.png          9-slice selectable tile (hero / stage tiles)
@@ -14,7 +16,7 @@
   godot/ui/slot.png          action-bar slot frame
   godot/ui/bar.png           9-slice frame for boss / xp bars
 
-The frames a menu draws (panel, btn_*, card, tile, bar, divider) are drawn at HD = 2 texels per design unit
+The frames a menu draws (panel, crest, btn_*, card, tile, bar, divider) are drawn at HD = 2 texels per design unit
 and import as Images (importer "image"); UIKit.tex wraps each in an ImageTexture whose size is overridden to the
 design size, so a 9-slice keeps its margins in units. A phone draws 1.69 px a unit (an S22 sideways at its own
 x1.125 scale; 1.80 upright): a 1x frame was magnified 1.69-1.80x through the bilinear filter, keeping 29-69% of the
@@ -267,7 +269,8 @@ def make_emblem(size=512):
 
 # ============================================================================ 9-slice frames
 # Every frame takes k, its texels per design unit: each length, line width, blur radius and noise scale is in units
-# times k, so the frame looks the same at any k, only sharper (k = 1 reproduces the 0.11.7 kit bit for bit).
+# times k, so the frame looks the same at any k, only sharper (k = 1 reproduces the 0.11.7 kit bit for bit, the
+# panel's crest apart).
 def slate(w, h, seed, base=SLATE, light=SLATE_L, k=1):
     n = noise(w, h, 40 * k, 5, seed)
     fine = noise(w, h, 3 * k, 2, seed + 1)
@@ -329,16 +332,28 @@ def make_panel(name="panel.png", W=256, H=256, inset=6, seed=11, corner=84, k=1,
         if flip_x: cc = cc.transpose(Image.FLIP_LEFT_RIGHT)
         if flip_y: cc = cc.transpose(Image.FLIP_TOP_BOTTOM)
         rim.paste(255, (inset + 2 * k if not flip_x else W - corner - inset - 2 * k, inset + 2 * k if not flip_y else H - corner - inset - 2 * k), cc)
-    cd = ImageDraw.Draw(rim)                                  # top crest (art pass 1: frame read as generic)
-    cx = W / 2
-    cd.polygon([(cx - 26 * k, inset), (cx, inset - 4 * k), (cx + 26 * k, inset), (cx, inset + 20 * k)], fill=255)
-    cd.line([(cx - 60 * k, inset + 5 * k), (cx + 60 * k, inset + 5 * k)], fill=255, width=3 * k)
+    # no crest here: the top edge's middle is the 9-slice's stretched band, which smeared the crest 1.5-7.5x wide with
+    # the panel (390 units on the Camp's sheet); crest.png is drawn on top of the sheet at its own size
     inner_shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     inner_shadow.putalpha(rim_mask(W, H, inset + 12 * k, 14 * k).filter(ImageFilter.GaussianBlur(8 * k)).point(lambda v: int(v * 0.5)))
     out_img = Image.alpha_composite(base, inner_shadow)
     out_img = Image.alpha_composite(out_img, glow(rim, 2 * k, (0, 0, 0), 1.0))
     out_img = Image.alpha_composite(out_img, bronze_layer(rim, seed, 1.0, k))
     out_img.save((out or OUT) / name, optimize=True)
+
+
+def make_crest(W=140, H=30, seed=11, k=1, out=None):
+    """The sheet's top crest, as 0.11.7's panel drew it at 1:1 (a 52-unit spearhead over a 120-unit bar, on the 5-unit
+    outer rim), plus the two rim lines either side so it seats on the frame; UIKit.sheet centres it on the panel's top."""
+    W, H = W * k, H * k
+    rim = Image.new("L", (W, H), 0)
+    cd = ImageDraw.Draw(rim)
+    cx, top = W / 2, 6 * k                          # the outer rim's top line sits 6 units into the panel, as in panel.png
+    cd.polygon([(cx - 26 * k, top), (cx, top - 4 * k), (cx + 26 * k, top), (cx, top + 20 * k)], fill=255)
+    cd.line([(cx - 60 * k, top + 5 * k), (cx + 60 * k, top + 5 * k)], fill=255, width=3 * k)
+    out_img = Image.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 0)), glow(rim, 2 * k, (0, 0, 0), 1.0))
+    out_img = Image.alpha_composite(out_img, bronze_layer(rim, seed, 1.0, k))
+    out_img.save((out or OUT) / "crest.png", optimize=True)
 
 
 def make_buttons(W=192, H=64, k=1, out=None):
@@ -461,6 +476,7 @@ def make_bar(W=256, H=40, k=1, out=None):
 def make_frames(k, out=None):
     """The menu frames at k texels a unit (HD for the game; the review masters at 4)."""
     make_panel(k=k, out=out)
+    make_crest(k=k, out=out)
     make_buttons(k=k, out=out)
     make_card(k=k, out=out)
     make_tile(k=k, out=out)

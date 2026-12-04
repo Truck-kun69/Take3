@@ -303,6 +303,9 @@ static func sheet(parent: Control, max_w: int = 980) -> VBoxContainer:
 	var p := PanelContainer.new()
 	p.custom_minimum_size = Vector2(mini(max_w, int(vs.x) - 28), 0)
 	cc.add_child(p)
+	# the crest on the frame's top, at its own 140 x 30 units: inside panel.png's stretched top edge it drew 1.5-7.5x wide
+	var crest := tex("crest")
+	p.draw.connect(func(): p.draw_texture(crest, Vector2(roundf((p.size.x - crest.get_width()) * 0.5), 0.0)))
 	var col := vbox(12)                       # the body, which scrolls, over the foot, which never does
 	p.add_child(col)
 	var sc := ScrollContainer.new()
