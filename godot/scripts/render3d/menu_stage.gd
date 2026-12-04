@@ -14,6 +14,12 @@ const KEY_E := 4.2
 const SPOT_E := 12.0
 var frame_x := 0.62                   # where on screen (0..1) the hero should stand; set by the menu layout
 var frame_y := 0.5                    # and how far down (0 top, 1 bottom): portrait menus raise the hero
+## The framing on screen, easing toward frame_x / frame_y (frame_to): the title holds the exile at 0.507 of the width,
+## Heroes at 0.693, and a cut between them jumped the exile 237 units (18.5% of the screen) in one frame.
+var _fx := 0.62
+var _fy := 0.5
+var _snap_frame := -1                 # the frame the stage appeared on: a framing asked for then snaps
+const FRAME_TAU := 0.12               # seconds: 95% of the way in 0.36 s
 var cam: Camera3D
 var hero: HeroRig
 var hero_id := ""
@@ -240,9 +246,19 @@ func _frame() -> void:
 	var vs := get_viewport().get_visible_rect().size
 	var aspect := vs.x / maxf(1.0, vs.y)
 	var half_h := atan(tan(deg_to_rad(cam.fov) * 0.5) * aspect)
-	cam.rotate_y(atan((frame_x - 0.5) * 2.0 * tan(half_h)))
-	# looking down by the angle of a point frame_y down the screen puts the hero there (fov is vertical)
-	cam.rotate_object_local(Vector3.RIGHT, -atan((0.5 - frame_y) * 2.0 * tan(deg_to_rad(cam.fov) * 0.5)))
+	cam.rotate_y(atan((_fx - 0.5) * 2.0 * tan(half_h)))
+	# looking down by the angle of a point _fy down the screen puts the hero there (fov is vertical)
+	cam.rotate_object_local(Vector3.RIGHT, -atan((0.5 - _fy) * 2.0 * tan(deg_to_rad(cam.fov) * 0.5)))
+
+## A page's framing (the title, Heroes; portrait raises the exile): the camera eases there over FRAME_TAU instead of
+## cutting. Asked on the frame the stage appears, or while it is hidden, it snaps.
+func frame_to(x: float, y: float) -> void:
+	frame_x = x
+	frame_y = y
+	if not visible or Engine.get_process_frames() == _snap_frame:
+		_fx = x
+		_fy = y
+	_frame()
 	# upright the crystal (112 units up, behind) can only be cut: at frame_y 0.3 it spanned y -415..102 px of 2340, a
 	# bright wedge on the top edge that drew the first fixation
 	crystal.visible = aspect >= 1.0
@@ -266,6 +282,10 @@ func frame_feet_above(y_frac: float, cap: float) -> void:
 	_frame()
 
 func show_stage(hero_index: int) -> void:
+	if not visible:                                      # appearing: this frame's framing snaps (frame_to)
+		_snap_frame = Engine.get_process_frames()
+		_fx = frame_x
+		_fy = frame_y
 	visible = true
 	Models.tint_props(-1, Color(1, 1, 1))                 # a run in Act II leaves the shared prop materials tinted
 	_frame()
@@ -333,6 +353,14 @@ func _process(dt: float) -> void:
 		# HeroRig positions in its parent's space; the stage itself is offset to ORIGIN
 		hero.animate({"pos": HERO_AT, "face": face, "mv": 0.0, "ph": 0.0, "cast_age": _cast_t, "cast_dir": face,
 			"roll": -1.0, "hit": 0.0, "dead": false, "t": t}, dt)
+	if absf(_fx - frame_x) + absf(_fy - frame_y) > 0.0001:
+		var k := 1.0 - exp(-dt / FRAME_TAU)
+		_fx = lerpf(_fx, frame_x, k)
+		_fy = lerpf(_fy, frame_y, k)
+		if absf(_fx - frame_x) + absf(_fy - frame_y) < 0.0005:
+			_fx = frame_x
+			_fy = frame_y
+		_frame()
 	crystal.position.y = 112.0 + sin(t * 0.8) * 6.0
 	crystal.rotation.y = t * 0.3
 	crystal_mat.emission_energy_multiplier = 1.4 + 0.6 * sin(t * 1.7)

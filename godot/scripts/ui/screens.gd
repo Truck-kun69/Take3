@@ -153,9 +153,8 @@ func show_menu() -> void:
 	var blk_w := clampf(vs.x * 0.29, 380.0, 440.0)
 	var bx := vs.x - m.z - 32.0 - blk_w                   # the Continue block's left edge (landscape)
 	if main != null and main.menu_stage != null:
-		main.menu_stage.frame_x = 0.5 if portrait else ((x0 + col_w) + bx) * 0.5 / vs.x
-		main.menu_stage.frame_y = 0.3 if portrait else 0.5          # portrait: the exile above the column
-		main.menu_stage._frame()
+		main.menu_stage.frame_to(0.5 if portrait else ((x0 + col_w) + bx) * 0.5 / vs.x,
+			0.3 if portrait else 0.5)                                  # portrait: the exile above the column
 	_scrims(vs, x0, col_w, bx, portrait)
 	var v := _column(Vector2(x0, m.y), Vector2(col_w, vs.y - m.y - m.w))
 	if portrait:
@@ -350,9 +349,8 @@ func show_heroes() -> void:
 	var x0 := m.x + (12.0 if portrait else 32.0)
 	var col_w := vs.x - x0 - m.z - 12.0 if portrait else clampf(vs.x * 0.36, 400.0, 520.0)
 	if main != null and main.menu_stage != null:
-		main.menu_stage.frame_x = 0.5 if portrait else clampf((x0 + col_w + vs.x - m.z) * 0.5 / vs.x, 0.55, 0.8)
-		main.menu_stage.frame_y = 0.28 if portrait else 0.5
-		main.menu_stage._frame()
+		main.menu_stage.frame_to(0.5 if portrait else clampf((x0 + col_w + vs.x - m.z) * 0.5 / vs.x, 0.55, 0.8),
+			0.28 if portrait else 0.5)
 	_scrims(vs, x0, col_w, vs.x, portrait)
 	var top := m.y + (0.0 if portrait else float(UIKit.SUB_BAND))     # clear of the subtitle band: the intro line plays here
 	var v := _column(Vector2(x0, top), Vector2(col_w, vs.y - top - m.w))
