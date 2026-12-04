@@ -33,6 +33,7 @@ func close() -> void:
 	_sheet_m = null
 	UIKit.clear(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_logo = null                                 # a run (or the cold open) does not keep the title's logo resident
 
 func _open(max_w: int = 980) -> VBoxContainer:
 	_choices = []
@@ -119,6 +120,10 @@ func _unhandled_key_input(ev: InputEvent) -> void:
 ## at least UIKit.MIN_TOUCH tall.
 const ROMAN := ["I", "II", "III", "IV", "V", "VI"]
 var _act_sel := -1                   # act picked with the act pill this session; -1 (or a sealed one): the highest open
+## The title's logo (ui/logo.png, 1400x524, lossy WebP: decoded on the CPU at load), held while the menus are up. Only the
+## title's TextureRect referenced it, so a page opened from the title freed it and every Back decoded it again: 13.5-15.9 ms
+## of a 17-29 ms Back (tests/feel_probe on the review machine). 2.9 MB (RGBA8) stays resident on the title's pages only.
+var _logo: Texture2D
 
 ## Campaign acts that can be played (act i opens when act i - 1 is cleared).
 func _open_acts(d: Dictionary) -> Array[int]:
@@ -157,7 +162,8 @@ func show_menu() -> void:
 		v.alignment = BoxContainer.ALIGNMENT_END        # the logo and controls below the exile
 		_feet_above(v, 0.3)
 	var logo := TextureRect.new()
-	logo.texture = UIKit.tex("logo")
+	if _logo == null: _logo = UIKit.tex("logo")
+	logo.texture = _logo
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	var lw := minf(col_w - 14.0, 430.0 if not portrait else 380.0)
