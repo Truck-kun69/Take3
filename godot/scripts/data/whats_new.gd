@@ -5,6 +5,12 @@ extends RefCounted
 ## covers it), and it can be reread from Captain Brask's page. Newest first; keep each version to a few lines.
 
 const NOTES := {
+	"0.11.8": [
+		["A sharper title screen", "Menu frames and the crest are drawn at phone resolution, and your exile stands whole and lit."],
+		["Smoother menus", "Every page fades in, Back and the Codex open faster, and picking an exile no longer stutters."],
+		["A title in time", "The camera glides between screens, and the exile and the rift keep time with the music."],
+		["Taps you can feel", "Menu buttons click on time and give a light buzz (Haptics in Options), the Whisperer's cards too."],
+	],
 	"0.11.7": [
 		["A first gift at the Camp", "Doran tempers your first weapon for free, and Sella's Magic gear costs half as much."],
 		["Every boss warns you", "The Rogue Exile and the Shard Herald now sound before they strike; the boss music changes halfway."],
