@@ -5270,6 +5270,13 @@ func _look_art2_tests() -> void:
 			if (c as MeshInstance3D).material_override != null: over += 1
 	ms.queue_free()
 	ok(pbr >= 3 and over == 0, "the title's imported props keep their maps (%d, %d overridden): the prop shader drew them white x tint, lilac at L* 31 round an exile at L* 8" % [pbr, over])
+	var ms5 := MenuStage3D.new()
+	add_child(ms5)
+	var moon_sh := false
+	for c in ms5.get_children():
+		if c is DirectionalLight3D and (c as DirectionalLight3D).shadow_enabled: moon_sh = true
+	ms5.queue_free()
+	ok(not moon_sh, "title stage: the moon casts no shadow (its 100-unit reach ended before the exile, 300 away: at most 4/255 on 0.01% of the pixels, for 2 draw calls and 3.5-8% of the GPU time)")
 	var ms4 := MenuStage3D.new()
 	add_child(ms4)
 	var bones_at := Vector3.ZERO

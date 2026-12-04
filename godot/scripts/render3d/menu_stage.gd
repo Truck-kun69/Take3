@@ -64,7 +64,9 @@ func _ready() -> void:
 	moon.light_color = Color(0.55, 0.62, 0.9)
 	moon.light_energy = 0.35
 	moon.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
-	moon.shadow_enabled = true
+	# no shadow: at the defaults (4 splits, 100 units deep) it ended long before the exile, ~300 units from the camera;
+	# on, it changed at most 4/255 of a channel in 0.01% of an S22's pixels for 2 draw calls and 3.5-8% of the GPU time
+	moon.shadow_enabled = false
 	add_child(moon)
 	# ground
 	terrain_mat = ShaderMaterial.new()
