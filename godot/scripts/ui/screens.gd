@@ -29,6 +29,8 @@ func close() -> void:
 	page = ""
 	parent_page = ""
 	_in_stash = false
+	_page_key = ""
+	_sheet_m = null
 	UIKit.clear(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -43,18 +45,43 @@ func _open(max_w: int = 980) -> VBoxContainer:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var v := UIKit.sheet(self, max_w)
 	_body_sc = v.get_parent() as ScrollContainer
-	if fresh:                                    # fade in and settle up a few pixels (polish pass)
-		modulate.a = 0.0
-		var m: Control = get_child(get_child_count() - 1)
-		m.position.y = 18.0
-		var tw := create_tween().set_parallel(true)
-		tw.tween_property(self, "modulate:a", 1.0, 0.16)
-		tw.tween_property(m, "position:y", 0.0, 0.22).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
-	else:
+	_sheet_m = get_child(get_child_count() - 1)
+	if fresh:                                    # over the game: fade in and settle up a few pixels (polish pass)
+		_fade_page()
+	elif _page_tw == null or not _page_tw.is_running():
 		modulate.a = 1.0
 	return v
 
+## Page transitions. _open's `fresh` test (no children) only held over a run: UIKit.clear queue_frees, so a page opened
+## from the title, or from another page, still counted the old one and cut in hard (0 frames, against 0.16 s over a
+## run). A page now says what it is (arrive: _title passes its title, the Camp's stations their NPC, the title "menu",
+## Heroes "heroes"); a new one fades in, a rebuild under the same key (a toggle, a purchase, a tab, the act pill) does
+## not. The fade never blocks input: the page's buttons take taps from its first frame.
+const PAGE_IN_S := 0.16                # the page's alpha, 0 -> 1
+const PAGE_RISE_S := 0.22              # a sheet settles up 18 units meanwhile (quart out)
+var _page_key := ""
+var _page_tw: Tween
+var _sheet_m: Control                  # the open sheet's margin box (UIKit.sheet), null on the title and Heroes
+
+func arrive(key: String) -> void:
+	if key == _page_key: return
+	_page_key = key
+	_fade_page()
+
+func _fade_page() -> void:
+	if _page_tw != null and _page_tw.is_valid(): _page_tw.kill()
+	if not is_inside_tree():
+		modulate.a = 1.0
+		return
+	modulate.a = 0.0
+	_page_tw = create_tween().set_parallel(true)
+	_page_tw.tween_property(self, "modulate:a", 1.0, PAGE_IN_S)
+	if is_instance_valid(_sheet_m) and not _sheet_m.is_queued_for_deletion():
+		_sheet_m.position.y = 18.0
+		_page_tw.tween_property(_sheet_m, "position:y", 0.0, PAGE_RISE_S).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+
 func _title(v: VBoxContainer, t: String, sub: String = "") -> void:
+	arrive(t)
 	v.add_child(UIKit.title(t, 38))
 	if sub != "":
 		var l := UIKit.label(sub, 18, UIKit.DIM, true, "italic")
@@ -112,6 +139,7 @@ func show_menu() -> void:
 	_in_stash = false
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var d: Dictionary = Save.data
+	_sheet_m = null
 	var vs := get_viewport_rect().size
 	var m := UIKit.safe_margins(vs)
 	var portrait := vs.x < 820.0
@@ -160,6 +188,7 @@ func show_menu() -> void:
 	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ver)
 	ver.position = Vector2(vs.x - m.z - 12.0 - ver.get_combined_minimum_size().x, m.y + 6.0)
+	arrive("menu")                              # from a page (Back), the boot or a run: fades in; the act pill's rebuild does not
 
 ## Upright, the stage's exile stands above a page's column: each time the column lays out, the camera is framed so the
 ## feet land 8 units above its first child (MenuStage3D.frame_feet_above; at most frame_y `cap`, as before).
@@ -339,6 +368,8 @@ func show_heroes() -> void:
 	v.add_child(bio)
 	v.add_child(_mechanic_card(h, st))
 	v.add_child(_back_btn("menu"))
+	_sheet_m = null
+	arrive("heroes")                            # from the title: fades in; picking an exile rebuilds without one
 
 ## The card for an exile's mechanic: its name, what it does, and their weapon and ultimate underneath.
 func _mechanic_card(h: Dictionary, st: Dictionary) -> PanelContainer:

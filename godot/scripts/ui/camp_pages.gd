@@ -180,6 +180,7 @@ static func _card(id: String, status: String, cb: Callable) -> Button:
 
 ## A station's head: the NPC's medallion, name and role, and their line.
 static func _header(s: Screens, v: VBoxContainer, id: String, sub: String) -> void:
+	s.arrive("camp:" + id)                     # a station fades in from the hub; its own rebuilds (a temper, a buy) do not
 	var N: Dictionary = NPCS[id]
 	var col := Color(String(N.col))
 	var h := UIKit.hbox(14)
