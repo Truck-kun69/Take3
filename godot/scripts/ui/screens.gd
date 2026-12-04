@@ -1753,7 +1753,8 @@ func show_whisper(w: World) -> void:
 		b.add_theme_stylebox_override("hover", UIKit.nine("card", 46, pad, frame.lightened(0.35)))
 		b.add_theme_stylebox_override("pressed", UIKit.nine("card", 46, pad, Color("d9c2ff")))
 		b.add_theme_stylebox_override("focus", UIKit.nine("card", 46, pad, frame.lightened(0.2)))
-		b.pressed.connect(func(): act.emit("bargain", id))
+		b.pressed.connect(func(): Sfx.play("click"); act.emit("bargain", id))
+		UIKit.press_fx(b)                       # the one card without the press dip and the click
 		var cv := UIKit.vbox(8)
 		cv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		cv.offset_left = 24; cv.offset_right = -24; cv.offset_top = 26; cv.offset_bottom = -24
