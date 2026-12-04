@@ -271,24 +271,59 @@ func show_stage(hero_index: int) -> void:
 	_frame()
 	cam.make_current()
 	var h: Dictionary = Content.HEROES[hero_index]
-	if String(h.id) != hero_id:
-		hero_id = String(h.id)
-		if hero != null: hero.queue_free()
-		hero = HeroRig.new()
-		add_child(hero)
-		hero.build(hero_id, Content.col(h.col))
-		hero.set_rim(Content.col(h.col), WorldView3D.RIM_OWN)     # the run's own-colour rim (the title had none)
-		hero.scale = Vector3.ONE * 1.5
-		_cast_t = 0.6                                    # greet with a cast flourish
+	_want_id = String(h.id)
+	_want_col = Content.col(h.col)
+	if _want_id == hero_id: return
+	var p := Models.find_asset("heroes", _want_id)
+	if hero == null or p == "":                          # nothing on the stage yet (the boot): build now
+		_swap()
+		return
+	if not _loading.has(p):
+		if ResourceLoader.load_threaded_request(p) != OK:
+			_swap()
+			return
+		_loading[p] = true
+
+## Heroes: the exile asked for (their model loads on a thread; the one on the stage idles on until it is in). Building
+## the rig in the tap's frame reloaded the .glb scene every switch (the previous one is dropped with its rig): 9-15 ms of
+## a 25-36 ms tap handler on the review machine, before the GPU upload a phone adds.
+var _want_id := ""
+var _want_col := Color.WHITE
+var _loading := {}                    # path -> true: threaded loads in flight, each collected once (load_threaded_get)
+var _cast_on_swap := false            # showcase() asked while the model loaded: the new exile casts as they appear
+
+func _swap() -> void:
+	hero_id = _want_id
+	if hero != null: hero.queue_free()
+	hero = HeroRig.new()
+	add_child(hero)
+	hero.build(hero_id, _want_col)
+	hero.set_rim(_want_col, WorldView3D.RIM_OWN)       # the run's own-colour rim (the title had none)
+	hero.scale = Vector3.ONE * 1.5
+	_cast_t = 0.0 if _cast_on_swap else 0.6          # 0.6: no cast on a plain show (the cast every 5 s follows)
+	_cast_on_swap = false
+
+func _collect_loads() -> void:
+	for p in _loading.keys():
+		var st := ResourceLoader.load_threaded_get_status(p)
+		if st == ResourceLoader.THREAD_LOAD_IN_PROGRESS: continue
+		_loading.erase(p)
+		var res: Resource = ResourceLoader.load_threaded_get(p) if st == ResourceLoader.THREAD_LOAD_LOADED else null
+		# the scene is cached while `res` holds it: HeroRig.build's load() takes it from there (a failed load builds the
+		# procedural rig, as before)
+		if _want_id != hero_id and Models.find_asset("heroes", _want_id) == p: _swap()
+		res = null
 
 ## Hero select: the exile casts at once, then settles back to idle (alongside their intro line).
 func showcase() -> void:
-	_cast_t = 0.0
+	if _want_id != hero_id: _cast_on_swap = true      # still loading: they cast when they appear
+	else: _cast_t = 0.0
 
 func hide_stage() -> void:
 	visible = false
 
 func _process(dt: float) -> void:
+	if not _loading.is_empty(): _collect_loads()
 	if not visible: return
 	t += dt
 	_cast_t += dt
