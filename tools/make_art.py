@@ -14,11 +14,19 @@
   godot/ui/slot.png          action-bar slot frame
   godot/ui/bar.png           9-slice frame for boss / xp bars
 
-    python3 tools/make_art.py
+The frames a menu draws (panel, btn_*, card, tile, bar, divider) are drawn at HD = 2 texels per design unit
+and import as Images (importer "image"); UIKit.tex wraps each in an ImageTexture whose size is overridden to the
+design size, so a 9-slice keeps its margins in units. A phone draws 1.69 px a unit (an S22 sideways at its own
+x1.125 scale; 1.80 upright): a 1x frame was magnified 1.69-1.80x through the bilinear filter, keeping 29-69% of the
+fine detail (Laplacian energy) an ideal filter keeps. orb_frame and slot (the HUD's) stay 1x.
+
+    python3 tools/make_art.py                    # the shipped kit
+    python3 tools/make_art.py --scale 4 --out D  # the frames at 4x into D (review masters; nothing else)
 """
 import math
 import pathlib
 import random
+import sys
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
@@ -26,7 +34,8 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FONTS = ROOT / "godot" / "fonts"
 OUT = ROOT / "godot" / "ui"
-OUT.mkdir(parents=True, exist_ok=True)
+HD = 2                     # texels per design unit for the menu frames
+LOGO_W = 1400
 rng = random.Random(7)
 np_rng = np.random.default_rng(7)
 
@@ -83,7 +92,7 @@ def glow(mask, radius, color, strength=1.0):
     return to_img(out)
 
 
-def metal_fill(mask, top, mid, bot, hi, grain=0.08, seed=1):
+def metal_fill(mask, top, mid, bot, hi, grain=0.08, seed=1, k=1):
     """Forged metal: vertical tri-gradient across the glyph band, brushed streaks, grain, bevel light."""
     w, h = mask.size
     a = arr(mask)
@@ -94,10 +103,10 @@ def metal_fill(mask, top, mid, bot, hi, grain=0.08, seed=1):
     col = np.where((t < 0.45)[..., None], top + (mid - top) * (t / 0.45)[..., None],
                    mid + (bot - mid) * ((t - 0.45) / 0.55)[..., None])
     col += (hi - col) * (np.exp(-((t - 0.32) ** 2) / 0.004))[..., None] * 0.55        # bright horizon band
-    streak = noise(w, h, 3, 2, seed)[:, :]
+    streak = noise(w, h, 3 * k, 2, seed)[:, :]
     streak = np.array(Image.fromarray((streak * 255).astype(np.uint8)).resize((w, max(2, h // 18))).resize((w, h)), np.float32) / 255
     col *= (1 - grain) + grain * 2 * streak[..., None]
-    b = bevel(mask, 9.0, blur=3)
+    b = bevel(mask, 9.0 * k, blur=3 * k)
     col += (b * 0.75)[..., None] * np.where((b > 0)[..., None], 1.0 - col, col)
     out = np.dstack([np.clip(col, 0, 1), a])
     return to_img(out)
@@ -225,7 +234,7 @@ def make_logo():
     bbox = canvas.getbbox()
     canvas = canvas.crop((max(0, bbox[0] - 30), max(0, bbox[1] - 30), min(W, bbox[2] + 30), min(H, bbox[3] + 30)))
     # 1400px is plenty for the title screen (shown at most ~700px wide)
-    canvas.resize((1400, round(1400 * canvas.size[1] / canvas.size[0])), Image.LANCZOS).save(OUT / "logo.png", optimize=True)
+    canvas.resize((LOGO_W, round(LOGO_W * canvas.size[1] / canvas.size[0])), Image.LANCZOS).save(OUT / "logo.png", optimize=True)
     return canvas
 
 
@@ -257,9 +266,11 @@ def make_emblem(size=512):
 
 
 # ============================================================================ 9-slice frames
-def slate(w, h, seed, base=SLATE, light=SLATE_L):
-    n = noise(w, h, 40, 5, seed)
-    fine = noise(w, h, 3, 2, seed + 1)
+# Every frame takes k, its texels per design unit: each length, line width, blur radius and noise scale is in units
+# times k, so the frame looks the same at any k, only sharper (k = 1 reproduces the 0.11.7 kit bit for bit).
+def slate(w, h, seed, base=SLATE, light=SLATE_L, k=1):
+    n = noise(w, h, 40 * k, 5, seed)
+    fine = noise(w, h, 3 * k, 2, seed + 1)
     t = np.clip(n * 0.8 + fine * 0.2, 0, 1)
     b, l = np.array(base, np.float32) / 255, np.array(light, np.float32) / 255
     col = b + (l - b) * t[..., None]
@@ -282,61 +293,64 @@ def rim_mask(w, h, inset, width, notch=0):
     return m
 
 
-def bronze_layer(mask, seed, bright=1.0):
-    return metal_fill(mask, tuple(int(min(255, c * bright)) for c in BRONZE_L), BRONZE, BRONZE_D, GOLD_HI, 0.12, seed)
+def bronze_layer(mask, seed, bright=1.0, k=1):
+    return metal_fill(mask, tuple(int(min(255, c * bright)) for c in BRONZE_L), BRONZE, BRONZE_D, GOLD_HI, 0.12, seed, k)
 
 
-def corner_filigree(size, seed):
-    """One corner ornament (top-left); mirrored for the others."""
+def corner_filigree(size, seed, k=1):
+    """One corner ornament (top-left); mirrored for the others. size is in texels (units x k)."""
     m = Image.new("L", (size, size), 0)
     d = ImageDraw.Draw(m)
     s = size
-    d.line([(4, s * 0.62), (4, 4), (s * 0.62, 4)], fill=255, width=max(3, s // 18))
-    d.arc([s * 0.1, s * 0.1, s * 0.62, s * 0.62], 180, 270, fill=255, width=max(2, s // 26))
+    u = size // k                                  # the size in units: the line widths keep their 1x rounding
+    d.line([(4 * k, s * 0.62), (4 * k, 4 * k), (s * 0.62, 4 * k)], fill=255, width=max(3, u // 18) * k)
+    d.arc([s * 0.1, s * 0.1, s * 0.62, s * 0.62], 180, 270, fill=255, width=max(2, u // 26) * k)
     d.polygon([(s * 0.16, s * 0.04), (s * 0.27, s * 0.16), (s * 0.16, s * 0.28), (s * 0.05, s * 0.16)], fill=255)
     d.ellipse([s * 0.13, s * 0.13, s * 0.2, s * 0.2], fill=0)
-    for k in range(3):
-        r = s * (0.36 + k * 0.1)
-        d.line([(r, 4), (r, 4 + s * 0.06)], fill=255, width=2)
-        d.line([(4, r), (4 + s * 0.06, r)], fill=255, width=2)
+    for j in range(3):
+        r = s * (0.36 + j * 0.1)
+        d.line([(r, 4 * k), (r, 4 * k + s * 0.06)], fill=255, width=2 * k)
+        d.line([(4 * k, r), (4 * k + s * 0.06, r)], fill=255, width=2 * k)
     return m
 
 
-def make_panel(name="panel.png", W=256, H=256, inset=6, seed=11, corner=84):
-    base = slate(W, H, seed)
+def make_panel(name="panel.png", W=256, H=256, inset=6, seed=11, corner=84, k=1, out=None):
+    W, H, inset, corner = W * k, H * k, inset * k, corner * k
+    base = slate(W, H, seed, k=k)
     d = Image.new("L", (W, H), 0)
     ImageDraw.Draw(d).rectangle([0, 0, W - 1, H - 1], fill=255)
     base.putalpha(d)
-    outer = rim_mask(W, H, inset, 5)
-    inner = rim_mask(W, H, inset + 10, 2)
+    outer = rim_mask(W, H, inset, 5 * k)
+    inner = rim_mask(W, H, inset + 10 * k, 2 * k)
     rim = ImageChops.lighter(outer, inner)
-    c = corner_filigree(corner, seed)
+    c = corner_filigree(corner, seed, k)
     for flip_x, flip_y in ((0, 0), (1, 0), (0, 1), (1, 1)):
         cc = c
         if flip_x: cc = cc.transpose(Image.FLIP_LEFT_RIGHT)
         if flip_y: cc = cc.transpose(Image.FLIP_TOP_BOTTOM)
-        rim.paste(255, (inset + 2 if not flip_x else W - corner - inset - 2, inset + 2 if not flip_y else H - corner - inset - 2), cc)
+        rim.paste(255, (inset + 2 * k if not flip_x else W - corner - inset - 2 * k, inset + 2 * k if not flip_y else H - corner - inset - 2 * k), cc)
     cd = ImageDraw.Draw(rim)                                  # top crest (art pass 1: frame read as generic)
     cx = W / 2
-    cd.polygon([(cx - 26, inset), (cx, inset - 4), (cx + 26, inset), (cx, inset + 20)], fill=255)
-    cd.line([(cx - 60, inset + 5), (cx + 60, inset + 5)], fill=255, width=3)
+    cd.polygon([(cx - 26 * k, inset), (cx, inset - 4 * k), (cx + 26 * k, inset), (cx, inset + 20 * k)], fill=255)
+    cd.line([(cx - 60 * k, inset + 5 * k), (cx + 60 * k, inset + 5 * k)], fill=255, width=3 * k)
     inner_shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    inner_shadow.putalpha(rim_mask(W, H, inset + 12, 14).filter(ImageFilter.GaussianBlur(8)).point(lambda v: int(v * 0.5)))
-    out = Image.alpha_composite(base, inner_shadow)
-    out = Image.alpha_composite(out, glow(rim, 2, (0, 0, 0), 1.0))
-    out = Image.alpha_composite(out, bronze_layer(rim, seed))
-    out.save(OUT / name, optimize=True)
+    inner_shadow.putalpha(rim_mask(W, H, inset + 12 * k, 14 * k).filter(ImageFilter.GaussianBlur(8 * k)).point(lambda v: int(v * 0.5)))
+    out_img = Image.alpha_composite(base, inner_shadow)
+    out_img = Image.alpha_composite(out_img, glow(rim, 2 * k, (0, 0, 0), 1.0))
+    out_img = Image.alpha_composite(out_img, bronze_layer(rim, seed, 1.0, k))
+    out_img.save((out or OUT) / name, optimize=True)
 
 
-def make_buttons(W=192, H=64):
-    notch = 10
+def make_buttons(W=192, H=64, k=1, out=None):
+    W, H = W * k, H * k
+    notch = 10 * k
     for state in ("normal", "hover", "pressed", "disabled"):
         base_col = {"normal": (30, 27, 30), "hover": (44, 30, 24), "pressed": (16, 14, 16), "disabled": (24, 24, 26)}[state]
         light = {"normal": (50, 44, 46), "hover": (78, 48, 32), "pressed": (26, 22, 24), "disabled": (32, 32, 34)}[state]
-        body = slate(W, H, 21, base_col, light)
+        body = slate(W, H, 21, base_col, light, k)
         shape = Image.new("L", (W, H), 0)
         n = notch
-        ImageDraw.Draw(shape).polygon([(n + 2, 2), (W - n - 3, 2), (W - 3, n + 2), (W - 3, H - n - 3), (W - n - 3, H - 3), (n + 2, H - 3), (2, H - n - 3), (2, n + 2)], fill=255)
+        ImageDraw.Draw(shape).polygon([(n + 2 * k, 2 * k), (W - n - 3 * k, 2 * k), (W - 3 * k, n + 2 * k), (W - 3 * k, H - n - 3 * k), (W - n - 3 * k, H - 3 * k), (n + 2 * k, H - 3 * k), (2 * k, H - n - 3 * k), (2 * k, n + 2 * k)], fill=255)
         body.putalpha(shape)
         a = arr(body)
         yy = np.linspace(0, 1, H)[:, None]
@@ -347,61 +361,64 @@ def make_buttons(W=192, H=64):
             hot = Image.new("L", (W, H), 0)
             ImageDraw.Draw(hot).ellipse([W * 0.1, H * 0.45, W * 0.9, H * 1.4], fill=255)
             hot = ImageChops.multiply(hot, shape)
-            body = Image.alpha_composite(body, glow(hot, 14, EMBER, 0.55))
-        rim = rim_mask(W, H, 2, 3, notch)
-        rim2 = rim_mask(W, H, 7, 1, notch - 4)
+            body = Image.alpha_composite(body, glow(hot, 14 * k, EMBER, 0.55))
+        rim = rim_mask(W, H, 2 * k, 3 * k, notch)
+        rim2 = rim_mask(W, H, 7 * k, 1 * k, notch - 4 * k)
         rim = ImageChops.lighter(rim, rim2)
         bright = {"normal": 1.0, "hover": 1.25, "pressed": 0.8, "disabled": 0.55}[state]
-        lay = bronze_layer(rim, 23, bright)
+        lay = bronze_layer(rim, 23, bright, k)
         if state == "disabled":
             g = lay.convert("LA").convert("RGBA")
             g.putalpha(lay.getchannel("A"))
             lay = g
-        out = Image.alpha_composite(body, lay)
-        out.save(OUT / f"btn_{state}.png", optimize=True)
+        out_img = Image.alpha_composite(body, lay)
+        out_img.save((out or OUT) / f"btn_{state}.png", optimize=True)
 
 
-def make_card(W=200, H=280):
+def make_card(W=200, H=280, k=1, out=None):
     """Neutral silver frame (modulated per card type in Godot) over dark slate, with a top crest."""
-    base = slate(W, H, 31, (20, 19, 23), (40, 38, 44))
-    rim = ImageChops.lighter(rim_mask(W, H, 4, 4), rim_mask(W, H, 11, 1))
+    W, H = W * k, H * k
+    base = slate(W, H, 31, (20, 19, 23), (40, 38, 44), k)
+    rim = ImageChops.lighter(rim_mask(W, H, 4 * k, 4 * k), rim_mask(W, H, 11 * k, 1 * k))
     d = ImageDraw.Draw(rim)
     cx = W / 2
-    d.polygon([(cx - 22, 4), (cx, -6 + 4), (cx + 22, 4), (cx, 22)], fill=255)
-    d.polygon([(cx - 22, H - 5), (cx, H - 22), (cx + 22, H - 5)], fill=255)
-    c = corner_filigree(40, 3)
+    d.polygon([(cx - 22 * k, 4 * k), (cx, -6 * k + 4 * k), (cx + 22 * k, 4 * k), (cx, 22 * k)], fill=255)
+    d.polygon([(cx - 22 * k, H - 5 * k), (cx, H - 22 * k), (cx + 22 * k, H - 5 * k)], fill=255)
+    c = corner_filigree(40 * k, 3, k)
     for fx, fy in ((0, 0), (1, 0), (0, 1), (1, 1)):
         cc = c.transpose(Image.FLIP_LEFT_RIGHT) if fx else c
         cc = cc.transpose(Image.FLIP_TOP_BOTTOM) if fy else cc
-        rim.paste(255, (6 if not fx else W - 46, 6 if not fy else H - 46), cc)
-    silver = metal_fill(rim, (250, 250, 250), (180, 180, 186), (90, 90, 98), (255, 255, 255), 0.1, 33)
-    out = Image.alpha_composite(base, glow(rim, 2, (0, 0, 0), 1.0))
-    out = Image.alpha_composite(out, silver)
-    out.save(OUT / "card.png", optimize=True)
+        rim.paste(255, (6 * k if not fx else W - 46 * k, 6 * k if not fy else H - 46 * k), cc)
+    silver = metal_fill(rim, (250, 250, 250), (180, 180, 186), (90, 90, 98), (255, 255, 255), 0.1, 33, k)
+    out_img = Image.alpha_composite(base, glow(rim, 2 * k, (0, 0, 0), 1.0))
+    out_img = Image.alpha_composite(out_img, silver)
+    out_img.save((out or OUT) / "card.png", optimize=True)
 
 
-def make_tile(W=160, H=120):
-    base = slate(W, H, 41, (18, 17, 21), (34, 31, 36))
-    rim = ImageChops.lighter(rim_mask(W, H, 3, 3, 8), rim_mask(W, H, 8, 1, 6))
-    out = Image.alpha_composite(base, glow(rim, 2, (0, 0, 0), 1.0))
-    out = Image.alpha_composite(out, metal_fill(rim, (250, 250, 250), (175, 175, 180), (80, 80, 88), (255, 255, 255), 0.1, 43))
-    out.save(OUT / "tile.png", optimize=True)
+def make_tile(W=160, H=120, k=1, out=None):
+    W, H = W * k, H * k
+    base = slate(W, H, 41, (18, 17, 21), (34, 31, 36), k)
+    rim = ImageChops.lighter(rim_mask(W, H, 3 * k, 3 * k, 8 * k), rim_mask(W, H, 8 * k, 1 * k, 6 * k))
+    out_img = Image.alpha_composite(base, glow(rim, 2 * k, (0, 0, 0), 1.0))
+    out_img = Image.alpha_composite(out_img, metal_fill(rim, (250, 250, 250), (175, 175, 180), (80, 80, 88), (255, 255, 255), 0.1, 43, k))
+    out_img.save((out or OUT) / "tile.png", optimize=True)
 
 
-def make_divider(W=640, H=28):
+def make_divider(W=640, H=28, k=1, out=None):
+    W, H = W * k, H * k
     m = Image.new("L", (W, H), 0)
     d = ImageDraw.Draw(m)
     cy = H / 2
-    d.line([(20, cy), (W - 20, cy)], fill=255, width=2)
-    d.line([(80, cy + 5), (W / 2 - 30, cy + 5)], fill=180, width=1)
-    d.line([(W / 2 + 30, cy + 5), (W - 80, cy + 5)], fill=180, width=1)
-    s = 10
+    d.line([(20 * k, cy), (W - 20 * k, cy)], fill=255, width=2 * k)
+    d.line([(80 * k, cy + 5 * k), (W / 2 - 30 * k, cy + 5 * k)], fill=180, width=1 * k)
+    d.line([(W / 2 + 30 * k, cy + 5 * k), (W - 80 * k, cy + 5 * k)], fill=180, width=1 * k)
+    s = 10 * k
     d.polygon([(W / 2, cy - s), (W / 2 + s, cy), (W / 2, cy + s), (W / 2 - s, cy)], fill=255)
-    for x in (20, W - 20):
-        d.polygon([(x, cy - 5), (x + 5, cy), (x, cy + 5), (x - 5, cy)], fill=255)
-    out = Image.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 0)), glow(m, 2, (0, 0, 0), 1))
-    out = Image.alpha_composite(out, bronze_layer(m, 51, 1.2))
-    out.save(OUT / "divider.png", optimize=True)
+    for x in (20 * k, W - 20 * k):
+        d.polygon([(x, cy - 5 * k), (x + 5 * k, cy), (x, cy + 5 * k), (x - 5 * k, cy)], fill=255)
+    out_img = Image.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 0)), glow(m, 2 * k, (0, 0, 0), 1))
+    out_img = Image.alpha_composite(out_img, bronze_layer(m, 51, 1.2, k))
+    out_img.save((out or OUT) / "divider.png", optimize=True)
 
 
 def make_orb_frame(S=256):
@@ -433,26 +450,36 @@ def make_slot(S=96):
     out.save(OUT / "slot.png", optimize=True)
 
 
-def make_bar(W=256, H=40):
+def make_bar(W=256, H=40, k=1, out=None):
+    W, H = W * k, H * k
     base = Image.new("RGBA", (W, H), (8, 6, 8, 220))
-    rim = ImageChops.lighter(rim_mask(W, H, 2, 3, 8), rim_mask(W, H, 6, 1, 6))
-    out = Image.alpha_composite(base, bronze_layer(rim, 81))
-    m = Image.new("L", (W, H), 255)
-    ImageDraw.Draw(m).rectangle([0, 0, W - 1, H - 1], fill=255)
-    out.save(OUT / "bar.png", optimize=True)
+    rim = ImageChops.lighter(rim_mask(W, H, 2 * k, 3 * k, 8 * k), rim_mask(W, H, 6 * k, 1 * k, 6 * k))
+    out_img = Image.alpha_composite(base, bronze_layer(rim, 81, 1.0, k))
+    out_img.save((out or OUT) / "bar.png", optimize=True)
+
+
+def make_frames(k, out=None):
+    """The menu frames at k texels a unit (HD for the game; the review masters at 4)."""
+    make_panel(k=k, out=out)
+    make_buttons(k=k, out=out)
+    make_card(k=k, out=out)
+    make_tile(k=k, out=out)
+    make_divider(k=k, out=out)
+    make_bar(k=k, out=out)
 
 
 if __name__ == "__main__":
+    if "--scale" in sys.argv:
+        d = pathlib.Path(sys.argv[sys.argv.index("--out") + 1])
+        d.mkdir(parents=True, exist_ok=True)
+        make_frames(int(sys.argv[sys.argv.index("--scale") + 1]), d)
+        sys.exit(0)
+    OUT.mkdir(parents=True, exist_ok=True)
     logo = make_logo()
     emb = make_emblem(512)
     icon = emb.resize((512, 512), Image.LANCZOS)
     icon.save(ROOT / "godot" / "icon.png", optimize=True)
-    make_panel()
-    make_buttons()
-    make_card()
-    make_tile()
-    make_divider()
+    make_frames(HD)
     make_orb_frame()
     make_slot()
-    make_bar()
     print("logo", logo.size, "->", OUT)

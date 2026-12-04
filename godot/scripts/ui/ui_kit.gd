@@ -51,8 +51,25 @@ static func font(role: String) -> Font:
 	_fonts[role] = f
 	return f
 
+## The menu frames (panel, btn_*, card, tile, bar, divider) are drawn at HD texels a design unit by tools/make_art.py and
+## import as Images: each is wrapped in an ImageTexture whose size is overridden to the design size, so a 9-slice's
+## margins and every TextureRect keep their units while the screen samples a texture sharper than itself. An S22 draws
+## 1.69 px a unit sideways at its own x1.125 scale (1.80 upright): the 1x frames were magnified 1.69-1.80x through the
+## bilinear filter. At HD 2 they are minified 1.1-1.2x there (2x on a 1280x720 window, which bilinear still averages).
+## Everything else (the logo, the HUD's orb_frame and slot) is a plain texture.
+const HD := 2
+static var _tex := {}
 static func tex(name: String) -> Texture2D:
-	return load("res://ui/" + name + ".png")
+	if _tex.has(name): return _tex[name]
+	var r: Resource = load("res://ui/" + name + ".png")
+	var t: Texture2D = r as Texture2D
+	if r is Image:
+		var img := r as Image
+		var it := ImageTexture.create_from_image(img)
+		it.set_size_override(img.get_size() / HD)
+		t = it
+	_tex[name] = t
+	return t
 
 static func nine(name: String, margin: int, content: Vector4 = Vector4(16, 10, 16, 10), modulate: Color = Color.WHITE) -> StyleBoxTexture:
 	var s := StyleBoxTexture.new()
