@@ -243,6 +243,27 @@ func _frame() -> void:
 	cam.rotate_y(atan((frame_x - 0.5) * 2.0 * tan(half_h)))
 	# looking down by the angle of a point frame_y down the screen puts the hero there (fov is vertical)
 	cam.rotate_object_local(Vector3.RIGHT, -atan((0.5 - frame_y) * 2.0 * tan(deg_to_rad(cam.fov) * 0.5)))
+	# upright the crystal (112 units up, behind) can only be cut: at frame_y 0.3 it spanned y -415..102 px of 2340, a
+	# bright wedge on the top edge that drew the first fixation
+	crystal.visible = aspect >= 1.0
+
+## Upright: the exile as low as frame_y `cap` puts them, but with their feet above y_frac of the screen (the top of the
+## page's column, which hangs from the screen's foot: at 0.3 the title's logo covered the feet, 29% of the exile).
+func frame_feet_above(y_frac: float, cap: float) -> void:
+	var feet := global_position + Vector3(HERO_AT.x, 0.0, HERO_AT.y)
+	var h := get_viewport().get_visible_rect().size.y
+	var lo := 0.08
+	var hi := cap
+	frame_y = cap
+	_frame()
+	if cam.unproject_position(feet).y <= y_frac * h: return
+	for i in 14:
+		frame_y = (lo + hi) * 0.5
+		_frame()
+		if cam.unproject_position(feet).y > y_frac * h: hi = frame_y
+		else: lo = frame_y
+	frame_y = lo
+	_frame()
 
 func show_stage(hero_index: int) -> void:
 	visible = true

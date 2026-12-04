@@ -125,7 +125,9 @@ func show_menu() -> void:
 		main.menu_stage._frame()
 	_scrims(vs, x0, col_w, bx, portrait)
 	var v := _column(Vector2(x0, m.y), Vector2(col_w, vs.y - m.y - m.w))
-	if portrait: v.alignment = BoxContainer.ALIGNMENT_END        # the logo and controls below the exile
+	if portrait:
+		v.alignment = BoxContainer.ALIGNMENT_END        # the logo and controls below the exile
+		_feet_above(v, 0.3)
 	var logo := TextureRect.new()
 	logo.texture = UIKit.tex("logo")
 	logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -158,6 +160,16 @@ func show_menu() -> void:
 	ver.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(ver)
 	ver.position = Vector2(vs.x - m.z - 12.0 - ver.get_combined_minimum_size().x, m.y + 6.0)
+
+## Upright, the stage's exile stands above a page's column: each time the column lays out, the camera is framed so the
+## feet land 8 units above its first child (MenuStage3D.frame_feet_above; at most frame_y `cap`, as before).
+func _feet_above(v: VBoxContainer, cap: float) -> void:
+	if main == null or main.menu_stage == null: return
+	var ms: MenuStage3D = main.menu_stage
+	v.sort_children.connect(func():
+		if v.get_child_count() == 0: return
+		var top := (v.get_child(0) as Control).get_global_rect().position.y
+		ms.frame_feet_above((top - 8.0) / maxf(1.0, v.get_viewport_rect().size.y), cap))
 
 ## The title's scrims: behind the left column (and lightly behind the Continue block); clear over the exile.
 func _scrims(vs: Vector2, x0: float, col_w: float, bx: float, portrait: bool) -> void:
@@ -309,7 +321,9 @@ func show_heroes() -> void:
 	_scrims(vs, x0, col_w, vs.x, portrait)
 	var top := m.y + (0.0 if portrait else float(UIKit.SUB_BAND))     # clear of the subtitle band: the intro line plays here
 	var v := _column(Vector2(x0, top), Vector2(col_w, vs.y - top - m.w))
-	if portrait: v.alignment = BoxContainer.ALIGNMENT_END
+	if portrait:
+		v.alignment = BoxContainer.ALIGNMENT_END
+		_feet_above(v, 0.28)
 	v.add_child(UIKit.title("Heroes", 34))
 	var hg := _grid(2, 8)
 	for i in Content.HEROES.size():
