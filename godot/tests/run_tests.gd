@@ -5270,6 +5270,20 @@ func _look_art2_tests() -> void:
 			if (c as MeshInstance3D).material_override != null: over += 1
 	ms.queue_free()
 	ok(pbr >= 3 and over == 0, "the title's imported props keep their maps (%d, %d overridden): the prop shader drew them white x tint, lilac at L* 31 round an exile at L* 8" % [pbr, over])
+	# PLAY's sub-line at the 18-unit italic, every exile x act x torment, inside the tile's narrowest inside: 380 units
+	# (blk_w's floor, the Largest UI scale) less the tile's 18 + 18 insets
+	var fi := UIKit.font("italic")
+	var sub_w := 0.0
+	var sub_worst := ""
+	for hi in Content.HEROES.size():
+		for cur in Content.STAGES.size():
+			for tm in Content.TORMENT.size():
+				for fr in [true, false]:
+					if fr and tm > 0: continue                  # a fresh profile has no torment
+					var s := Screens.play_sub(fr, hi, cur, tm)
+					var sw := fi.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, UIKit.MIN_TEXT).x
+					if sw > sub_w: sub_w = sw; sub_worst = s
+	ok(sub_w <= 380.0 - 36.0, "PLAY's sub-line fits its tile: the widest is %d of 344 units (\"%s\"; \"Continue Campaign · ...\" was cut to \"Tor...\" on an S22)" % [int(sub_w), sub_worst])
 	var ms5 := MenuStage3D.new()
 	add_child(ms5)
 	var moon_sh := false

@@ -224,13 +224,18 @@ func _play_block(d: Dictionary) -> VBoxContainer:
 	b.add_child(ar)
 	var tm := int(d.get("torment", 0))
 	var fresh := int(d.stats.get("runs", 0)) <= 0            # nothing to continue yet: PLAY
-	var sub := ("Begin the campaign" if fresh else "Continue Campaign") + "  \u00b7  %s  \u00b7  Act %s%s" % [Content.HEROES[int(d.hero)].name, ROMAN[cur], ("  \u00b7  " + String(Content.TORMENT[tm].name)) if tm > 0 else ""]
-	var play := UIKit.tile("PLAY" if fresh else "CONTINUE", sub, func(): act.emit("campaign", cur), UIKit.GOLD, true, 104)
+	var play := UIKit.tile("PLAY" if fresh else "CONTINUE", play_sub(fresh, int(d.hero), cur, tm), func(): act.emit("campaign", cur), UIKit.GOLD, true, 104)
 	var pt: Label = play.get_meta("title_label")
 	pt.add_theme_font_override("font", UIKit.font("display_heavy"))
 	pt.add_theme_font_size_override("font_size", 42)
 	b.add_child(play)
 	return b
+
+## PLAY's sub-line: who, which act, how hard. The tile's title says PLAY or CONTINUE, so it does not ("Continue Campaign
+## · Emberwitch · Act III · Torment I" was cut to "Tor..." on an S22 at its own x1.125 scale).
+static func play_sub(fresh: bool, hero: int, cur: int, tm: int) -> String:
+	return ("Begin the campaign  \u00b7  " if fresh else "") + "%s  \u00b7  Act %s%s" % [Content.HEROES[hero].name, ROMAN[cur],
+		("  \u00b7  " + String(Content.TORMENT[tm].name)) if tm > 0 else ""]
 
 ## The Camp (its NPCs, and Gear), Upgrades (Shard Web and powers) and Modes (the endgame) in one compact row.
 func _menu_bar(d: Dictionary) -> HBoxContainer:
