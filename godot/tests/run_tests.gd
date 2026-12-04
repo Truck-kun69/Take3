@@ -2646,7 +2646,10 @@ func _menu_pages(mm: Node, small: Array) -> int:
 		match page:
 			"menu": mm.screens.show_menu()
 			"heroes": mm.screens.show_heroes()
-			"codex": mm.screens.show_codex("menu")
+			"codex":                                    # every tab: the Codex builds each one when it is shown
+				mm.screens.show_codex("menu")
+				for t in mm.screens.find_children("*", "TabContainer", true, false):
+					for i in (t as TabContainer).get_tab_count(): (t as TabContainer).current_tab = i
 			"options":
 				for tab in 4:
 					mm.screens._opt_tab = tab
@@ -4982,6 +4985,8 @@ func _evolve_pair_tests() -> void:
 	var sc := Screens.new()
 	add_child(sc)
 	sc.show_codex("menu")
+	for t in sc.find_children("*", "TabContainer", true, false):        # the Codex builds a tab when it is shown
+		(t as TabContainer).current_tab = Screens.CODEX_TABS.find("Arsenal")
 	var txts := _texts(sc, "Label")
 	var miss: Array = []
 	for id in Save.weapon_pool():

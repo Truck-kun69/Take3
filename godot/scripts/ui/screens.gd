@@ -930,16 +930,41 @@ const WEB_MIN_H := 220
 ## "menu") and from Upgrades (back: "upgrades").
 var _codex_back := "upgrades"
 const CODEX_POWERS_TAB := 4                          # Story, Exiles, Bestiary, Lore, Powers, Records, Arsenal
+const CODEX_TABS := ["Story", "Exiles", "Bestiary", "Lore", "Powers", "Records", "Arsenal"]
+## The Codex builds a tab when it is first shown. All seven at once were 162 nodes, most of them wrapping labels whose
+## line breaking runs when they enter the tree, hidden or not (the Exiles tab alone took 12-16 ms unseen): opening the
+## page cost 36-56 ms to build and a 49-89 ms frame (3-5 frames dropped at 60 fps on the review machine), and every
+## Powers toggle rebuilt all of it. A toggle keeps the tab it was made on (it went back to Story when opened from the title).
+var _codex_tab := 0
+var _codex_refresh := false            # set by a Powers toggle: the rebuild stays on the tab it was made from
 func show_codex(back: String = "upgrades") -> void:
 	_codex_back = back
+	var tab0: int = _codex_tab if _codex_refresh else (CODEX_POWERS_TAB if back == "upgrades" else 0)   # Upgrades' tile promises the powers
+	_codex_refresh = false
 	var v := _open(1100)
 	_title(v, "Codex & Story", Story.TITLE)
 	var tabs := TabContainer.new()
 	tabs.custom_minimum_size = Vector2(0, 520)
 	v.add_child(tabs)
-	tabs.add_child(_scroll(_story_page(), "Story"))
-	tabs.add_child(_scroll(_exiles_page(), "Exiles"))
-	# bestiary
+	var pages := [_story_page, _exiles_page, _bestiary_page, _lore_page, _powers_page, _records_page, _arsenal_page]
+	for nm in CODEX_TABS:
+		var sc := ScrollContainer.new()
+		sc.name = nm
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		tabs.add_child(sc)
+	var fill := func(i: int) -> void:
+		_codex_tab = i
+		var sc := tabs.get_child(i) as ScrollContainer
+		if sc == null or sc.get_child_count() > 0: return
+		var c: Control = (pages[i] as Callable).call()
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(c)
+	tabs.tab_changed.connect(fill)
+	tabs.current_tab = tab0
+	fill.call(tab0)
+	_back(v, back)
+
+func _bestiary_page() -> VBoxContainer:
 	var b := UIKit.vbox(6)
 	b.name = "Bestiary"
 	for e in Content.ENEMIES:
@@ -950,38 +975,45 @@ func show_codex(back: String = "upgrades") -> void:
 		var nm := UIKit.label(e.name if c > 0 else "Unknown horror", 18, UIKit.TEXT if c > 0 else Color(0.45, 0.42, 0.4), false, "display")
 		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(nm)
-		row.add_child(UIKit.label("%d slain  \u00b7  tier %d  \u00b7  +%d%% damage%s" % [c, tier, tier * 3, next], 15, UIKit.DIM, false, "italic"))
+		row.add_child(UIKit.label("%d slain  ·  tier %d  ·  +%d%% damage%s" % [c, tier, tier * 3, next], 15, UIKit.DIM, false, "italic"))
 		b.add_child(row)
 		if tier >= 1: b.add_child(UIKit.label(e.lore, 15, Color("a89c86"), true, "italic"))
-	tabs.add_child(_scroll(b, "Bestiary"))
-	# lore
+	return b
+
+func _lore_page() -> VBoxContainer:
 	var l := UIKit.vbox(6)
 	l.add_child(UIKit.label("%d / %d pages. Every set of %d: +5%% damage, +10 life." % [Save.data.lore.size(), Content.LORE.size(), Content.LORE_SET], 18, UIKit.GOLD))
 	for k in Content.LORE.size():
 		var have: bool = Save.data.lore.has(k)
 		l.add_child(UIKit.label(Content.LORE[k][0] if have else "A missing page", 18, Color("e8dcc0") if have else Color(0.45, 0.42, 0.4), false, "display"))
 		if have: l.add_child(UIKit.label(Content.LORE[k][1], 16, Color("a89c86"), true, "italic"))
-	tabs.add_child(_scroll(l, "Lore"))
-	# legendary powers (Cube codex)
+	return l
+
+## Legendary powers (Cube codex).
+func _powers_page() -> VBoxContainer:
 	var p := UIKit.vbox(6)
 	p.add_child(UIKit.label("Extracted powers. Up to %d active at once, regardless of gear." % Content.CODEX_SLOTS, 18, UIKit.GOLD, true))
 	for id in Content.LEGENDARY_IDS:
 		var known: bool = Save.data.codex.has(id)
 		var on: bool = Save.data.codex_active.has(id)
 		var L: Dictionary = Content.LEGENDARIES[id]
-		var bt := UIKit.button("%s%s: %s" % ["[ACTIVE] " if on else "", L.name, L.d] if known else "??? (find and extract this legendary)", func(): act.emit("codex_toggle", id); show_codex(_codex_back), 52)
+		var bt := UIKit.button("%s%s: %s" % ["[ACTIVE] " if on else "", L.name, L.d] if known else "??? (find and extract this legendary)", func(): act.emit("codex_toggle", id); _codex_refresh = true; show_codex(_codex_back), 52)
 		bt.disabled = not known
 		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		bt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		p.add_child(bt)
-	tabs.add_child(_scroll(p, "Powers"))
+	return p
+
+func _records_page() -> VBoxContainer:
 	var r := UIKit.vbox(6)
 	var st: Dictionary = Save.data.stats
 	for k in st:
 		r.add_child(UIKit.label("%s: %s" % [String(k).capitalize(), str(int(st[k])) if k != "playtime" else "%d min" % int(float(st[k]) / 60.0)], 18))
 	r.add_child(UIKit.label("Greater Rift best: %d   Herald kills: %d" % [Save.data.gr_best, Save.data.herald_kills], 18))
-	tabs.add_child(_scroll(r, "Records"))
-	# arsenal: every weapon, what it does, and how the locked ones are earned
+	return r
+
+## The arsenal: every weapon, what it does, and how the locked ones are earned.
+func _arsenal_page() -> VBoxContainer:
 	var ar := UIKit.vbox(8)
 	var req := {}
 	for u in Content.UNLOCKS: req[u.w] = u
@@ -1001,9 +1033,7 @@ func show_codex(back: String = "upgrades") -> void:
 		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(dl)
 		ar.add_child(row)
-	tabs.add_child(_scroll(ar, "Arsenal"))
-	if back == "upgrades": tabs.current_tab = CODEX_POWERS_TAB       # Upgrades' tile promises the powers: tab 5 of 7, behind Story
-	_back(v, back)
+	return ar
 
 ## The Codex's Story page: every act that is open (its title and place in the story, its lore, its boss and,
 ## once cleared, how it ended) and its two Rift Echoes (the fragment once found, else where to look).
