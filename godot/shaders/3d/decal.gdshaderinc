@@ -8,7 +8,7 @@ instance uniform float kind = 0.0;
 instance uniform float prog = 0.0;       // telegraph fill 0..1, ring expansion 0..1
 instance uniform float inner = 0.0;      // ring inner radius fraction, cone half-angle (radians)
 instance uniform float hatch = 0.0;
-instance uniform float gap = 0.0;        // ring: half-angle (radians) of a gap around local +x with no band (the closing seal)
+instance uniform float gap = 0.0;        // ring / disc: half-angle (radians) of a gap around local +x left clear (the closing seal; a disc's from r inner)
 instance uniform float calm = 0.0;       // 1: no pulse (the reduce-flashing option)
 uniform float time = 0.0;
 #include "res://shaders/3d/terrain_h.gdshaderinc"
@@ -27,6 +27,12 @@ void fragment() {
 		float fill = step(r, prog) * 0.55 + 0.18;
 		a = (r < 1.0 ? fill : 0.0) + edge * (1.4 + pulse * step(0.8, prog));
 		if (hatch > 0.5 && r < 1.0) a += step(0.5, fract((p.x + p.y) * 6.0 + time)) * 0.25;
+		if (gap > 0.0) {
+			// the closing seal's slam: the gap stays clear from r inner out, with bright edges along its sides
+			float ga = abs(atan(p.y, p.x));
+			float outer = step(inner, r) * step(r, 1.0);
+			a = a * (1.0 - step(ga, gap) * outer) + outer * smoothstep(0.03, 0.0, abs(ga - gap) * r) * 1.8;
+		}
 	} else if (kind < 1.5) {
 		float band = step(inner, r) * step(r, 1.0);
 		float rim = smoothstep(0.02, 0.0, abs(r - inner)) * 1.5;

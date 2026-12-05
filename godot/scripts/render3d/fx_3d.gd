@@ -868,7 +868,11 @@ func _decals() -> void:
 			1:
 				if z.gap_ang > 0.0:                           # the closing seal: the quad turned so its x axis runs through the gap
 					var g3 := Vector3(z.gap_dir.x, 0, z.gap_dir.y)
-					_decal(z.pos, Basis(g3 * z.r, Vector3.UP, g3.cross(Vector3.UP) * z.r), 1, c, prog, z.r2 / z.r, false, 0.6, z.hostile, z.gap_ang * 0.5, calm)
+					var gb := Basis(g3 * z.r, Vector3.UP, g3.cross(Vector3.UP) * z.r)
+					if z.slam > 0.0 and z.arm <= 0.0 and z.life <= z.slam:     # its slam: the disc fills (the gap open past GAP_CORE)
+						_decal(z.pos, gb, 0, c, 1.0 - clampf(z.life / z.slam, 0.0, 1.0), World.GAP_CORE / z.r, false, 0.6, z.hostile, z.gap_ang * 0.5, calm)
+					else:
+						_decal(z.pos, gb, 1, c, prog, z.r2 / z.r, false, 0.6, z.hostile, z.gap_ang * 0.5, calm)
 				else:
 					_circle(z.pos, z.r, 1, c, prog, z.r2 / z.r, false, z.hostile)
 			2:

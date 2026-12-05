@@ -4132,6 +4132,8 @@ func _threat_tests() -> void:
 		var tt := clampf((wf.pp - line.pos).dot(ab) / ab.length_squared(), 0.0, 1.0)
 		var dl := wf.pp.distance_to(line.pos + ab * tt)
 		ok(dl >= line.width * 0.5 and wf.hp < wf.max_hp, "the line burns the hero standing in it when it arms and pushes it out (%.1f from its middle, half width 18)" % dl)
+		ok(wf.inv_t == 0.0, "R31: the line's bite gives the hero no i-frames (inv_t %.2f)" % wf.inv_t)
+		ok(line.col.h > 0.04 and absf(line.col.h - Content.WARN.h) > 0.05, "the burning line is orange, not the seal's warning red (hue %.2f vs %.2f)" % [line.col.h, Content.WARN.h])
 		var pos_out := wf.pp
 		for k in 30:
 			wf.pp += -line.dir.orthogonal() * 150.0 * DT                   # walking into it: blocked
@@ -4146,9 +4148,9 @@ func _threat_tests() -> void:
 	wz.t = 330.0
 	wz.pp = Vector2(100, 50)
 	var sz := wz.add_seal()
-	ok(sz.shape == 1 and sz.pos == Vector2(100, 50) and sz.r == 340.0 and sz.r2 == 300.0 and absf(sz.arm_max - 1.0) < 0.001 and absf(sz.life - 6.0) < 0.001
-		and absf(sz.gap_ang - deg_to_rad(50.0)) < 0.001 and absf(sz.gap_dir.length() - 1.0) < 0.001 and wz.on_screen(sz.pos) and sz.hostile,
-		"add_seal: a ring on the hero, r 340, band 40, arm 1.0 s, life 6 s, a 50-degree gap")
+	ok(sz.shape == 1 and sz.pos == Vector2(100, 50) and sz.r == 340.0 and sz.r2 == 300.0 and absf(sz.arm_max - 1.0) < 0.001 and absf(sz.life - 7.0) < 0.001
+		and absf(sz.slam - 1.0) < 0.001 and absf(sz.gap_ang - deg_to_rad(50.0)) < 0.001 and absf(sz.gap_dir.length() - 1.0) < 0.001 and wz.on_screen(sz.pos) and sz.hostile,
+		"add_seal: a ring on the hero, r 340, band 40, arm 1.0 s, then 6 s shrinking and a 1 s slam (R29), a 50-degree gap")
 	var c0 := sz.pos
 	var side := sz.gap_dir.rotated(PI * 0.5)
 	wz.hp = wz.max_hp
@@ -4173,6 +4175,28 @@ func _threat_tests() -> void:
 		if absf(float(b) - wz.max_hp * 0.06) > 0.01: bite_bad += 1
 	ok(bites.size() == 4 and bite_bad == 0, "in the band: a bite of 6%% of max life every 0.5 s, 12%%/s (%d bites in 2.25 s, %.1f%% lost, %d off)" % [bites.size(), 100.0 * lost / wz.max_hp, bite_bad])
 	ok(absf(sz.r - (340.0 - 260.0 * 2.25 / 6.0)) < 1.0 and absf(sz.r - sz.r2 - 40.0) < 0.01, "the seal shrinks 340 -> 80 over 6 s (r %.1f after 2.25 s, band %.1f)" % [sz.r, sz.r - sz.r2])
+	# R31: a seal bite gives no i-frames, so a contact or a Mortar's shell in the same second still lands
+	var b31 := false
+	var inv31 := -1.0
+	for k in 40:
+		wz.pp = c0 + side * (sz.r - 20.0)
+		var h31 := wz.hp
+		wz._step_teles(DT)
+		if wz.hp < h31:
+			b31 = true
+			inv31 = wz.inv_t
+			break
+	var h_contact := wz.hp
+	var contact_in := wz.hurt_player(5.0, "a contact")
+	var h_shell := wz.hp
+	wz._step_player_timers(1.0)                                             # the contact's own i-frames run out
+	var shell := wz.add_tele(0, wz.pp, World.MORTAR_R, 0.1, 0.0, 7.0, true, false, -1, Color(Content.WARN, 0.55), World.MORTAR_TAG)
+	for k in 12:
+		wz.pp = c0 + side * (sz.r - 20.0)
+		shell.pos = wz.pp
+		wz._step_teles(DT)
+	ok(b31 and inv31 == 0.0 and contact_in and wz.hp < h_shell and h_contact - h_shell > 0.0,
+		"R31: a seal bite leaves no i-frames (inv_t %.2f); a contact right after it lands (%.1f) and so does a shell (%.1f)" % [inv31, h_contact - h_shell, h_shell - wz.hp])
 	var hp_g := wz.hp
 	for k in 60:                                                            # 1 s in the gap, at the band's radius
 		wz.pp = c0 + sz.gap_dir * (sz.r - 20.0)
@@ -4183,8 +4207,36 @@ func _threat_tests() -> void:
 	ok(not wz.tele_contains(sz, c0 + sz.gap_dir.rotated(0.40) * rr, 0.0) and wz.tele_contains(sz, c0 + sz.gap_dir.rotated(0.50) * rr, 0.0)
 		and wz.tele_contains(sz, c0 + sz.gap_dir.rotated(-0.50) * rr, 0.0) and not wz.tele_contains(sz, c0, 0.0),
 		"tele_contains: the gap is 50 degrees wide around gap_dir, the centre is clear")
-	for k in 200: wz._step_teles(DT)
-	ok(absf(sz.r - 80.0) < 0.1 and not wz.teles.has(sz), "after 6 s the seal is at r 80 (%.2f) and gone" % sz.r)
+	while sz.life > 0.9 and wz.teles.has(sz): wz._step_teles(DT)            # into the slam (its last second)
+	ok(absf(sz.r - 80.0) < 0.1 and sz.r2 == 0.0 and wz.teles.has(sz), "R29: after the 6 s shrink the seal is at r 80 (%.2f) and slams: the whole disc (r2 %.1f)" % [sz.r, sz.r2])
+	ok(wz.tele_contains(sz, c0 + sz.gap_dir * 10.0, 0.0) and not wz.tele_contains(sz, c0 + sz.gap_dir * 30.0, 0.0) and wz.tele_contains(sz, c0 - sz.gap_dir * 60.0, 0.0),
+		"R29: in the slam the gap stays clear only from 20 out (10: hit, 30: clear, 60 on the far side: hit)")
+	for k in 70: wz._step_teles(DT)
+	ok(not wz.teles.has(sz), "the seal is gone after its slam")
+	# R29: standing still at the centre is no longer safe; standing in the gap 60 out still is
+	var slam_hp := func(at_gap: bool) -> Array:
+		var w2 := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 57})
+		w2.terrain = null
+		w2.t = 330.0
+		w2.pp = Vector2(-40, 20)
+		var z2 := w2.add_seal()
+		var c2 := z2.pos
+		var spot := c2 + z2.gap_dir * 60.0 if at_gap else c2
+		var lost_shrink := 0.0
+		var lost_slam := 0.0
+		while w2.teles.has(z2):
+			w2.pp = spot
+			var h2 := w2.hp
+			var slamming := z2.arm <= 0.0 and z2.life <= z2.slam + 0.001
+			w2._step_player_timers(DT)
+			w2._step_teles(DT)
+			if slamming or (z2.arm <= 0.0 and z2.life <= z2.slam): lost_slam += h2 - w2.hp
+			else: lost_shrink += h2 - w2.hp
+		return [lost_shrink, lost_slam, w2.max_hp]
+	var at_c: Array = slam_hp.call(false)
+	var at_g: Array = slam_hp.call(true)
+	ok(float(at_c[0]) == 0.0 and float(at_c[1]) > 0.0, "R29: a hero standing still at the seal's centre is hit by the slam (%.0f%% of max life; %.0f during the shrink)" % [100.0 * float(at_c[1]) / float(at_c[2]), float(at_c[0])])
+	ok(float(at_g[0]) + float(at_g[1]) == 0.0, "R29: a hero in the gap 60 out takes nothing, slam included (%.1f)" % (float(at_g[0]) + float(at_g[1])))
 	# the Director: once per 45-60 s, never in a Peak, only where the seal is open
 	var wd4 := _world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 53})
 	var seals := func(w: World) -> int:
@@ -4196,21 +4248,39 @@ func _threat_tests() -> void:
 	wd4.director.phase = Director.Phase.BUILD
 	wd4.director._step_seal()
 	var s_before: int = seals.call(wd4)
-	wd4.t = 305.0
+	wd4.t = 345.0
 	wd4.director.phase = Director.Phase.PEAK
 	wd4.director._step_seal()
 	var s_peak: int = seals.call(wd4)
+	# R30: the first seal of a run comes at threat_t + 20-40 s (BUILD from t 300, one step every 0.1 s)
+	var wf4 := _world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 58})
+	wf4.director.phase = Director.Phase.BUILD
+	var first_t := -1.0
+	var tt4 := 299.0
+	while tt4 < 360.0 and first_t < 0.0:
+		wf4.t = tt4
+		wf4.director._step_seal()
+		if seals.call(wf4) > 0: first_t = tt4
+		tt4 += 0.1
+	ok(first_t >= 320.0 - 0.05 and first_t <= 340.0 + 0.11, "R30: the first seal comes at threat_t + 20-40 s (t %.1f)" % first_t)
 	wd4.director.phase = Director.Phase.BUILD
+	wd4.t = wd4.director.seal_t if wd4.director.seal_t > 0.0 else 345.0
 	wd4.director._step_seal()
 	wd4.director._step_seal()
 	var s_one: int = seals.call(wd4)
+	var t_one := wd4.t
 	wd4.teles.clear()
-	wd4.t = 305.0 + 44.0
+	wd4.t = t_one + 44.0
 	wd4.director._step_seal()
 	var s_44: int = seals.call(wd4)
-	wd4.t = 305.0 + 61.0
+	wd4.t = t_one + 61.0
 	wd4.director._step_seal()
-	ok(s_before == 0 and s_peak == 0 and s_one == 1 and s_44 == 0 and seals.call(wd4) == 1, "Director: a seal in Act IV from threat_t, none in a Peak, one per 45-60 s (%d %d %d %d %d)" % [s_before, s_peak, s_one, s_44, seals.call(wd4)])
+	ok(s_before == 0 and s_peak == 0 and s_one == 1 and s_44 == 0 and seals.call(wd4) == 1, "Director: a seal in Act IV after threat_t, none in a Peak, one per 45-60 s (%d %d %d %d %d)" % [s_before, s_peak, s_one, s_44, seals.call(wd4)])
+	wd4.teles.clear()
+	wd4.boss_spawned = true
+	wd4.t = t_one + 200.0
+	wd4.director._step_seal()
+	ok(seals.call(wd4) == 0, "R30: no new seal once the act boss is up (%d)" % seals.call(wd4))
 	var wd3 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 54})
 	wd3.t = 400.0
 	wd3.director.phase = Director.Phase.BUILD
@@ -4271,6 +4341,7 @@ func _threat_tests() -> void:
 	wo.champions_met = 2
 	wo.need = 1.0e12
 	wo.stats.set_source("test", [["invuln", "add", 1.0]])
+	wo.director.seal_t = 300.0                                              # a seal due at once (the first seal's delay is tested above)
 	for k in 7:
 		var a := TAU * k / 7.0
 		var oi := wo.spawn_foe(Content.E.SPITTER if k < 4 else Content.E.CHARGER, wo.pp + Vector2(cos(a), sin(a)) * (160.0 + 90.0 * k), 0)

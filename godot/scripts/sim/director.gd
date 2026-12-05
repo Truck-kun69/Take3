@@ -31,7 +31,8 @@ var whisper_t := 60.0              # next Whisperer appearance (run time)
 var whispers := 0                  # appearances this run
 const WHISPER_MAX := 3
 var gate_t := 55.0                 # next Rift Gate (bank-or-push)
-var seal_t := 0.0                  # the next closing seal may come at this run time (World.add_seal)
+var seal_t := -1.0                 # the next closing seal may come at this run time (World.add_seal; < 0: not set yet)
+const SEAL_FIRST := Vector2(20.0, 40.0)   # the first comes this long after threat_t (R30)
 const SEAL_EVERY := Vector2(45.0, 60.0)
 
 func _whisper_gap() -> float:
@@ -125,10 +126,13 @@ func step(dt: float) -> void:
 			_pending_drops.remove_at(k)
 		k -= 1
 
-## The closing seal: one every SEAL_EVERY seconds while the act has it open (World.threat_open: from threat_t, Act IV and
-## V, never the pinnacle), never in a Peak (the first comes once threat_t is past and the phase allows).
+## The closing seal while the act has it open (World.threat_open: from threat_t, Act IV and V, never the pinnacle): the first
+## SEAL_FIRST s after threat_t, then one every SEAL_EVERY s; never in a Peak and none once the act boss is up (R30).
 func _step_seal() -> void:
-	if w.t < seal_t or phase == Phase.PEAK or not w.threat_open("seal"):
+	if not w.threat_open("seal") or w.boss_spawned:
+		return
+	if seal_t < 0.0: seal_t = w.threat_t() + w.rng.randf_range(SEAL_FIRST.x, SEAL_FIRST.y)
+	if w.t < seal_t or phase == Phase.PEAK:
 		return
 	seal_t = w.t + w.rng.randf_range(SEAL_EVERY.x, SEAL_EVERY.y)
 	w.add_seal()

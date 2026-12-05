@@ -141,10 +141,12 @@ second or two of arriving, supply is about 2x the clock), so the cap does not bi
 
 From `World.threat_t()` (320 s in Act I, 300 s otherwise) newly supplied foes take roles by act (Content.THREATS): Wardens
 (elite brutes, ward 120, x0.3 damage taken; 2 alive, one per 40 s) and Hunter packs (7 runners, one per 35 s) from Act I,
-Mortars (4) from Act II, Firebrands (3) from Act III, the closing seal (Director, every 45-60 s outside Peaks) from Act IV.
-Values are the brief's, not tuned. The bot (tests/bot.gd) leaves an armed seal through its gap and steps off a Firebrand's
-line on its own side. Report columns add `median near / cap` (R25): live foes within the view radius, sampled with onscreen.
-Run: `run_matrix.sh t4 4 3`, 72 runs.
+Mortars (4) from Act II, Firebrands (3) from Act III, the closing seal from Act IV (Director: the first at threat_t + 20-40 s,
+then every 45-60 s, never in a Peak, none once the act boss is up; 1 s arm, 6 s shrink 340 -> 80, then a 1 s slam of the whole
+disc; the gap stays clear from 20 out). Seal and burning-line bites give no i-frames. Values are the brief's and the rulings'
+(R29-R31), not tuned. The bot (tests/bot.gd) leaves an armed seal through its gap and steps off a Firebrand's line on its own
+side. Report columns add `median near / cap` (R25): live foes within the view radius, sampled with onscreen.
+Run: `run_matrix.sh t4 4 3`, 72 runs (after the R29-R31 seal fix).
 
 72 runs (45 mid, 27 fresh)
 
@@ -161,13 +163,13 @@ Run: `run_matrix.sh t4 4 3`, 72 runs.
 | A3 T0 | 3/3 | - | - | 12.1 | 0.06 | 0.10 | 67 | 9184 | 39 |
 | A3 T1 | 3/3 | - | - | 20.6 | 0.07 | 0.12 | 96 | 9751 | 39 |
 | A3 T2 | 3/3 | - | - | 37.5 | 0.07 | 0.13 | 54 | 9810 | 37 |
-| A4 T0 | 3/3 | - | - | 30.1 | 0.08 | 0.12 | 65 | 9371 | 37 |
-| A4 T1 | 3/3 | - | - | 45.5 | 0.14 | 0.20 | 68 | 9732 | 38 |
-| A4 T2 | 3/3 | - | - | 58.5 | 0.11 | 0.19 | 33 | 9171 | 36 |
-| A5 T0 | 3/3 | - | - | 34.4 | 0.06 | 0.12 | 27 | 9841 | 42 |
-| A5 T1 | 3/3 | - | - | 29.3 | 0.28 | 0.44 | 22 | 8717 | 38 |
-| A5 T2 | 3/3 | - | - | 80.3 | 0.09 | 0.15 | 219 | 10437 | 36 |
-| **total** | 45/45 | - | - | 20.6 | 0.07 | 0.12 | 273 | 9371 | 39 |
+| A4 T0 | 3/3 | - | - | 45.4 | 0.06 | 0.09 | 53 | 9499 | 39 |
+| A4 T1 | 3/3 | - | - | 27.5 | 0.19 | 0.28 | 68 | 9637 | 42 |
+| A4 T2 | 3/3 | - | - | 63.8 | 0.10 | 0.17 | 32 | 9834 | 37 |
+| A5 T0 | 3/3 | - | - | 29.2 | 0.06 | 0.12 | 30 | 9389 | 44 |
+| A5 T1 | 3/3 | - | - | 33.4 | 0.22 | 0.36 | 31 | 9570 | 38 |
+| A5 T2 | 3/3 | - | - | 37.8 | 0.07 | 0.13 | 42 | 9980 | 37 |
+| **total** | 45/45 | - | - | 20.6 | 0.07 | 0.13 | 273 | 9467 | 39 |
 
 #### Profile: fresh
 
@@ -182,7 +184,7 @@ Run: `run_matrix.sh t4 4 3`, 72 runs.
 | A3 T0 | 0/1 | 203 | 0% (1) | - | 0.03 | 0.07 | - | 1367 | - |
 | A3 T1 | 0/1 | 42 | 0% (1) | - | - | - | - | 30 | - |
 | A3 T2 | 0/1 | 60 | 0% (1) | - | - | - | - | 48 | - |
-| A4 T0 | 1/1 | - | - | 86.5 | 0.42 | 0.65 | 2 | 8890 | 32 |
+| A4 T0 | 1/1 | - | - | 48.6 | 0.36 | 0.51 | 4 | 9168 | 34 |
 | A4 T1 | 0/1 | 40 | 0% (1) | - | - | - | - | 31 | - |
 | A4 T2 | 0/1 | 37 | 0% (1) | - | - | - | - | 7 | - |
 | A5 T0 | 0/1 | 146 | 0% (1) | - | - | - | - | 501 | - |
@@ -191,11 +193,12 @@ Run: `run_matrix.sh t4 4 3`, 72 runs.
 | **total** | 6/27 | 43 | 19% (21) | 16.1 | 0.06 | 0.10 | 260 | 158 | 37 |
 
 Against Task 3: mid wins 45/45 (44/45), deaths after 300 s 0 (1); fresh wins 6/27 (6/27), deaths after 300 s 19% of 21 (19% of
-21), so deaths did not move after 300 s. Per mid run (median) the threats that acted: 5-6 Wardens, 6-7 Hunter packs, 22 Mortar
-volleys (Act II on), 2 burning lines (Act III on), 5 seals (Act IV-V); median damage taken 1484 (1514), median lowest life 79%
-(79%), and no death in either profile was by a threat. The bot kills most role foes within seconds of their arrival (241
-spitters took the Mortar role per mid run for 22 volleys). Mid boss fights in Act IV-V ran longer (A4 T2 58.5 s, A5 T2 80.3 s
-against 51.1 s and 26.3 s); the seal keeps coming during the boss fight.
+21), so deaths did not move after 300 s, and no death in either profile was by a threat. Per mid run (median) the threats that
+acted: 5-6 Wardens, 6-7 Hunter packs, 17-37 Mortar volleys (Act II on), 5-18 burning lines (Act III on), 3 seals (Act IV-V);
+median damage taken 1449 (1514), median lowest life 79% (79%). The bot kills most role foes within seconds of their arrival
+(about 200-260 spitters took the Mortar role per mid run). Against this task's first run (before R29-R31: the seal from
+threat_t and through the boss fight, no slam, i-frames on its bites), Acts I-III are identical and Act IV-V mid boss fights
+moved (A4 T0 30.1 -> 45.4 s, A4 T2 58.5 -> 63.8 s, A5 T2 80.3 -> 37.8 s).
 
 ### First run, 16 seeds (fresh1)
 

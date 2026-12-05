@@ -64,6 +64,8 @@ class Tele:
 	var shrink := 0.0             # ring only: r and r2 shrink this many units a second once armed (the closing seal)
 	var block := false            # line (shape 2) only: once armed, a hero on the ground is pushed out of it
 	var true_dmg := false         # dmg is final: not scaled by the act's foe damage or the hero's armour
+	var slam := 0.0               # ring only: for the last `slam` s of its life the whole disc bites (r2 0: the seal's slam)
+	var iframes := true           # a bite gives the hero its usual i-frames (false: the seal, a Firebrand's flames; R31)
 
 const VIEW_R_DEFAULT := 640.0
 const STASH_CAP := 80
@@ -795,7 +797,8 @@ func invulnerable() -> bool:
 	return roll_t > 0.0 or inv_t > 0.0 or stats.flag("invuln")
 
 ## Returns true when the hit landed. scaled: the act's foe damage and the hero's armour apply (false: d is final).
-func hurt_player(d: float, src: String = "", scaled: bool = true) -> bool:
+## iframes: the hit gives the usual 0.5 s of invulnerability (false: a seal or burning-line tick, R31).
+func hurt_player(d: float, src: String = "", scaled: bool = true, iframes: bool = true) -> bool:
 	if over:
 		return false
 	if roll_t > 0.0:
@@ -814,8 +817,8 @@ func hurt_player(d: float, src: String = "", scaled: bool = true) -> bool:
 		var armor := stats.value("armor", 0.0)
 		d *= dmg_mult() * 100.0 / (100.0 + maxf(0.0, armor))
 	hp -= d
-	inv_t = 0.5
-	hit_t = 0.15
+	if iframes: inv_t = 0.5
+	hit_t = 0.15                                    # the hero's flinch and the life globe's flash only
 	shake = minf(1.0, shake + 0.35)
 	recent_dmg += d
 	metrics.dmg_taken += d
@@ -1229,7 +1232,7 @@ func _roll_affix() -> int:
 ##  - Mortar: a spitter that, while it is on screen, lobs MORTAR_SHELLS circles at where the hero will be, landing on screen.
 ##  - Hunters: HUNTER_N runners in a V just past the edge ahead, running to a point HUNTER_AHEAD ahead of the hero, then homing.
 ##  - Firebrand: a charger whose charge leaves a burning line that blocks the hero.
-##  - the closing seal (Director): a ring on the hero that arms, then shrinks, with a gap to step out through.
+##  - the closing seal (Director): a ring on the hero that arms, shrinks, then slams its whole disc, with a gap to step out through.
 ## Newly supplied foes take a role (_supply_foe); Hunter packs come on their own clock. Bosses and champions never take a
 ## role and are never warded; the pinnacle (the Herald's arena) has no Warden and no seal (R27).
 const THREAT_T := 300.0
@@ -1261,8 +1264,11 @@ const SEAL_R0 := 340.0
 const SEAL_R1 := 80.0
 const SEAL_BAND := 40.0
 const SEAL_ARM := 1.0               # harmless while it arms (drawn), then it shrinks
-const SEAL_LIFE := 6.0
+const SEAL_SHRINK := 6.0            # seconds from SEAL_R0 to SEAL_R1
+const SEAL_SLAM := 1.0              # then the whole disc inside SEAL_R1 bites for this long (R29)
 const SEAL_GAP := deg_to_rad(50.0)  # the gap's full width
+const GAP_CORE := 20.0              # a ring's gap is clear only this far out of its centre and beyond (R29)
+const FIRE_COL := Color(1.0, 0.62, 0.12)  # the Firebrand's line: amber, apart from the seal's warning red
 const SEAL_PCT := 0.12              # of max life a second in the band (a share of the hero's life: unscaled)
 const MORTAR_TAG := "a Mortar's shell"
 const FIRE_TAG := "a Firebrand's flames"
@@ -1453,26 +1459,30 @@ func _fire_line(a: Vector2, b: Vector2, dmg: float) -> Tele:
 	if ln < 24.0: return null
 	var near_end := a if a.distance_squared_to(pp) < b.distance_squared_to(pp) else b
 	if not on_screen(b) or not on_screen(near_end): return null
-	var z := add_tele(2, b, 0.0, FIRE_ARM, FIRE_LIFE, dmg, true, false, Content.El.FIRE, Color(el(Content.El.FIRE), 0.5), FIRE_TAG)
+	var z := add_tele(2, b, 0.0, FIRE_ARM, FIRE_LIFE, dmg, true, false, Content.El.FIRE, Color(FIRE_COL, 0.5), FIRE_TAG)
 	z.dir = (a - b) / ln
 	z.length = ln
 	z.width = FIRE_W
 	z.tk = z.tick                                     # the first burning tick comes a tick after the arming bite
 	z.block = true
+	z.iframes = false                                 # its ticks never shield the hero from other hits (R31)
 	_threat_note("line")
 	return z
 
-## The closing seal (the Director makes one every 45-60 s): a ring centred where the hero stands, harmless while it arms
-## (SEAL_ARM, drawn), then for SEAL_LIFE s it shrinks from SEAL_R0 to SEAL_R1, its SEAL_BAND-wide band burning SEAL_PCT of
-## max life a second (dmg per 0.5 s tick, unscaled), never inside its SEAL_GAP-wide gap, which faces a random way.
+## The closing seal (Director._step_seal): a ring centred where the hero stands, harmless while it arms (SEAL_ARM, drawn),
+## then for SEAL_SHRINK s it shrinks from SEAL_R0 to SEAL_R1, its SEAL_BAND-wide band burning SEAL_PCT of max life a second
+## (dmg per 0.5 s tick, unscaled, no i-frames), then for SEAL_SLAM s the whole disc inside SEAL_R1 burns (R29). Never inside
+## its SEAL_GAP-wide gap, which faces a random way, past GAP_CORE from the centre.
 func add_seal() -> Tele:
-	var z := add_tele(1, pp, SEAL_R0, SEAL_ARM, SEAL_LIFE, 0.0, true, false, -1, Color(Content.WARN, 0.5), SEAL_TAG)
+	var z := add_tele(1, pp, SEAL_R0, SEAL_ARM, SEAL_SHRINK + SEAL_SLAM, 0.0, true, false, -1, Color(Content.WARN, 0.5), SEAL_TAG)
 	z.r2 = SEAL_R0 - SEAL_BAND
 	z.tick = 0.5
 	z.tk = z.tick
 	z.dmg = max_hp * SEAL_PCT * z.tick
 	z.true_dmg = true
-	z.shrink = (SEAL_R0 - SEAL_R1) / SEAL_LIFE
+	z.iframes = false
+	z.shrink = (SEAL_R0 - SEAL_R1) / SEAL_SHRINK
+	z.slam = SEAL_SLAM
 	z.gap_dir = Vector2.from_angle(rng.randf() * TAU)
 	z.gap_ang = SEAL_GAP
 	_threat_note("seal")
@@ -2641,7 +2651,7 @@ func tele_contains(z: Tele, p: Vector2, pad: float) -> bool:
 			var v1 := p - z.pos
 			var d := v1.length()
 			if d >= z.r + pad or d <= z.r2 - pad: return false
-			return z.gap_ang <= 0.0 or d < 0.001 or absf(v1.angle_to(z.gap_dir)) >= z.gap_ang * 0.5    # no harm inside the gap
+			return z.gap_ang <= 0.0 or d < GAP_CORE or absf(v1.angle_to(z.gap_dir)) >= z.gap_ang * 0.5    # no harm inside the gap
 		2:
 			var a := z.pos
 			var b := z.pos + z.dir * z.length
@@ -2666,10 +2676,11 @@ func _step_teles(dt: float) -> void:
 				if z.life <= 0.0: z.done = true
 		else:
 			if z.shrink != 0.0:
-				var sh := z.shrink * clampf(z.life, 0.0, dt)      # never past where its life ends
+				var sh := z.shrink * clampf(z.life - z.slam, 0.0, dt)      # never past where the shrink ends
 				z.r -= sh
 				z.r2 = maxf(0.0, z.r2 - sh)
 			z.life -= dt
+			if z.slam > 0.0 and z.life <= z.slam: z.r2 = 0.0           # the slam: the whole disc
 			z.tk -= dt
 			if z.tk <= 0.0:
 				z.tk = z.tick
@@ -2684,7 +2695,7 @@ func _step_teles(dt: float) -> void:
 
 func _tele_bite(z: Tele) -> void:
 	if z.hostile and jump_t <= 0.0 and tele_contains(z, pp, 8.0):     # ground hazards miss a hero in the air
-		hurt_player(z.dmg, z.tag, not z.true_dmg)
+		hurt_player(z.dmg, z.tag, not z.true_dmg, z.iframes)
 	if z.friendly:
 		var reach := z.r if z.shape != 2 else z.length
 		var c := grid.query(z.pos, reach, sw)
