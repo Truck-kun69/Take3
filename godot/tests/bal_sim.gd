@@ -11,8 +11,9 @@ extends Node
 ## `near` (live foes within w.view_r of the hero) is sampled beside `onscreen`, at the same moments; `threats` is
 ## World.metrics.threats: roles given (warden, mortar, firebrand), Hunter packs (hunter), Mortar volleys (volley),
 ## burning lines (line) and seals (seal). `lockdown` is the run's Lockdowns (World.lockdown, R34): started, cleared,
-## timeout (the seal faded), dropped (due too late to end before the boss), died (deaths while one ran) and stings
-## (ring stings that landed).
+## timeout (the seal faded), dropped (never started: the boss came first, it waited behind another past 405 s, or ...),
+## open (... the Whisperer or a Rift Gate was still open at 405 s, R36), died (deaths while one ran) and stings (ring
+## stings that landed).
 const ONSCREEN_FROM := 180.0
 const ONSCREEN_LOW_FROM := 240.0
 const ONSCREEN_LOW := 25
@@ -149,7 +150,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	r.boss_fight = snappedf((float(r.boss_end) if float(r.boss_end) > 0.0 else w.t) - float(r.boss_t), 0.1) if float(r.boss_t) > 0.0 else -1.0
 	r.threats = (w.metrics.threats as Dictionary).duplicate()
 	var L := w.lockdown
-	r.lockdown = {"started": L.started, "cleared": L.cleared, "timeout": L.timed_out, "dropped": L.dropped, "died": L.died, "stings": L.stings}
+	r.lockdown = {"started": L.started, "cleared": L.cleared, "timeout": L.timed_out, "dropped": L.dropped, "open": L.dropped_open, "died": L.died, "stings": L.stings}
 	r.keystones = w.keystones.duplicate()
 	r.weapons = {}
 	for id in w.weapons: r.weapons[id] = [int(w.weapons[id].lv), bool(w.weapons[id].evo)]

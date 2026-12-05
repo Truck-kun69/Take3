@@ -9,6 +9,7 @@ extends RefCounted
 ## every flask full and a short calm (CALM s more with the normal spawner off, R14). After TIME s of sim time the seal
 ## fades anyway and the chest is lost: never a death trap. While one runs, and through its calm, World.spawner_paused()
 ## holds the normal spawner, Hunter packs and new seals (R32); the act boss comes on time regardless and ends both (R35).
+## When one is due see _schedule (R33, R36).
 ## World owns one, steps it each tick after the hero moves, and stops it in end_run.
 
 const TIME := 75.0                  # seconds until the seal fades (sim time only: it is stepped by World._step)
@@ -24,7 +25,8 @@ const WAVES := [18, 22, 26]         # each wave's pack; wave 2 adds a Warden, wa
 const MINI_HP := 6.0
 const LEGENDARY_CHANCE := 0.25      # Acts III-V: the chest's item is LEGENDARY this often, else RARE
 const POSTPONE := 10.0              # due while a champion lives, a seal closes, or the Whisperer or a Rift Gate is open
-const LATEST := Content.STAGE_TIME - TIME     # R35: no start after this, so a timeout ends before the boss comes
+const LATEST := Content.STAGE_TIME - TIME     # R35: the last start time, so a timeout ends before the boss comes
+const LATE := 0.25                  # a start this far past LATEST waited behind another Lockdown: dropped
 const TAG := "lockdown"             # the ring telegraph's tag
 const FOE_TAG := -1                 # Swarm.tag of a wave's foes (Director's event uids count up from 1001)
 const RING_ARM := 0.6
@@ -37,9 +39,10 @@ var wave := 0                       # 1-3 while active
 var left := 0.0                     # seconds until it breaks
 var calm := 0.0                     # seconds of the post-clear calm left
 var cleared := 0                    # this run: Lockdowns broken ...
-var started := 0                    # ... started, timed out, dropped (R35), deaths inside one, ring stings landed
+var started := 0                    # ... started, timed out, dropped (R36), deaths inside one, ring stings landed
 var timed_out := 0
 var dropped := 0
+var dropped_open := 0               # ... of them, for the Whisperer or a Rift Gate still open at LATEST (R36)
 var died := 0
 var stings := 0
 var _uids: Array[int] = []          # the current wave's foes still alive
@@ -88,9 +91,12 @@ func start(w: World) -> bool:
 
 ## Each tick, after the hero moves: the schedule while idle; while active the timer, the ring's hold on the hero and the waves.
 func step(w: World, dt: float) -> void:
-	if w.boss_spawned:                                   # R35: the boss ends a running Lockdown (no chest) and its calm
-		calm = 0.0
+	if w.boss_spawned:                                   # R35: the boss ends a running Lockdown (no chest) and its calm;
+		calm = 0.0                                       # R36: and drops any still to come
 		if active: _time_out(w)
+		if _next >= 0:
+			dropped += maxi(0, w.lockdown_times().size() - _next)
+			_next = -1
 		return
 	if not active:
 		calm = maxf(0.0, calm - dt)
@@ -148,36 +154,51 @@ func _time_out(w: World) -> void:
 	stop(w, false)
 	w.banner.emit("The seal fades", "The chest is lost.", Color("a7a0b8"))
 
-## When the next one is due: dropped once the boss is up (step) or past LATEST; put off POSTPONE s while something else
-## holds the stage; otherwise it starts. One due while another runs or calms waits for it to end.
+## When the next one is due (R33, R36): put off POSTPONE s while something holds the stage, but never past LATEST. At
+## LATEST a live Rift Champion no longer stops it (it starts; the champion is no wave foe) and a closing seal is cancelled;
+## only the Whisperer or a Rift Gate still open drops it. One due while another runs or calms waits for it to end, and is
+## dropped if that took it past LATEST; once the boss is up, step drops the rest.
 func _schedule(w: World) -> void:
 	var times := w.lockdown_times()
-	if _next >= times.size() or calm > 0.0:
+	if _next < 0 or _next >= times.size() or calm > 0.0:
 		return
-	if _due < 0.0: _due = times[_next]
+	if _due < 0.0: _due = minf(times[_next], LATEST)
 	if w.t < _due:
 		return
-	if w.t > LATEST:
+	var why := _held_by(w)
+	if w.t > LATEST + LATE:
 		dropped += 1
-	elif _held(w):
-		_due = w.t + POSTPONE
+	elif why != "" and _due < LATEST:
+		_due = minf(w.t + POSTPONE, LATEST)
 		return
+	elif why == "open":
+		dropped += 1
+		dropped_open += 1
 	else:
+		if why == "seal": _cancel_seals(w)
 		start(w)
 	_next += 1
 	_due = -1.0
 
-## A Rift Champion alive, a closing seal on the ground, the Whisperer waiting or a Rift Gate open (R33).
-func _held(w: World) -> bool:
+## What holds the stage (R33): "open" (the Whisperer waiting or a Rift Gate open), else "seal" (a closing seal on the
+## ground), else "champion" (a Rift Champion alive), else "".
+func _held_by(w: World) -> String:
+	if not w.whisper_offer.is_empty(): return "open"
+	for o in w.director.objects:
+		if o.kind == "whisper" or o.kind == "gate": return "open"
+	for z in w.teles:
+		if z.tag == World.SEAL_TAG: return "seal"
 	for u in w.champ_uids:
 		var i := w.sw.index_of(u)
-		if i >= 0 and i < w.sw.n and w.sw.hp[i] > 0.0: return true
-	for z in w.teles:
-		if z.tag == World.SEAL_TAG: return true
-	if not w.whisper_offer.is_empty(): return true
-	for o in w.director.objects:
-		if o.kind == "whisper" or o.kind == "gate": return true
-	return false
+		if i >= 0 and i < w.sw.n and w.sw.hp[i] > 0.0: return "champion"
+	return ""
+
+## R36: a seal still closing at LATEST goes, telegraph and all (its bites and slam live in the telegraph).
+func _cancel_seals(w: World) -> void:
+	var k := w.teles.size() - 1
+	while k >= 0:
+		if w.teles[k].tag == World.SEAL_TAG: w.teles.remove_at(k)
+		k -= 1
 
 ## The next wave on a circle at r - SPAWN_IN (walkable ground, inside the ring), through the normal supply so the act's
 ## mix and its roles apply; limited by the swarm's capacity only, never by World.foe_cap() (an empty wave would clear at once).

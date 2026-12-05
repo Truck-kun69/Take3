@@ -210,10 +210,12 @@ telegraph, with a HUD line "Lockdown 2/3 · 41 s". Crossing r - 10 puts the hero
 flask; after 75 s of sim time the seal fades with no chest. While one runs and for 6 s after one is broken
 (`World.spawner_paused()`, R8/R14/R32) the normal spawner, Hunter packs and new seals wait; the act boss does not, and
 ends both (R35). One is put off 10 s while a Rift Champion lives, a seal closes, or the Whisperer or a Rift Gate is open,
-and dropped if it would start after 405 s (R33/R35). Values are the brief's and the rulings', not tuned. The bot
+but never past 405 s, its last start (R33, R36): there a live champion no longer stops it (the champion is no wave foe),
+a closing seal is cancelled, and only an open Whisperer or Rift Gate drops it; one due behind another that ran past 405 s,
+or still to come when the boss is up, is dropped too. Values are the brief's and the rulings', not tuned. The bot
 (tests/bot.gd) keeps inside r - 40 during one (R34: without that rule the first t5 run's mid bot took 563 ring stings, 98
 in one A4 T2 run; with it, 14, at most 3 in a run). Report columns add the Lockdown table per act (`lockdown` in each row).
-Run: `run_matrix.sh t5 4 3`, 72 runs.
+Run: `run_matrix.sh t5 4 3`, 72 runs (after R36).
 
 72 runs (45 mid, 27 fresh)
 
@@ -221,71 +223,75 @@ Run: `run_matrix.sh t5 4 3`, 72 runs.
 
 | act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
 |---|---|---|---|---|---|---|---|---|---|
-| A1 T0 | 3/3 | - | - | 5.4 | 0.11 | 0.17 | 85 | 10053 | 45 |
-| A1 T1 | 3/3 | - | - | 13.5 | 0.04 | 0.09 | 45 | 9242 | 39 |
-| A1 T2 | 3/3 | - | - | 23.5 | 0.06 | 0.19 | 188 | 8887 | 39 |
-| A2 T0 | 2/3 | 307 | 100% (1) | 19.0 | 0.10 | 0.18 | 32 | 8734 | 42 |
-| A2 T1 | 3/3 | - | - | 28.8 | 0.05 | 0.10 | 179 | 9289 | 37 |
-| A2 T2 | 3/3 | - | - | 20.0 | 0.01 | 0.04 | 231 | 8152 | 35 |
-| A3 T0 | 3/3 | - | - | 13.9 | 0.05 | 0.10 | 67 | 8692 | 38 |
-| A3 T1 | 3/3 | - | - | 34.5 | 0.07 | 0.10 | 143 | 8261 | 39 |
-| A3 T2 | 2/3 | 348 | 100% (1) | 37.1 | 0.07 | 0.12 | 115 | 8410 | 36 |
-| A4 T0 | 2/3 | 353 | 100% (1) | 27.7 | 0.06 | 0.09 | 98 | 8645 | 38 |
-| A4 T1 | 3/3 | - | - | 47.0 | 0.19 | 0.28 | 104 | 8708 | 40 |
-| A4 T2 | 3/3 | - | - | 89.5 | 0.10 | 0.16 | 75 | 8250 | 34 |
-| A5 T0 | 3/3 | - | - | 30.0 | 0.04 | 0.08 | 73 | 8200 | 40 |
-| A5 T1 | 3/3 | - | - | 45.5 | 0.19 | 0.33 | 87 | 7820 | 36 |
-| A5 T2 | 3/3 | - | - | 74.1 | 0.09 | 0.14 | 90 | 8935 | 34 |
-| **total** | 42/45 | 348 | 100% (3) | 25.8 | 0.07 | 0.12 | 231 | 8507 | 38 |
+| A1 T0 | 3/3 | - | - | 6.3 | 0.08 | 0.15 | 85 | 10053 | 44 |
+| A1 T1 | 3/3 | - | - | 14.9 | 0.04 | 0.09 | 45 | 9242 | 39 |
+| A1 T2 | 3/3 | - | - | 27.3 | 0.06 | 0.19 | 188 | 8887 | 39 |
+| A2 T0 | 2/3 | 307 | 100% (1) | 16.6 | 0.08 | 0.16 | 93 | 6972 | 40 |
+| A2 T1 | 3/3 | - | - | 16.0 | 0.04 | 0.07 | 205 | 6819 | 34 |
+| A2 T2 | 3/3 | - | - | 18.5 | 0.01 | 0.04 | 221 | 5765 | 32 |
+| A3 T0 | 3/3 | - | - | 9.8 | 0.05 | 0.10 | 70 | 8293 | 38 |
+| A3 T1 | 3/3 | - | - | 30.1 | 0.04 | 0.07 | 143 | 6553 | 35 |
+| A3 T2 | 2/3 | 348 | 100% (1) | 33.7 | 0.05 | 0.08 | 115 | 6638 | 35 |
+| A4 T0 | 2/3 | 353 | 100% (1) | 32.3 | 0.06 | 0.08 | 127 | 7085 | 34 |
+| A4 T1 | 3/3 | - | - | 51.2 | 0.14 | 0.21 | 130 | 6418 | 36 |
+| A4 T2 | 3/3 | - | - | 90.6 | 0.08 | 0.11 | 75 | 6485 | 30 |
+| A5 T0 | 3/3 | - | - | 30.1 | 0.04 | 0.07 | 131 | 7462 | 40 |
+| A5 T1 | 3/3 | - | - | 47.3 | 0.15 | 0.27 | 87 | 5585 | 34 |
+| A5 T2 | 3/3 | - | - | 94.4 | 0.07 | 0.10 | 111 | 6987 | 32 |
+| **total** | 42/45 | 348 | 100% (3) | 26.9 | 0.06 | 0.10 | 221 | 6987 | 35 |
 
 Lockdowns, mid (all tiers):
 
-| act | runs | started | cleared | timed out | dropped | deaths in one | stings | most stings in a run |
-|---|---|---|---|---|---|---|---|---|
-| A1 | 9 | 4 | 4 | 0 | 5 | 0 | 0 | 0 |
-| A2 | 9 | 11 | 8 | 2 | 6 | 1 | 2 | 1 |
-| A3 | 9 | 9 | 8 | 0 | 8 | 1 | 3 | 2 |
-| A4 | 9 | 8 | 5 | 2 | 9 | 1 | 2 | 2 |
-| A5 | 9 | 10 | 4 | 6 | 8 | 0 | 7 | 3 |
-| **total** | 45 | 42 | 29 | 10 | 36 | 3 | 14 | 3 |
+| act | runs | started | cleared | timed out | dropped | of them, Whisperer/Gate | deaths in one | stings | most stings in a run |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | 9 | 7 | 6 | 1 | 2 | 2 | 0 | 0 | 0 |
+| A2 | 9 | 17 | 11 | 5 | 0 | 0 | 1 | 9 | 8 |
+| A3 | 9 | 15 | 11 | 3 | 2 | 2 | 1 | 3 | 2 |
+| A4 | 9 | 16 | 8 | 7 | 1 | 0 | 1 | 8 | 5 |
+| A5 | 9 | 18 | 7 | 11 | 0 | 0 | 0 | 19 | 7 |
+| **total** | 45 | 73 | 43 | 27 | 5 | 4 | 3 | 39 | 8 |
 
 #### Profile: fresh
 
 | act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
 |---|---|---|---|---|---|---|---|---|---|
-| A1 T0 | 2/3 | 403 | 100% (1) | 10.4 | 0.09 | 0.16 | 150 | 6900 | 37 |
-| A1 T1 | 1/3 | 190 | 50% (2) | 31.0 | 0.06 | 0.12 | 39 | 4944 | 37 |
-| A1 T2 | 0/3 | 338 | 67% (3) | - | 0.07 | 0.14 | 136 | 4953 | 40 |
-| A2 T0 | 1/3 | 55 | 0% (2) | 21.2 | 0.02 | 0.07 | 84 | 169 | 36 |
-| A2 T1 | 1/3 | 53 | 0% (2) | 11.7 | 0.01 | 0.05 | 145 | 158 | 44 |
+| A1 T0 | 2/3 | 403 | 100% (1) | 24.5 | 0.09 | 0.16 | 150 | 6900 | 35 |
+| A1 T1 | 1/3 | 190 | 50% (2) | 38.1 | 0.06 | 0.11 | 53 | 4944 | 36 |
+| A1 T2 | 0/3 | 338 | 67% (3) | - | 0.08 | 0.14 | 63 | 4953 | 37 |
+| A2 T0 | 1/3 | 55 | 0% (2) | 17.9 | 0.02 | 0.07 | 129 | 169 | 33 |
+| A2 T1 | 1/3 | 53 | 0% (2) | 18.5 | 0.01 | 0.05 | 145 | 158 | 44 |
 | A2 T2 | 0/3 | 36 | 0% (3) | - | - | - | - | 29 | - |
 | A3 T0 | 0/1 | 203 | 0% (1) | - | 0.03 | 0.07 | - | 1367 | - |
 | A3 T1 | 0/1 | 42 | 0% (1) | - | - | - | - | 30 | - |
 | A3 T2 | 0/1 | 60 | 0% (1) | - | - | - | - | 48 | - |
-| A4 T0 | 1/1 | - | - | 80.5 | 0.09 | 0.17 | 86 | 7866 | 31 |
+| A4 T0 | 0/1 | 434 | 100% (1) | - | 0.31 | 0.44 | 62 | 4440 | - |
 | A4 T1 | 0/1 | 40 | 0% (1) | - | - | - | - | 31 | - |
 | A4 T2 | 0/1 | 37 | 0% (1) | - | - | - | - | 7 | - |
 | A5 T0 | 0/1 | 146 | 0% (1) | - | - | - | - | 501 | - |
 | A5 T1 | 0/1 | 19 | 0% (1) | - | - | - | - | 2 | - |
 | A5 T2 | 0/1 | 20 | 0% (1) | - | - | - | - | 4 | - |
-| **total** | 6/27 | 43 | 19% (21) | 16.4 | 0.06 | 0.10 | 150 | 158 | 37 |
+| **total** | 5/27 | 51 | 23% (22) | 18.5 | 0.05 | 0.10 | 150 | 158 | 36 |
 
 Lockdowns, fresh (all tiers):
 
-| act | runs | started | cleared | timed out | dropped | deaths in one | stings | most stings in a run |
-|---|---|---|---|---|---|---|---|---|
-| A1 | 9 | 1 | 1 | 0 | 3 | 0 | 0 | 0 |
-| A2 | 9 | 2 | 2 | 0 | 2 | 0 | 0 | 0 |
-| A3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| A4 | 3 | 1 | 1 | 0 | 1 | 0 | 0 | 0 |
-| A5 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| **total** | 27 | 4 | 4 | 0 | 6 | 0 | 0 | 0 |
+| act | runs | started | cleared | timed out | dropped | of them, Whisperer/Gate | deaths in one | stings | most stings in a run |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | 9 | 4 | 4 | 0 | 0 | 0 | 0 | 4 | 3 |
+| A2 | 9 | 4 | 4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| A3 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| A4 | 3 | 2 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
+| A5 | 3 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **total** | 27 | 10 | 9 | 0 | 0 | 0 | 1 | 4 | 3 |
 
 Against Task 4: mid wins 42/45 (45/45), all three deaths inside a Lockdown (A2 T0 at 307 s, A3 T2 at 348 s, A4 T0 at
-353 s; two of them to a Shardhulk); fresh wins 6/27 (6/27), deaths after 300 s 19% of 21 (19% of 21). Median mid kills
-8507 (9467: the spawner rests through each Lockdown and its calm), damage taken 1475 (1449), lowest life 77% (79%), boss
-level 38 (39). Of 78 mid Lockdowns that fell due, 42 started (29 broken, 10 timed out, 3 deaths) and 36 were dropped; in
-four runs probed for it, every postponement was a Rift Champion the bot does not chase, still alive past 405 s.
+353 s; two of them to a Shardhulk); fresh wins 5/27 (6/27), the one lost being A4 T0, a death inside a Lockdown at 434 s;
+fresh deaths after 300 s 23% of 22 (19% of 21). Median mid kills 6987 (9467: the spawner rests through each Lockdown and
+its calm), damage taken 1786 (1449), lowest life 71% (79%), boss level 35 (39). Of 78 mid Lockdowns that fell due, 73
+started (43 broken, 27 timed out, 3 deaths) and 5 were dropped: 4 for a Whisperer or Rift Gate still open at 405 s (two
+of them Act I's only one), 1 behind another that the boss ended; 38 of 45 mid runs had every Lockdown of the act. Before
+R36 (R33/R35: dropped once put off past 405 s, nearly always for a Rift Champion the bot does not chase) the same matrix
+started 42 and dropped 36, Act I's in 5 of 9 runs; mid kills were 8507, damage taken 1475, boss level 38, 29 broken and
+10 timed out, wins the same.
 
 ### First run, 16 seeds (fresh1)
 

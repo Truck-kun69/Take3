@@ -4663,7 +4663,8 @@ func _lockdown_tests() -> void:
 	ok(wb2.boss_spawned and not wb2.lockdown.active and wb2.lockdown.timed_out == 1 and wb2.picks.filter(func(p): return p.k == "item").is_empty() and _tagged(wb2).is_empty(),
 		"R35: a Lockdown still running when the boss comes stops as a timeout, no chest")
 
-	# ---- R33 / R35: postponed 10 s while a Rift Champion lives or a seal closes; dropped past STAGE_TIME - 75 (405)
+	# ---- R33 / R36: postponed 10 s while a Rift Champion lives, a seal closes, or the Whisperer or a Rift Gate is open, never
+	# past STAGE_TIME - 75 (405): there a champion or a seal no longer stops it, an open Whisperer or Rift Gate drops it
 	for still_alive in [false, true]:
 		var wc := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 86}, 389.0)
 		wc.lockdown._next = 0
@@ -4683,7 +4684,67 @@ func _lockdown_tests() -> void:
 		if not still_alive:
 			ok(t_start >= 400.0 and t_start < 400.1 and wc.champ_uids.is_empty(), "R33: a champion alive at 390 puts it off: it starts at 400 (%.2f) once the champion is dead" % t_start)
 		else:
-			ok(t_start < 0.0 and t_drop >= 410.0 and t_drop < 410.1, "R35: a champion still alive at 400: dropped at 410 (%.2f), past 405, never started" % t_drop)
+			var LC := wc.lockdown
+			var champ_i := wc.sw.index_of(cu)
+			var untagged := champ_i >= 0 and wc.sw.tag[champ_i] != Lockdown.FOE_TAG and not _tagged(wc).has(champ_i)
+			_kill_wave(wc)
+			LC.step(wc, DT)
+			ok(t_start >= 405.0 and t_start < 405.1 and t_drop < 0.0 and untagged and LC.wave == 2 and wc.sw.index_of(cu) >= 0,
+				"R36: a champion alive at 390 and still at 405: it starts at 405 anyway (%.2f, dropped %d), the champion untagged, and wave 1 clears with it alive (wave %d)" % [t_start, LC.dropped, LC.wave])
+	# R36: a seal still on the ground at 405 is cancelled (its telegraph gone, no bite to come) and the Lockdown starts
+	var wsc := _lock_world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 92}, 389.0)
+	wsc.terrain = null
+	wsc.lockdown._next = 1                                            # the one at 390
+	wsc.director.seal_t = 1.0e9
+	wsc.add_seal()                                                    # on the ground 389-397: puts it off to 400
+	var second_seal := false
+	var t_sc := -1.0
+	var seal_at_start := -1
+	var seal_before := -1
+	while wsc.t < 407.0:
+		wsc.t += DT
+		if not second_seal and wsc.t >= 398.0:
+			second_seal = true
+			wsc.add_seal()                                                # 398-406: on the ground at 400 and at 405
+		wsc._step_teles(DT)
+		var seals_pre := wsc.teles.filter(func(z): return z.tag == World.SEAL_TAG).size()
+		wsc.lockdown.step(wsc, DT)
+		if t_sc < 0.0 and wsc.lockdown.active:
+			t_sc = wsc.t
+			seal_before = seals_pre
+			seal_at_start = wsc.teles.filter(func(z): return z.tag == World.SEAL_TAG).size()
+	var seal_left := wsc.teles.filter(func(z): return z.tag == World.SEAL_TAG).size()
+	ok(t_sc >= 405.0 and t_sc < 405.1 and seal_before == 1 and seal_at_start == 0 and seal_left == 0 and wsc.lockdown.active and wsc.lockdown.dropped == 0,
+		"R36: a seal still closing at 405 is cancelled (%d seal telegraph before, %d when it starts, %d after) and the Lockdown starts (%.2f)" % [seal_before, seal_at_start, seal_left, t_sc])
+	# R36: the Whisperer (or a Rift Gate) still open at 405: put off past 405, so dropped
+	var wwd := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 93}, 389.0)
+	wwd.terrain = null
+	wwd.lockdown._next = 1
+	wwd.director.objects.append({"pos": wwd.pp + Vector2(200, 0), "kind": "gate", "id": "gate", "life": 60.0})
+	var t_wd := -1.0
+	while wwd.t < 420.0:
+		wwd.t += DT
+		wwd.lockdown.step(wwd, DT)
+		if t_wd < 0.0 and wwd.lockdown.dropped > 0: t_wd = wwd.t
+	ok(t_wd >= 405.0 and t_wd < 405.1 and wwd.lockdown.started == 0 and wwd.lockdown.dropped == 1 and wwd.lockdown.dropped_open == 1,
+		"R36: a Rift Gate still open at 405: dropped then (%.2f), never started" % t_wd)
+	# R36: once the boss is up, any Lockdown still to come is dropped
+	var wbd := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 94}, 300.0)
+	wbd.terrain = null
+	wbd.lockdown._next = 0
+	wbd.boss_spawned = true
+	for k in 3: wbd.lockdown.step(wbd, DT)
+	ok(not wbd.lockdown.active and wbd.lockdown.started == 0 and wbd.lockdown.dropped == 2, "R36: the boss up: both of the act's Lockdowns dropped, none started (%d dropped)" % wbd.lockdown.dropped)
+	# one that falls due while another runs (or calms) past 405 is dropped when that ends: 405 stays the last start (R35)
+	var wlt := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 95}, 380.0)
+	wlt.terrain = null
+	wlt.lockdown._next = 1
+	wlt.lockdown.start(wlt)                                            # runs 380-455, the 390 one waits behind it
+	while wlt.t < 460.0:
+		wlt.t += DT
+		wlt.lockdown.step(wlt, DT)
+	ok(wlt.lockdown.started == 1 and wlt.lockdown.timed_out == 1 and wlt.lockdown.dropped == 1 and not wlt.lockdown.active,
+		"a Lockdown due behind another that ran past 405 is dropped when that one ends (started %d, dropped %d)" % [wlt.lockdown.started, wlt.lockdown.dropped])
 	var wsl := _lock_world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 87}, 269.0)
 	wsl.terrain = null
 	wsl.lockdown._next = 0
