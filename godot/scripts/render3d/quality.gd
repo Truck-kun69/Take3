@@ -19,6 +19,10 @@ const FEATURE_NAMES := {"props": "Trees, rocks and ruins", "terrain": "Hills (te
 	"sun_shadow": "Sun shadows", "torch_shadow": "Hero torch shadow", "msaa": "Anti-aliasing", "high_detail": "High-detail props and ground"}
 static var off := {}            # feature -> true while switched off (self-test pass or saved gfx_off)
 
+## The most foes a run may hold at once on this device (the sim's foe_cap() never exceeds it).
+static func foe_cap_limit() -> int:
+	return 1000
+
 static func on(f: String) -> bool:
 	return not off.has(f)
 

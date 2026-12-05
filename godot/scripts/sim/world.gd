@@ -910,23 +910,109 @@ func charge_ult(v: float) -> void:
 	ult = minf(100.0, ult + add)
 
 # ================================================================= spawning
+## Supply follows the player's kills (an exponential average, tau KILL_TAU) and arrives as packs from a "front".
+## Everything here starts at PACK_T: the first two minutes of an act stay 0.11.8's single trickle.
+const CAP_BASE := 240
+const CAP_STEP := 40
+const DEMAND_K := 1.1
+const PACK_MIN := 6
+const PACK_MAX := 14
+const PACK_GAP := 1.5
+const AHEAD_SHARE := 0.3
+const PACK_SHARE := 0.8
+const PACK_T := 120.0
+const KILL_TAU := 10.0
+var front_dir := Vector2.RIGHT      # where packs come from; turns 50-130 degrees every 20 s (seeded rng)
+var _front_t := PACK_T
+var _kill_rate := 0.0
+var _pack_next := 0                 # pending rate-path unit: 0 none rolled, -1 a single foe, else a pack of that size
+var _floor_t := 0.0
+
+## Kills a second, averaged over KILL_TAU seconds.
+func kill_rate() -> float:
+	return _kill_rate
+
+func _note_kill() -> void:
+	_kill_rate += 1.0 / KILL_TAU
+
+func _decay_kill_rate(dt: float) -> void:
+	_kill_rate *= exp(-dt / KILL_TAU)
+
 func spawn_rate() -> float:
-	var r := (1.4 + rt() * 0.045) * director.rate_mult()
-	if mode == "rift": r = (2.6 + t * 0.05) * director.rate_mult()
+	var r := 1.4 + rt() * 0.045
+	if mode == "rift": r = 2.6 + t * 0.05
+	if t >= PACK_T and mode != "pinnacle": r += kill_rate() * DEMAND_K
+	r *= director.rate_mult()
 	if mode == "pinnacle": r = 1.8 if bosses.herald_uid < 0 else (0.6 if bosses.herald_phase() < 3 else 1.4)
 	if boss_spawned and mode != "rift": r *= 0.5
 	if has_mod("packed"): r *= 1.4
 	return r * Moon.spawn_mult(moon)
 
 func foe_cap() -> int:
-	return mini(Swarm.CAP - 60, 190 + stage * 25 + (40 if mode == "rift" else 0))
+	return mini(mini(Swarm.CAP - 60, CAP_BASE + CAP_STEP * stage + (40 if mode == "rift" else 0)), Quality.foe_cap_limit())
+
+## How many foes the screen should hold: nothing before PACK_T, then 40% of the cap rising to 85% over four minutes.
+func alive_target() -> int:
+	if t < PACK_T: return 0
+	return int(foe_cap() * lerpf(0.40, 0.85, clampf((t - PACK_T) / 240.0, 0.0, 1.0)))
+
+## Spawns up to `size` foes around the point just past the screen edge along dir (within +-60 units). A member that
+## would land on screen or in a wall moves outward along dir, or is dropped. Never past foe_cap(). Returns the count.
+func spawn_pack(size: int, dir: Vector2) -> int:
+	var d := dir.normalized()
+	if d == Vector2.ZERO: d = Vector2.RIGHT
+	var centre := edge_point(d, 30.0)
+	var made := 0
+	for k in size:
+		if sw.n >= foe_cap() or sw.full(): break
+		var p := centre + Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0))
+		if arena_r > 0.0 and p.length() > arena_r:
+			p = p.normalized() * (arena_r - 30.0)
+		if terrain != null: p = terrain.nearest_passable(p)
+		var tries := 0
+		while on_screen(p) and tries < 6:
+			tries += 1
+			p += d * 24.0
+			if terrain != null: p = terrain.nearest_passable(p)
+		if on_screen(p): continue
+		if spawn_foe(_pick_type(), p) >= 0: made += 1
+	return made
+
+func _roll_pack_dir() -> Vector2:
+	if vel.length() > 10.0 and rng.randf() < AHEAD_SHARE: return vel.normalized()
+	return front_dir
+
+func _step_supply(dt: float) -> void:
+	if t >= _front_t:
+		_front_t += 20.0
+		front_dir = front_dir.rotated(deg_to_rad(rng.randf_range(50.0, 130.0)) * (1.0 if rng.randf() < 0.5 else -1.0))
+	if mode != "pinnacle" and not boss_spawned and director.phase != Director.Phase.RELAX and sw.n < alive_target():
+		_floor_t -= dt
+		if _floor_t <= 0.0:
+			_floor_t = PACK_GAP
+			spawn_pack(rng.randi_range(PACK_MIN, PACK_MAX), front_dir)
 
 func _spawn(dt: float) -> void:
+	_decay_kill_rate(dt)
 	spawn_acc += spawn_rate() * dt
-	while spawn_acc >= 1.0:
-		spawn_acc -= 1.0
-		if sw.n < foe_cap():
-			spawn_foe(_pick_type())
+	if t < PACK_T or mode == "pinnacle":
+		while spawn_acc >= 1.0:
+			spawn_acc -= 1.0
+			if sw.n < foe_cap():
+				spawn_foe(_pick_type())
+	else:
+		_step_supply(dt)
+		# the rate path: PACK_SHARE of its supply arrives as packs, drawn from the accumulator, so the total
+		# a second still equals spawn_rate()
+		while true:
+			if _pack_next == 0:
+				_pack_next = rng.randi_range(PACK_MIN, PACK_MAX) if rng.randf() < PACK_SHARE else -1
+			var need := float(maxi(_pack_next, 1))
+			if spawn_acc < need: break
+			spawn_acc -= need
+			if _pack_next > 0: spawn_pack(_pack_next, _roll_pack_dir())
+			elif sw.n < foe_cap(): spawn_foe(_pick_type())
+			_pack_next = 0
 	if mode != "pinnacle" and not boss_spawned and t >= swarm_t:
 		swarm_t += 40.0
 		for k in 22:
@@ -2541,6 +2627,7 @@ func _on_kill(i: int) -> void:
 	var at := sw.pos[i]
 	if (f & Swarm.F_ALLY) != 0:
 		return
+	_note_kill()
 	if contagion != null: contagion.on_kill(i)
 	kills += 1
 	var kid: String = Content.ENEMIES[k].id

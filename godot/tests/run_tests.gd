@@ -3739,6 +3739,102 @@ func _intensity_tests() -> void:
 		if (m[1] as Vector2).distance_to(Vector2(600, 0)) < 5.0: m_off += 1
 	ok(ws.meteors.size() > 0 and m_off == 0, "Meteor: %d marks over 50 casts, none on the off-screen foe (%d)" % [ws.meteors.size(), m_off])
 
+	# ---- supply follows kills, packs from a front, the cap
+	print("== mid-game intensity: kill-matched supply")
+	var wk := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 21})
+	wk.terrain = null
+	wk.t = 130.0
+	wk.director.phase = Director.Phase.BUILD
+	wk.director.phase_t = 100.0                                  # Build at its full 1.4
+	var base_rate := wk.spawn_rate()
+	for k in 30:                                                  # 30 kills, one each 0.1 s, the average decaying between
+		wk._note_kill()
+		wk._decay_kill_rate(0.1)
+	var kr := wk.kill_rate()
+	ok(absf(kr - 2.6) < 0.1, "kill_rate: 30 kills over 3 s give the closed form ~2.6 (%.3f)" % kr)
+	var want := kr * World.DEMAND_K * wk.director.rate_mult() * Moon.spawn_mult(wk.moon)
+	ok(absf((wk.spawn_rate() - base_rate) - want) <= 0.01 * want, "spawn_rate rises by kill_rate x DEMAND_K x rate_mult (%.3f vs %.3f)" % [wk.spawn_rate() - base_rate, want])
+	var build_add := wk.spawn_rate() - base_rate
+	wk.director.phase = Director.Phase.RELAX
+	var relax_base := (1.4 + wk.rt() * 0.045) * 0.45 * Moon.spawn_mult(wk.moon)
+	ok(absf((wk.spawn_rate() - relax_base) - build_add * 0.45 / 1.4) <= 0.01 * build_add, "Relax scales the demand term by 0.45 (%.3f)" % (wk.spawn_rate() - relax_base))
+	# pre-120: the 0.11.8 formula and no packs
+	var wp := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 22})
+	wp.terrain = null
+	wp.t = 100.0
+	wp.swarm_t = 1.0e9                                            # the 40 s runner swarm is not the trickle
+	wp._note_kill(); wp._note_kill(); wp._note_kill()
+	ok(absf(wp.spawn_rate() - (1.4 + wp.rt() * 0.045) * wp.director.rate_mult() * Moon.spawn_mult(wp.moon)) < 1.0e-6, "t < 120: spawn_rate is the 0.11.8 formula, no demand term")
+	var max_burst := 0
+	var prev_n := wp.sw.n
+	for k in 600:                                                 # 10 s at t < 120
+		wp.t = 100.0 + k / 60.0
+		wp._spawn(1.0 / 60.0)
+		max_burst = maxi(max_burst, wp.sw.n - prev_n)
+		prev_n = wp.sw.n
+	ok(max_burst <= 1 and wp.alive_target() == 0, "t < 120: foes arrive one at a time, no alive floor (max burst %d)" % max_burst)
+	# alive_target and the cap
+	var wc := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 23})
+	ok(wc.foe_cap() == 400, "Act V cap is 400 (%d)" % wc.foe_cap())
+	wc.t = 60.0
+	ok(wc.alive_target() == 0, "alive_target is 0 at t 60")
+	wc.t = 120.0
+	ok(wc.alive_target() == int(400 * 0.40), "alive_target is 40%% of the cap at t 120 (%d)" % wc.alive_target())
+	wc.t = 360.0
+	ok(wc.alive_target() == int(400 * 0.85), "alive_target is 85%% of the cap at t 360 (%d)" % wc.alive_target())
+	ok(_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 24}).foe_cap() == 240, "Act I cap is 240")
+	# spawn_pack: 10 foes around the point past the right edge, none on screen
+	var wq := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 25})
+	wq.terrain = null
+	var c0 := wq.sw.n
+	var got := wq.spawn_pack(10, Vector2.RIGHT)
+	var centre := wq.edge_point(Vector2.RIGHT, 30.0)
+	var far_m := 0
+	var on_m := 0
+	for i in wq.sw.n:
+		if wq.sw.pos[i].distance_to(centre) > 90.0: far_m += 1
+		if wq.on_screen(wq.sw.pos[i]): on_m += 1
+	ok(got == 10 and wq.sw.n - c0 == 10 and far_m == 0 and on_m == 0, "spawn_pack(10, RIGHT): 10 foes, all within 90 of the edge point, none on screen (got %d, far %d, on %d)" % [got, far_m, on_m])
+	# a pack never pushes past the cap
+	var wf := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 26})
+	wf.terrain = null
+	while wf.sw.n < wf.foe_cap() - 4: wf.spawn_foe(Content.E.GRUNT)
+	var fit := wf.spawn_pack(14, Vector2.UP)
+	ok(fit == 4 and wf.sw.n == wf.foe_cap() and wf.spawn_pack(5, Vector2.UP) == 0, "spawn_pack respects the cap (spawned %d, n %d / %d)" % [fit, wf.sw.n, wf.foe_cap()])
+	# rate path: with no kills and under the cap, 60 s spawn within one pack of the integral of spawn_rate
+	var wr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 27})
+	wr.terrain = null
+	wr.t = 130.0
+	wr.director.phase = Director.Phase.BUILD
+	wr.director.phase_t = 100.0
+	wr.boss_spawned = true                                        # no alive floor on top of the rate
+	var integral := 0.0
+	var made := 0
+	for k in 3600:
+		wr.sw.n = 0                                               # stay under the cap; count what the step added
+		wr.director.phase_t = 100.0
+		integral += wr.spawn_rate() / 60.0
+		wr._spawn(1.0 / 60.0)
+		made += wr.sw.n
+	ok(absf(float(made) - integral) <= 14.0, "rate path: 60 s spawn %d vs integral %.1f (within one pack)" % [made, integral])
+	# the alive floor: below the target an extra pack every PACK_GAP s; none in Relax or once the boss is up
+	var wl := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 28})
+	wl.terrain = null
+	wl.t = 200.0
+	wl.director.phase = Director.Phase.BUILD
+	wl._step_supply(0.01)
+	var n_build := wl.sw.n
+	wl.sw.n = 0
+	wl.director.phase = Director.Phase.RELAX
+	wl._floor_t = 0.0
+	wl._step_supply(0.01)
+	var n_relax := wl.sw.n
+	wl.director.phase = Director.Phase.BUILD
+	wl.boss_spawned = true
+	wl._floor_t = 0.0
+	wl._step_supply(0.01)
+	ok(n_build >= 6 and n_relax == 0 and wl.sw.n == 0, "alive floor: a pack in Build (%d), none in Relax (%d), none once the boss is up" % [n_build, n_relax])
+
 var _worlds: Array[World] = []
 func _world(cfg: Dictionary) -> World:
 	cfg["headless"] = true
