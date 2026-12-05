@@ -343,6 +343,12 @@ func _collect_loads() -> void:
 		if _want_id != hero_id and Models.find_asset("heroes", _want_id) == p: _swap()
 		res = null
 
+## The stage leaving (the app closing, a test's main freed): a load still running is collected, never left behind, as
+## WorldView3D does. An uncollected request kept the loader's token alive at exit (1 leaked RefCounted).
+func _exit_tree() -> void:
+	for p in _loading: ResourceLoader.load_threaded_get(p)
+	_loading.clear()
+
 ## Hero select: the exile casts at once, then settles back to idle (alongside their intro line).
 func showcase() -> void:
 	if _want_id != hero_id: _cast_on_swap = true      # still loading: they cast when they appear

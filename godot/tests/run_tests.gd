@@ -5319,6 +5319,18 @@ func _look_art2_tests() -> void:
 	ok(ms4.spot != null and is_equal_approx(ms4.spot.light_energy, MenuStage3D.SPOT_E) and not ms4.spot.shadow_enabled and bones_at.z < hz,
 		"title stage: a stage spot on the exile (they drew at L* 7-8 on a floor at 13-16), the bones behind them (z %.0f < %.0f; in front they hid 14-15%%)" % [bones_at.z, hz])
 	ms4.queue_free()
+	# a switch on Heroes loads the exile on a thread; the stage leaving before it lands (the app closing, a test's main
+	# freed) collects it, as the run's view does: an uncollected request left the loader's token alive at exit (1 leak)
+	var ms6 := MenuStage3D.new()
+	add_child(ms6)
+	ms6.show_stage(0)
+	ms6.show_stage(1)
+	var hp := Models.find_asset("heroes", String(Content.HEROES[1].id))
+	var asked: bool = ms6._loading.has(hp)
+	ms6.free()
+	var held := ResourceLoader.load_threaded_get_status(hp) if hp != "" else -1
+	ok(hp != "" and asked and held == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE,
+		"title stage: an exile still loading when the stage goes is collected (asked %s, the loader's status after %d; 0 = nothing held)" % [asked, held])
 	var lk: Array = WorldView3D.STAGE_LOOK
 	var c4: Color = lk[3].get("clutter", Color(1, 1, 1))
 	ok(float(lk[3].get("rim_k", WorldView3D.RIM_FOE)) >= 0.85,
