@@ -1,0 +1,58 @@
+# Balance
+
+## 0.11.8 baseline
+
+Measured with the bot harness (`godot/tests/bal_sim.gd`, never exported: `godot/tests/*` is excluded from the APK).
+Run `tools/balance/run_matrix.sh <tag> <nshards> <seeds>` (the baseline is `base 4 3`; about 10 minutes on 4 cores), then
+`python3 tools/balance/report.py build/balance/<tag>`. Rows land in `build/balance/<tag>/s*.jsonl`; every shard plays on a
+fresh empty profile (`XDG_DATA_HOME`). The matrix is profile (`fresh` = new save, `mid` = `godot/tests/fixtures/mid_profile.var`)
+x Acts I-V x Torment 0-2 x seed, the 4 heroes rotating by seed; from seed 1 the fresh profile plays Acts I-II only, so the
+baseline is 45 mid and 27 fresh runs. Columns: `wins/n`; median time of the lost runs; share of those deaths after 300 s
+(count of deaths in brackets); median length of the Tyrant fight in won runs; median onscreen / cap, where onscreen is the
+live foes within `view_r` of the hero sampled once per sim second from t = 180 (a stand-in until `World.on_screen`
+exists) and cap is `World.foe_cap()`; worst `onscreen_low_s`, the longest run of consecutive seconds under 25 onscreen
+foes after t = 240. "-" means no such runs (no deaths, no won fights, or the run ended before t = 180).
+
+72 runs (45 mid, 27 fresh)
+
+### Profile: mid
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s |
+|---|---|---|---|---|---|---|
+| A1 T0 | 3/3 | - | - | 12.7 | 0.13 | 55 |
+| A1 T1 | 3/3 | - | - | 12.3 | 0.18 | 18 |
+| A1 T2 | 3/3 | - | - | 20.5 | 0.18 | 41 |
+| A2 T0 | 2/3 | 363 | 100% (1) | 15.4 | 0.18 | 19 |
+| A2 T1 | 3/3 | - | - | 23.0 | 0.26 | 15 |
+| A2 T2 | 3/3 | - | - | 53.9 | 0.18 | 13 |
+| A3 T0 | 3/3 | - | - | 30.6 | 0.14 | 18 |
+| A3 T1 | 3/3 | - | - | 30.8 | 0.14 | 17 |
+| A3 T2 | 2/3 | 361 | 100% (1) | 61.4 | 0.18 | 9 |
+| A4 T0 | 3/3 | - | - | 25.0 | 0.15 | 42 |
+| A4 T1 | 3/3 | - | - | 49.1 | 0.15 | 28 |
+| A4 T2 | 2/3 | 220 | 0% (1) | 63.2 | 0.27 | 7 |
+| A5 T0 | 3/3 | - | - | 43.0 | 0.11 | 22 |
+| A5 T1 | 3/3 | - | - | 38.4 | 0.13 | 69 |
+| A5 T2 | 2/3 | 309 | 100% (1) | 84.9 | 0.15 | 23 |
+| **total** | 41/45 | 335 | 75% (4) | 28.9 | 0.17 | 69 |
+
+### Profile: fresh
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s |
+|---|---|---|---|---|---|---|
+| A1 T0 | 2/3 | 379 | 100% (1) | 29.8 | 0.19 | 40 |
+| A1 T1 | 0/3 | 98 | 0% (3) | - | - | 0 |
+| A1 T2 | 0/3 | 170 | 33% (3) | - | 0.24 | 0 |
+| A2 T0 | 0/3 | 142 | 0% (3) | - | 0.80 | 0 |
+| A2 T1 | 0/3 | 36 | 0% (3) | - | - | 0 |
+| A2 T2 | 0/3 | 41 | 0% (3) | - | - | 0 |
+| A3 T0 | 0/1 | 91 | 0% (1) | - | - | 0 |
+| A3 T1 | 0/1 | 38 | 0% (1) | - | - | 0 |
+| A3 T2 | 0/1 | 55 | 0% (1) | - | - | 0 |
+| A4 T0 | 0/1 | 66 | 0% (1) | - | - | 0 |
+| A4 T1 | 0/1 | 26 | 0% (1) | - | - | 0 |
+| A4 T2 | 0/1 | 37 | 0% (1) | - | - | 0 |
+| A5 T0 | 0/1 | 62 | 0% (1) | - | - | 0 |
+| A5 T1 | 0/1 | 116 | 0% (1) | - | - | 0 |
+| A5 T2 | 0/1 | 31 | 0% (1) | - | - | 0 |
+| **total** | 2/27 | 62 | 8% (25) | 29.8 | 0.24 | 40 |
