@@ -48,7 +48,7 @@ def line(label, c):
         fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["near"], "%.2f"), fmt(c["low"]), fmt(c["kills"]), fmt(c["blvl"]))
 
 
-LOCK_KEYS = ("started", "cleared", "timeout", "dropped", "open", "died", "stings")
+LOCK_KEYS = ("started", "cleared", "timeout", "dropped", "moved", "died", "stings")
 
 
 def lock_line(label, rs):
@@ -56,7 +56,7 @@ def lock_line(label, rs):
     tot = {k: sum(int(l.get(k, 0)) for l in ls) for k in LOCK_KEYS}
     worst = max([int(l.get("stings", 0)) for l in ls], default=0)
     return "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d |" % (
-        label, len(ls), tot["started"], tot["cleared"], tot["timeout"], tot["dropped"], tot["open"], tot["died"], tot["stings"], worst)
+        label, len(ls), tot["started"], tot["cleared"], tot["timeout"], tot["dropped"], tot["moved"], tot["died"], tot["stings"], worst)
 
 
 def lock_table(rows, prof):
@@ -64,7 +64,7 @@ def lock_table(rows, prof):
     if not rs:
         return
     print("\nLockdowns (%s, all tiers)\n" % prof)
-    print("| act | runs | started | cleared | timed out | dropped | of them, Whisperer/Gate | deaths in one | stings | most stings in a run |")
+    print("| act | runs | started | cleared | timed out | dropped | Whisperer/Gate moved in (R38) | deaths in one | stings | most stings in a run |")
     print("|---|---|---|---|---|---|---|---|---|---|")
     for act in range(5):
         ra = [r for r in rs if r["act"] == act]

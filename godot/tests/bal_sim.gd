@@ -150,7 +150,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	r.boss_fight = snappedf((float(r.boss_end) if float(r.boss_end) > 0.0 else w.t) - float(r.boss_t), 0.1) if float(r.boss_t) > 0.0 else -1.0
 	r.threats = (w.metrics.threats as Dictionary).duplicate()
 	var L := w.lockdown
-	r.lockdown = {"started": L.started, "cleared": L.cleared, "timeout": L.timed_out, "dropped": L.dropped, "open": L.dropped_open, "died": L.died, "stings": L.stings}
+	r.lockdown = {"started": L.started, "cleared": L.cleared, "timeout": L.timed_out, "dropped": L.dropped, "moved": L.moved, "died": L.died, "stings": L.stings}
 	r.keystones = w.keystones.duplicate()
 	r.weapons = {}
 	for id in w.weapons: r.weapons[id] = [int(w.weapons[id].lv), bool(w.weapons[id].evo)]

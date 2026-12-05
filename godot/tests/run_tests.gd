@@ -4416,6 +4416,20 @@ func _lock_edge(w: World, rr: float, kind: int) -> Array:
 				if a == kind and b == kind: return [c, d]
 	return []
 
+## Walls off a band three cells wide on a bearing from c, from r0 out to r1 (test only: writes CLIFF into the terrain's
+## cached chunks; three wide, as a bearing along a cell edge samples the cells either side of it).
+func _wall_ray(T: Terrain, c: Vector2, d: Vector2, r0: float, r1: float) -> void:
+	var x := r0
+	while x <= r1:
+		for side in [-1.0, 0.0, 1.0]:
+			var cc := T.cell_of(c + d * x + d.orthogonal() * Terrain.CELL * side)
+			var ck := Vector2i(floori(float(cc.x) / Terrain.CN), floori(float(cc.y) / Terrain.CN))
+			var ch := T.chunk(ck)
+			var b: PackedByteArray = ch[1]
+			b[(cc.y - ck.y * Terrain.CN) * Terrain.CN + (cc.x - ck.x * Terrain.CN)] = Terrain.CLIFF
+			ch[1] = b
+		x += 4.0
+
 ## Task 5 (spec C): Lockdowns, a ring sealed on the hero for three waves. The brief's checks, the one spawner switch (R32),
 ## the calm (R14), the timer (R13), the schedule (R33, R35), walkable ground at a lake, lava, the void or a cliff (review
 ## focus 3) and end_run's clean-up (review focus 1).
@@ -4678,8 +4692,8 @@ func _lockdown_tests() -> void:
 		ok(wbb.boss_spawned and not wbb.lockdown.active and wbb.lockdown.timed_out == 1 and not said.is_empty() and said[-1] == boss_name,
 			"the boss over a Lockdown started at %.0f: it ends as a timeout and the boss's nameplate is the last banner (%s)" % [t0, str(said.slice(maxi(0, said.size() - 2)))])
 
-	# ---- R33 / R36: postponed 10 s while a Rift Champion lives, a seal closes, or the Whisperer or a Rift Gate is open, never
-	# past STAGE_TIME - 75 (405): there a champion or a seal no longer stops it, an open Whisperer or Rift Gate drops it
+	# ---- R33 / R36 / R38: postponed 10 s while a Rift Champion lives, a seal closes, or the Whisperer or a Rift Gate is open,
+	# never past STAGE_TIME - 75 (405): there it starts anyway (the seal cancelled, the Whisperer or Rift Gate brought inside)
 	for still_alive in [false, true]:
 		var wc := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 86}, 389.0)
 		wc.lockdown._next = 0
@@ -4731,18 +4745,48 @@ func _lockdown_tests() -> void:
 	var seal_left := wsc.teles.filter(func(z): return z.tag == World.SEAL_TAG).size()
 	ok(t_sc >= 405.0 and t_sc < 405.1 and seal_before == 1 and seal_at_start == 0 and seal_left == 0 and wsc.lockdown.active and wsc.lockdown.dropped == 0,
 		"R36: a seal still closing at 405 is cancelled (%d seal telegraph before, %d when it starts, %d after) and the Lockdown starts (%.2f)" % [seal_before, seal_at_start, seal_left, t_sc])
-	# R36: the Whisperer (or a Rift Gate) still open at 405: put off past 405, so dropped
-	var wwd := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 93}, 389.0)
-	wwd.terrain = null
-	wwd.lockdown._next = 1
-	wwd.director.objects.append({"pos": wwd.pp + Vector2(200, 0), "kind": "gate", "id": "gate", "life": 60.0})
-	var t_wd := -1.0
-	while wwd.t < 420.0:
-		wwd.t += DT
-		wwd.lockdown.step(wwd, DT)
-		if t_wd < 0.0 and wwd.lockdown.dropped > 0: t_wd = wwd.t
-	ok(t_wd >= 405.0 and t_wd < 405.1 and wwd.lockdown.started == 0 and wwd.lockdown.dropped == 1 and wwd.lockdown.dropped_open == 1,
-		"R36: a Rift Gate still open at 405: dropped then (%.2f), never started" % t_wd)
+	# R38: the Whisperer or a Rift Gate still open at 405 no longer drops it: it starts, and one outside the ring is brought in
+	# along the waves' inward walk, onto walkable ground at least 60 from the hero, with the life it had left; one already
+	# inside stays put. The Mossglen seed has a lake where the ring reaches: the gate's own bearing runs into it. "walled": a
+	# cliff on its bearing from 52 out (a walk that ends too near the hero), so it comes in on another bearing.
+	for kind in ["gate", "whisper", "walled", "inside"]:
+		var wwd := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 81}, 389.0)
+		var fe := _lock_edge(wwd, Lockdown.R_MIN, Terrain.DEEP)
+		if fe.is_empty():
+			ok(false, "R38 %s: no centre with a lake where the ring reaches" % kind)
+			continue
+		wwd.pp = fe[0]
+		wwd.lockdown._next = 0                                       # Act I: the one at 390
+		var bear: Vector2 = -(fe[1] as Vector2) if kind == "walled" else fe[1]
+		if kind == "walled": _wall_ray(wwd.terrain, fe[0], bear, 52.0, Lockdown.R_MIN + 140.0)
+		var okind := "whisper" if kind == "whisper" else "gate"
+		var at: Vector2 = fe[0] + bear * (150.0 if kind == "inside" else Lockdown.R_MIN + 120.0)
+		wwd.director.objects.append({"pos": at, "kind": okind, "id": okind, "life": 30.0 if okind == "whisper" else 22.0})
+		var t_wd := -1.0
+		var life_was := -1.0
+		while wwd.t < 407.0:
+			wwd.t += DT
+			for o in wwd.director.objects: o.life -= DT                # its own clock, as Director._step_objects runs it
+			life_was = float(wwd.director.objects[0].life) if wwd.director.objects.size() == 1 else -1.0
+			wwd.lockdown.step(wwd, DT)
+			if t_wd < 0.0 and wwd.lockdown.active:
+				t_wd = wwd.t
+				break
+		var LW := wwd.lockdown
+		var obs := wwd.director.objects.filter(func(o): return o.kind == okind)
+		var op: Vector2 = obs[0].pos if obs.size() == 1 else Vector2.INF
+		var same_life := obs.size() == 1 and float(obs[0].life) == life_was and life_was > 0.0
+		var started := t_wd >= 405.0 and t_wd < 405.1 and LW.started == 1 and LW.dropped == 0 and same_life
+		if kind == "inside":
+			ok(started and op == at and LW.moved == 0, "R38: a Rift Gate already inside the ring at 405: the Lockdown starts (%.2f) and it stays put (%s)" % [t_wd, str(op - at)])
+			continue
+		var walk := op.distance_to(LW.center)
+		var on_ground := op != Vector2.INF and wwd.terrain.passable(op) and wwd.terrain.props_clear(op, World.HERO_R)
+		var off_bear := rad_to_deg(absf(bear.angle_to(op - LW.center))) if op != Vector2.INF else 999.0
+		var route := (walk < LW.r - Lockdown.SPAWN_IN - 1.0 and off_bear < 1.0) if kind != "walled" else off_bear > 1.0
+		ok(started and LW.inside(op) and on_ground and op.distance_to(wwd.pp) >= 60.0 and route and LW.moved == 1,
+			"R38: %s still open outside the ring at 405: the Lockdown starts (%.2f, dropped %d), and it is moved in onto walkable ground (%s), %.0f from the centre of a %.0f ring, %.0f from the hero, %.0f deg off its bearing, its life kept (%.2f s)" % [
+			"a Rift Gate behind a cliff" if kind == "walled" else ("a Rift Gate" if kind == "gate" else "the Whisperer"), t_wd, LW.dropped, str(on_ground), walk, LW.r, op.distance_to(wwd.pp), off_bear, life_was])
 	# R36: once the boss is up, any Lockdown still to come is dropped
 	var wbd := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 94}, 300.0)
 	wbd.terrain = null
