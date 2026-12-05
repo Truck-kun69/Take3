@@ -3091,8 +3091,9 @@ const EXEC_HAPTIC_MS := 30
 var fury := 0.0
 
 ## The foe step: foe i's stagger follows its life (a Vampiric bite can lift it back out), and the hero in reach executes it.
+## Nothing once the run is over (R43: a death earlier in the same foe step ends it).
 func _stagger(i: int, f: int) -> void:
-	if (f & (Swarm.BOSSES | Swarm.F_ALLY)) != 0 or sw.hp[i] <= 0.0: return
+	if over or (f & (Swarm.BOSSES | Swarm.F_ALLY)) != 0 or sw.hp[i] <= 0.0: return
 	var low := sw.hp[i] < sw.mhp[i] * STAGGER_FRAC
 	if low != ((f & Swarm.F_STAGGER) != 0): sw.set_flags(i, f ^ Swarm.F_STAGGER)
 	var r := EXEC_R + sw.rad[i]
@@ -3123,8 +3124,10 @@ func execute(i: int) -> void:
 func berserk() -> bool:
 	return buffs.has("berserk")
 
+## No Fury once the run is over (R43): kills reaped after a death in the same tick would refill it to a Berserk (and
+## the music's force) that end_run had cleared.
 func _add_fury(v: float) -> void:
-	if berserk(): return
+	if over or berserk(): return
 	fury = minf(100.0, fury + v)
 	if fury >= 100.0 - 1.0e-4:      # R15: 150 kills of 100/150 sum to 99.99999...
 		fury = 0.0

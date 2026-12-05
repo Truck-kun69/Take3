@@ -1,7 +1,9 @@
 """Objective checks of the rendered score and effects (nobody can listen here).
     python3 verify.py <music dir> <sfx dir> <old godot dir> <out json>
-Music: decoded length (frames), LUFS and true peak per stem and per director mix, spectral centroid and band shares,
-loop seam (sample step and spectral flux across the wrap, against the stem's own medians), A vs B section distance.
+Music: decoded length (frames), LUFS (against synth_music.TARGET) and true peak per stem and per director mix, spectral
+centroid and band shares, loop seam (sample step, also in dB, and spectral flux across the wrap, against the stem's own
+medians), onset tempo (against the act's BPM), A vs B section distance, and the folder's size. The title bed
+(title_bed.ogg, the title and the Camp) is measured as a stem and as the calm mix (its own player, TITLE_GAIN).
 Masking: each danger cue against the in-run mix at its in-game level, per 1/3 octave.
 Effects: MFCC distance between the events that used to share one sound (as the game played them: the old file at its
 pitch_scale) and the new distinct sounds.
@@ -11,6 +13,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ameasure as M
 import dsp as D
+import synth_music as SM
 
 MUS, SFX, OLD, OUT = sys.argv[1:5]
 SR = 44100
@@ -19,8 +22,10 @@ res = {"music": {}, "mix": {}, "mask": {}, "sfx": {}, "pairs": {}}
 EDGES = [(25 * 2 ** (i / 3), 25 * 2 ** ((i + 1) / 3)) for i in range(28)]
 # the director's layer volumes (music_director.gd targets) and the player gain
 GAIN = 0.5
-STATES = {"calm": [1.5, 0, 0, 0, 20000], "run_quiet": [1, 0.85, 0.25, 0, 20000], "run_press": [1, 0.85, 1, 0, 20000],
-          "boss": [1, 0.55, 1, 1, 20000], "low_life": [1.15, 0.12, 0.2, 0, 700]}
+TITLE_GAIN = 1.5
+STATES = {"run_quiet": [1, 0.85, 0.25, 0, 20000], "run_press": [1, 0.85, 1, 0, 20000],
+          "force": [1, 1, 1, 0, 20000], "boss": [1, 0.55, 1, 1, 20000], "full": [1, 1, 1, 1, 20000],
+          "low_life": [1.15, 0.12, 0.2, 0, 700]}
 
 
 def third_oct(x):
@@ -37,19 +42,26 @@ for act in range(5):
         x = M.load(p)
         st[k] = x
         step, med, p999 = M.seam(x)
-        h = x.shape[0] // 2
-        # A vs B: the first and second halves are not the sections exactly, but each half is mostly one section
-        Gb = {0: 12, 1: 16, 2: 16, 3: 16, 4: 24}[act] / {0: 24, 1: 28, 2: 32, 3: 36, 4: 40}[act]
+        G = SM.Grid(SM.ACTS[act])
+        Gb = G.nA / G.bars                                  # A then B (the file starts PICKUP before A's first bar)
         a_ = x[:int(x.shape[0] * Gb)]
         b_ = x[int(x.shape[0] * Gb):]
+        bpm = SM.ACTS[act]["bpm"]
+        tempo, tscore = M.onset_tempo(x)
+        lufs = M.lufs(x)
         res["music"]["%d_%s" % (act, k)] = {
             "frames": int(x.shape[0]), "exact_64s": bool(x.shape[0] == L), "kb": round(os.path.getsize(p) / 1024),
-            "lufs": round(M.lufs(x), 1), "tp": round(M.true_peak_db(x), 1), "centroid": round(M.centroid(x)),
+            "bytes": os.path.getsize(p), "lufs": round(lufs, 2), "lufs_target": SM.TARGET[k],
+            "lufs_ok": bool(abs(lufs - SM.TARGET[k]) <= 0.5), "tp": round(M.true_peak_db(x), 2),
+            "tp_ok": bool(M.true_peak_db(x) <= -1.0), "centroid": round(M.centroid(x)),
             "bands": {b: round(v, 3) for b, v in M.bands(x).items()},
-            "seam_step": round(step, 4), "median_step": round(med, 4), "p99.9_step": round(p999, 4),
+            "seam_step": round(step, 5), "seam_step_db": round(20 * np.log10(max(step, 1e-9)), 1),
+            "seam_ok": bool(step < 0.01), "median_step": round(med, 4), "p99.9_step": round(p999, 4),
             "seam_flux_x": round(M.seam_spectral(x), 2),
+            "bpm": bpm, "onset_bpm": round(tempo, 2), "onset_score_x": round(tscore, 1),
+            "tempo_ok": bool(abs(tempo - bpm) <= 1.0),
             "A_vs_B_mfcc": round(M.mfcc_dist(M.mfcc(a_), M.mfcc(b_)), 1)}
-        bar = 4 * SR * 60.0 / [90, 105, 120, 135, 150][act]
+        bar = 4 * SR * 60.0 / bpm
         sg, fg = M.seam_vs_grid(x, bar)
         res["music"]["%d_%s" % (act, k)]["seam_step_vs_downbeats"] = round(sg, 2)
         res["music"]["%d_%s" % (act, k)]["seam_flux_vs_downbeats"] = round(fg, 2)
@@ -82,6 +94,22 @@ for act in range(5):
                 res["mask"].setdefault(cue, {})[str(act)] = {"cue_peak_hz": round(float(np.sqrt(EDGES[pb][0] * EDGES[pb][1]))),
                                                              "snr_peak_band_db": round(float(snr[pb]), 1),
                                                              "masked_share": round(float(w[snr < 0].sum()), 3)}
+
+# the title and the Camp: the title bed on its own player (MusicDirector.TITLE_GAIN), the run's stems silent
+tp_ = os.path.join(MUS, "title_bed.ogg")
+if os.path.exists(tp_):
+    x = M.load(tp_)
+    step, med, p999 = M.seam(x)
+    res["music"]["title_bed"] = {"frames": int(x.shape[0]), "bytes": os.path.getsize(tp_), "kb": round(os.path.getsize(tp_) / 1024),
+                                 "lufs": round(M.lufs(x), 2), "tp": round(M.true_peak_db(x), 2), "centroid": round(M.centroid(x)),
+                                 "seam_step": round(step, 5), "seam_step_db": round(20 * np.log10(max(step, 1e-9)), 1),
+                                 "median_step": round(med, 4)}
+    mix = x * TITLE_GAIN * GAIN
+    res["mix"]["calm"] = {"lufs_in_game": round(M.lufs(mix), 1), "tp_in_game": round(M.true_peak_db(mix), 1),
+                          "centroid": round(M.centroid(mix))}
+res["music_folder_bytes"] = sum(os.path.getsize(p) for p in glob.glob(os.path.join(MUS, "*")) if os.path.isfile(p))
+stems = [v for k, v in res["music"].items() if k != "title_bed"]
+res["music_all_ok"] = bool(stems) and all(v["lufs_ok"] and v["tp_ok"] and v["seam_ok"] and v["tempo_ok"] for v in stems)
 
 # ----------------------------------------------------------------- effects: shared before, distinct after
 def load_old(name, pitch=1.0, gain=1.0):

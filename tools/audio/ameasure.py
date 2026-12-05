@@ -11,6 +11,8 @@
                          presence 2.5k-6k, air >6k
     mfcc(x, sr)          mean + std of 13 MFCCs over 23 ms frames (a timbre fingerprint, 26 values)
     seam(x)              loop seam: |x[0] - x[-1]| against the median |x[i+1] - x[i]|
+    onset_tempo(x, sr)   the loop's beat in BPM from its onsets (spectral flux, circular autocorrelation, a comb of
+                         beat multiples), searched over one octave [lo, hi)
 """
 import subprocess
 import numpy as np
@@ -195,6 +197,37 @@ def seam_vs_grid(x, period, w=1024, every=4):
     ss = np.median([v[0] for v in vals[1:]])
     fs = np.median([v[1] for v in vals[1:]])
     return float(s0 / max(ss, 1e-9)), float(f0 / max(fs, 1e-9))
+
+
+def onset_tempo(x, sr=44100, lo=110.0, hi=220.0, hop=256, w=1024, step=0.01):
+    """Tempo of a loop from its onsets. Onset strength: the half-wave rectified rise of the log spectrum frame to frame
+    (hop 5.8 ms), taken circularly (the loop is periodic). Its circular autocorrelation, read at every whole multiple
+    of a candidate beat up to half the loop, is averaged: a long comb, so a 1 BPM error misses the peaks by tens of
+    ms and the resolution is far under 1 BPM. Candidates span one octave [lo, hi): a half-note or sixteenth pulse
+    folds onto the beat inside it. Returns (bpm, score of the best / median score)."""
+    m = _mono(x).astype(float)
+    n = m.size
+    nf = n // hop
+    ext = np.concatenate([m[-w:], m, m[:w]])
+    idx = (w // 2 + np.arange(nf) * hop)[:, None] + np.arange(w)[None, :]
+    S = np.log1p(100.0 * np.abs(np.fft.rfft(ext[idx] * np.hanning(w), axis=1)))
+    o = np.diff(np.concatenate([S[-1:], S], axis=0), axis=0).clip(0).sum(axis=1)
+    o = o - o.mean()
+    F = np.fft.rfft(o)
+    ac = np.fft.irfft(F * np.conj(F), n=nf)
+    ac = ac / max(ac[0], 1e-12)
+    bpm = np.arange(lo, hi, step)
+    lag = 60.0 / bpm * sr / hop                                # frames per beat
+    kmax = (nf / 2) / lag
+    K = int(kmax.min())
+    k = np.arange(1, K + 1)
+    pos = lag[:, None] * k[None, :]
+    i0 = np.floor(pos).astype(int)
+    fr = pos - i0
+    v = ac[i0 % nf] * (1 - fr) + ac[(i0 + 1) % nf] * fr
+    score = v.mean(axis=1)
+    b = int(np.argmax(score))
+    return float(bpm[b]), float(score[b] / max(np.median(np.abs(score)), 1e-12))
 
 
 def seam_click(x, sr=44100, hp=8000.0, win_ms=2.0):

@@ -354,17 +354,17 @@ func showcase() -> void:
 	if _want_id != hero_id: _cast_on_swap = true      # still loading: they cast when they appear
 	else: _cast_t = 0.0
 
-## The idle flourish and the rift's swell keep the bed's time: its chords change every PHRASE_BARS bars (5.33 s at Act
-## I's 90 BPM). They ran on their own 5.0 s and 3.7 s clocks and drifted through the bed (a cast 0.33 s later in each
-## phrase). Without music (sound off, the Safe engine) the phrase runs on the stage's own clock.
+## The idle flourish and the rift's swell keep the bed's time: its chords change every PHRASE_BARS bars (5.33 s at the
+## title bed's 90 BPM). They ran on their own 5.0 s and 3.7 s clocks and drifted through the bed (a cast 0.33 s later in
+## each phrase). Without music (sound off, the Safe engine) the phrase runs on the stage's own clock.
 const PHRASE_BARS := 2
 const PHRASE_GAP := 2.0               # seconds: a showcase cast (Heroes) is not followed by a phrase cast sooner
 var _last_idx := -1
 var _mclock := -1.0                   # the bed's clock as the stage keeps it (see _bed_clock)
 
+## A phrase of what the director plays: the title bed's on the title and in the Camp (MusicDirector.phrase_bar_s).
 func _phrase_len() -> float:
-	var a: int = Sfx.music.act if Sfx.music != null and Sfx.music.act >= 0 else 0
-	return MusicDirector.bar_s(a) * PHRASE_BARS
+	return (Sfx.music.phrase_bar_s() if Sfx.music != null else 240.0 / MusicDirector.TITLE_BPM) * PHRASE_BARS
 
 ## The stems' position moves in mix-sized steps and can step back a little: the stage advances its own copy by dt and
 ## eases it toward the stems' (a few ms a frame, so it never runs backwards), and snaps on a jump (the start, the loop).

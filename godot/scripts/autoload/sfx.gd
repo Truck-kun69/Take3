@@ -228,7 +228,7 @@ func start_ambience(stage: int, world = null) -> void:
 	Diag.first("ambience %d" % stage)
 	ambience.play()
 
-## The run's sounds stop; the title and the Camp get the calm bed (the act already loaded plays on, no restart).
+## The run's sounds stop; the title and the Camp get the calm title bed (MusicDirector.calm: the run's stems fade out).
 func stop_ambience() -> void:
 	ambience.stop()
 	fire_stop()

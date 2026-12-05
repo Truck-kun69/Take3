@@ -926,8 +926,20 @@ func _music_tests() -> void:
 	ok(sy.stream_count == 4 and sy.get_sync_stream(3) != null, "an act builds into one synchronised stream of four")
 	ok(ResourceLoader.exists("res://audio/music/stinger_win.ogg") and ResourceLoader.exists("res://audio/music/stinger_lose.ogg"), "win and lose stingers ship")
 	ok(not ResourceLoader.exists("res://audio/music/0.ogg"), "the old single loops are gone")
+	# 0.12.0 (mid-game intensity, Task 7): the runs play fast industrial metal, the title and the Camp 0.11.8's Act I bed
+	var bars := []
+	var whole := true
+	for a in 5:
+		var b := 64.0 * float(MusicDirector.BPM[a]) / 240.0
+		bars.append(b)
+		whole = whole and is_equal_approx(b, roundf(b)) and is_equal_approx(MusicDirector.bar_s(a) * b, 64.0)
+	ok(whole and bars == [38.0, 40.0, 42.0, 44.0, 46.0] and float(MusicDirector.BPM.min()) >= 140.0 and float(MusicDirector.BPM.max()) <= 175.0,
+		"each act's tempo %s BPM fits a whole number of bars in 64 s %s" % [str(MusicDirector.BPM), str(bars)])
+	var tb: AudioStream = load(MusicDirector.TITLE) if ResourceLoader.exists(MusicDirector.TITLE) else null
+	ok(tb is AudioStreamOggVorbis and (tb as AudioStreamOggVorbis).loop and absf(tb.get_length() - 64.0) < 0.01 and MusicDirector.TITLE_BPM == 90.0,
+		"the title and Camp bed ships: title_bed.ogg, 64 s, imported looping, 90 BPM")
 	var calm: Dictionary = MusicDirector.targets({"mode": "calm"})
-	ok(_vnear(calm.vol, [1.5, 0.0, 0.0, 0.0]) and float(calm.lp) >= 20000.0, "title and Camp: the bed alone, no low-pass")
+	ok(_vnear(calm.vol, [0.0, 0.0, 0.0, 0.0]) and float(calm.lp) >= 20000.0, "title and Camp: the act's stems silent (the title bed has its own player), no low-pass")
 	var quiet: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 0.0, "hp_frac": 1.0})
 	ok(_vnear(quiet.vol, [1.0, 0.85, 0.25, 0.0]), "a quiet run: the bed and the pulse, the drums low %s" % str(quiet.vol))
 	var press: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 1.0, "hp_frac": 1.0})
@@ -945,6 +957,12 @@ func _music_tests() -> void:
 	ok(_vnear(low.vol, [1.15, 0.1275, 0.2, 0.0]) and absf(float(low.lp) - 700.0) < 1.0, "low life: down to the bed, the low-pass shut %s %.0f Hz" % [str(low.vol), float(low.lp)])
 	var dark: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 1.0, "hp_frac": 1.0, "dark": 1.0})
 	ok(_vnear(dark.vol, low.vol) and absf(float(dark.lp) - 700.0) < 1.0, "the dark (Engulfed) ducks like low life")
+	var fq: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 0, "force": true})
+	ok(_vnear(fq.vol, [1.0, 1.0, 1.0, 0.0]), "forced (a Lockdown, Berserk): the pulse and the drive in full at no pressure %s" % str(fq.vol))
+	var fb: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 0.2, "boss": true, "force": true, "hp_frac": 1.0})
+	ok(_vnear(fb.vol, [1.0, 1.0, 1.0, 1.0]), "forced with a boss up: every layer in full %s" % str(fb.vol))
+	var fl: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 1.0, "force": true, "hp_frac": 0.15})
+	ok(_vnear(fl.vol, [1.15, 0.15, 0.2, 0.0]) and absf(float(fl.lp) - 700.0) < 1.0, "low life still ducks a forced mix to the bed %s" % str(fl.vol))
 	var half: Dictionary = MusicDirector.targets({"mode": "run", "pressure": 0.5, "hp_frac": 0.5})
 	ok(float(half.lp) >= 20000.0, "half life: no duck yet")
 	ok(_vnear(MusicDirector.targets({"mode": "off"}).vol, [0, 0, 0, 0]) and _vnear(MusicDirector.targets({"mode": "end"}).vol, [0, 0, 0, 0]), "off and the run's end: the stems silent")
@@ -958,18 +976,28 @@ func _music_tests() -> void:
 	add_child(md)
 	md.calm()
 	md.step(MusicDirector.START_DELAY + 0.01)          # the first stream waits START_DELAY after boot
+	ok(not md.title_player.playing and not md.player.playing, "boot: nothing plays before START_DELAY")
 	md.step(1.0 / 60.0)
-	var first := md.sync
 	for f in 300: md.step(1.0 / 60.0)
-	ok(md.act == 0 and absf(float(md.vol[0]) - 1.5) < 0.05 and float(md.vol[1]) < 0.01, "calm: the bed fades up alone (%.2f)" % float(md.vol[0]))
+	ok(md.title_player.playing and md.title_player.stream != null and md.title_player.stream.resource_path == MusicDirector.TITLE and md.title_vol > 0.95
+		and not md.player.playing and md.sync == null, "calm: the title bed fades up on its own player (%.2f); no act's stems play" % md.title_vol)
+	ok(is_equal_approx(md.phrase_bar_s(), 240.0 / 90.0) and md.clock() >= 0.0, "calm: a phrase bar is the title bed's at 90 BPM (%.3f s), the clock follows it (%.2f)" % [md.phrase_bar_s(), md.clock()])
+	ok(is_equal_approx(md.title_player.volume_db, linear_to_db(float(Save.opt("music_volume")) * MusicDirector.GAIN * MusicDirector.TITLE_GAIN * md.title_vol)),
+		"the Music volume option sets the title bed's level (0.11.8's calm bed level)")
 	md.run(0, null)
 	for f in 420: md.step(1.0 / 60.0)
-	ok(md.sync == first and md.sync != null, "title to an Act I run: the same stream plays on (no restart)")
+	ok(md.act == 0 and md.sync != null and md.player.playing and not md.title_player.playing and md.title_vol < 0.001,
+		"title to an Act I run: the title bed fades out and stops, Act I's stems play")
 	ok(absf(float(md.vol[1]) - 0.85) < 0.05 and float(md.vol[3]) < 0.01, "a run: the pulse comes in (%.2f), no boss layer" % float(md.vol[1]))
+	ok(is_equal_approx(md.phrase_bar_s(), 240.0 / 142.5), "a run: a phrase bar is the act's (%.3f s at 142.5 BPM)" % md.phrase_bar_s())
 	ok(is_equal_approx(md.player.volume_db, linear_to_db(float(Save.opt("music_volume")) * MusicDirector.GAIN * md._master)), "the Music volume option sets the player's level")
+	var first := md.sync
 	md.run(3, null)
 	for f in 120: md.step(1.0 / 60.0)
 	ok(md.act == 3 and md.sync != first, "a new act swaps the stream once the player has faded")
+	md.calm()
+	for f in 300: md.step(1.0 / 60.0)
+	ok(not md.player.playing and md.title_player.playing and md.title_vol > 0.95, "back to the Camp: the run's stems fade out and stop, the title bed returns")
 	# the CPU cost: the per-frame step with a real fight sensed four times a second
 	var w := _world({"mode": "campaign", "hero": 0, "stage": 0, "seed": 7})
 	w.stats.set_source("t", [["max_hp", "add", 1e7]]); w.hp = 1e7
@@ -997,18 +1025,22 @@ func _music_tests() -> void:
 	add_child(mq)
 	mq.calm()
 	for f in 60: mq.step(1.0 / 60.0)
-	var was := mq.player.playing
+	var was := mq.title_player.playing
+	mq.run(1, null)
+	for f in 30: mq.step(1.0 / 60.0)
+	var was_run := mq.player.playing
 	mq.off()
-	ok(was and not mq.player.playing and not mq.player.has_stream_playback() and not mq.stinger_player.has_stream_playback(), "off(): the bed was playing (%s), no playback is left" % str(was))
+	ok(was and was_run and not mq.player.playing and not mq.player.has_stream_playback() and not mq.title_player.has_stream_playback() and not mq.stinger_player.has_stream_playback(),
+		"off(): the title bed (%s) and a run's stems (%s) were playing, no playback is left" % [str(was), str(was_run)])
 	var fx1 := AudioServer.get_bus_effect_count(mb)
 	remove_child(mq)
-	ok(mq.player.stream == null and mq.sync == null and fx1 == fx0 + 1 and AudioServer.get_bus_effect_count(mb) == fx0, "leaving the tree: the streams are dropped, the low-pass comes off the Music bus (%d -> %d -> %d)" % [fx0, fx1, AudioServer.get_bus_effect_count(mb)])
+	ok(mq.player.stream == null and mq.title_player.stream == null and mq.sync == null and fx1 == fx0 + 1 and AudioServer.get_bus_effect_count(mb) == fx0, "leaving the tree: the streams are dropped, the low-pass comes off the Music bus (%d -> %d -> %d)" % [fx0, fx1, AudioServer.get_bus_effect_count(mb)])
 	mq.free()
 	Sfx.silence()
 	var alive := 0
 	for k in Sfx.players:
 		if Sfx.players[k].playing: alive += 1
-	ok(alive == 0 and not Sfx.ambience.playing and not Sfx.music.player.playing, "Sfx.silence(): no effect, ambience or music player left playing")
+	ok(alive == 0 and not Sfx.ambience.playing and not Sfx.music.player.playing and not Sfx.music.title_player.playing, "Sfx.silence(): no effect, ambience or music player left playing")
 	# the director reads the three sound options and the live run: nothing dated, nothing saved
 	var src := FileAccess.get_file_as_string("res://scripts/audio/music_director.gd")
 	var bad: Array = []
@@ -1021,6 +1053,49 @@ func _music_tests() -> void:
 	ok(src.length() > 0 and bad.is_empty() and stray.is_empty() and keys.size() == 3, "the director depends on no date or saved state, only the sound, sfx_safe and music_volume options %s %s" % [str(bad), str(stray)])
 	Save.data.options.sound = sv
 	Save.data.options.sfx_safe = sf
+	# the force: a Lockdown or Berserk brings the pulse and the drive in full; a run that ends in either leaves no force
+	# (R5: end_run by death, win or quit), nor does a death followed by kills and a stagger in the same tick (R43).
+	# These runs end: their gold, kills, bestiary, clears and unlocks go back out of the profile after.
+	var keep_save: Dictionary = Save.data.duplicate(true)
+	var wl := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 120}, 300.0)
+	var f0 := bool(MusicDirector.sense(wl).get("force", true))
+	wl.lockdown.start(wl)
+	var sl: Dictionary = MusicDirector.sense(wl)
+	var tl: Dictionary = MusicDirector.targets(sl)
+	ok(not f0 and wl.lockdown.active and bool(sl.get("force", false)) and float(tl.vol[1]) == 1.0 and float(tl.vol[2]) == 1.0,
+		"a Lockdown forces the pulse and the drive in full %s (no force before it)" % str(tl.vol))
+	var wz := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 121}, 300.0)
+	_fury_kill(wz, 150)
+	ok(wz.berserk() and bool(MusicDirector.sense(wz).get("force", false)), "Berserk forces the pulse and the drive")
+	for how in ["death", "win", "quit"]:
+		var xl := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 122}, 300.0)
+		xl.lockdown.start(xl)
+		var xb := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 123}, 300.0)
+		_fury_kill(xb, 150)
+		var on := bool(MusicDirector.sense(xl).get("force", false)) and bool(MusicDirector.sense(xb).get("force", false))
+		for x in [xl, xb]:
+			var xw: World = x
+			match how:
+				"death":
+					xw.stats.set_source("t", [])
+					xw.hurt_player(1.0e9, "test", false)
+				"win": xw.end_run(true)
+				"quit": xw.end_run(false, true)
+		ok(on and xl.over and xb.over and not bool(MusicDirector.sense(xl).get("force", true)) and not bool(MusicDirector.sense(xb).get("force", true)),
+			"R5: a run ending (%s) in a Lockdown or in Berserk leaves no music force" % how)
+	var wr := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 124}, 300.0)
+	_fury_kill(wr, 140)
+	var fury_was := wr.fury
+	wr.stats.set_source("t", [])
+	wr.hurt_player(1.0e9, "test", false)
+	_fury_kill(wr, 150)                                 # kills reaped after the death in the same tick
+	var eu := wr.sw.uid[_fury_elite(wr, wr.pp + Vector2(30, 0), 0.1)]
+	_fury_tick(wr)                                      # a staggered elite in reach in the foe step
+	var ei := wr.sw.index_of(eu)
+	ok(fury_was > 90.0 and wr.over and wr.fury == 0.0 and not wr.berserk() and not bool(MusicDirector.sense(wr).get("force", true))
+		and int(wr.metrics.get("executions", 0)) == 0 and ei >= 0 and wr.sw.hp[ei] > 0.0,
+		"R43: a death, then 150 kills reaped and an elite at 10%% in reach in the same tick: Fury %.1f, no Berserk, no music force, no execution" % wr.fury)
+	Save.data = keep_save
 	await get_tree().process_frame
 
 ## A spot facing a cliff band: walkable here, walkable 150-200 units ahead, a cliff cell in between.
@@ -5252,10 +5327,10 @@ func _fury_tests() -> void:
 					xw.hurt_player(1.0e9, "test", false)
 				"win": xw.end_run(true)
 				"quit": xw.end_run(false, true)
-		# R5: Task 7 adds the music-force assert (Berserk forces the drive layer) here.
+		# R5: the music force (Berserk forces the pulse and the drive) ends with the run too (also in _music_tests)
 		ok(on and we.over and not we.berserk() and we.fury == 0.0 and absf(we.weapon_damage_base() - dmg0) < 1e-6 and we.stats.value("leech", 0.0) == 0.0
-			and absf(f60 - 60.0) < 1e-3 and wg.over and wg.fury == 0.0,
-			"end_run in Berserk (%s): no Berserk buff, damage and leech back to normal, Fury 0; Fury 60 ends at 0" % how)
+			and absf(f60 - 60.0) < 1e-3 and wg.over and wg.fury == 0.0 and not bool(MusicDirector.sense(we).get("force", true)),
+			"end_run in Berserk (%s): no Berserk buff, damage and leech back to normal, Fury 0, no music force; Fury 60 ends at 0" % how)
 
 	# ---- the stagger mark: a steady colour with reduce_flash, a pulse without
 	var calm := [Overlay3D.stagger_alpha(0.0, true), Overlay3D.stagger_alpha(0.05, true), Overlay3D.stagger_alpha(0.1, true)]
