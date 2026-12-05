@@ -238,7 +238,8 @@ def main(build_apk=True):
     for l in errs[:10]: print("      " + l)
     check(r.returncode == 0 and not errs, f"godot --headless --quit on a fresh profile: exit {r.returncode}, {len(errs)} error or warning lines")
     # and a quit with the title's bed playing: tests/quit_probe.tscn boots main, waits 2 s, sends the window's close
-    # request; main silences every sound before it quits, so the audio server is left no playback to leak (0.11.7)
+    # request; main silences every sound before it quits, so the audio server is left no playback to leak (0.11.7).
+    # "playing=true" is the title bed's own player (MusicDirector.title_player): the run's stems never play on the title
     clean = 0
     for k in range(3):
         with tempfile.TemporaryDirectory() as fresh:
