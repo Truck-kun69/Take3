@@ -63,6 +63,13 @@ var _mark_head := 0
 var objs := {}                  # key -> Node3D event props
 var _boss_deaths: Array = []
 var ext_glow: Array = []        # [pos, size, colour, shape] pushed by EnvFX each frame (motes)
+## Berserk's red edge (spec D): a screen quad in the 3D pass, drawn after the world (priority EDGE_PRIORITY) and before
+## the telegraphs' top layer and the enemy shots, so it never covers a threat. Not in Overlay3D: the 2D layer draws over
+## every 3D telegraph.
+var berserk_edge: MeshInstance3D
+const EDGE_PRIORITY := 1
+const EDGE_ALPHA := 0.35
+const EDGE_ALPHA_CALM := 0.15        # with Options > Reduce flashing
 
 # debris and sparks (renderer-owned simulation)
 var d_pos := PackedVector3Array(); var d_vel := PackedVector3Array(); var d_rot := PackedVector3Array(); var d_spin := PackedVector3Array()
@@ -165,7 +172,8 @@ void fragment() {
 	# after the hero's x-ray pass (priority 0), whose stencil write is what the layer skips: at equal priority the order
 	# went by depth, and a slam repainted 96-98% of the x-ray silhouette of a Warden in the Act V pack or behind its boss
 	# (mean 21-22 dE00, the silhouette washed pink); drawn after it, 36-58% (mean 11-16). Still under enemy shots (100).
-	decal_top_mat.render_priority = 1
+	# Priority 2: Berserk's edge (EDGE_PRIORITY 1) draws under it.
+	decal_top_mat.render_priority = EDGE_PRIORITY + 1
 	# 9 x 9 quads: the shaders drape every vertex onto the terrain (16-unit height cells), so a telegraph or
 	# a crater bends over a hill instead of cutting through it between its four corners
 	var plane := PlaneMesh.new()
@@ -208,9 +216,58 @@ void fragment() {
 		var v: PackedVector3Array = get(a); v.resize(DEBRIS_CAP); set(a, v)
 	d_life.resize(DEBRIS_CAP); d_size.resize(DEBRIS_CAP); d_col.resize(DEBRIS_CAP)
 	s_pos.resize(SPARK_CAP); s_vel.resize(SPARK_CAP); s_life.resize(SPARK_CAP); s_max.resize(SPARK_CAP); s_col.resize(SPARK_CAP); s_size.resize(SPARK_CAP)
+	berserk_edge = _edge_quad()
+	add_child(berserk_edge)
+
+## A 2 x 2 quad drawn straight to clip space (it covers the screen whatever the camera); the alpha falls off from a
+## superellipse edge, so the corners and sides darken red and the middle stays clear.
+func _edge_quad() -> MeshInstance3D:
+	var q := QuadMesh.new()
+	q.size = Vector2(2, 2)
+	var m := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
+uniform vec4 col : source_color = vec4(0.82, 0.1, 0.1, 1.0);
+uniform float alpha = 0.0;
+void vertex() { POSITION = vec4(VERTEX.xy, 1.0, 1.0); }
+void fragment() {
+	vec2 p = abs(SCREEN_UV - 0.5) * 2.0;
+	float e = pow(pow(p.x, 4.0) + pow(p.y, 4.0), 0.25);
+	ALBEDO = col.rgb;
+	ALPHA = smoothstep(0.7, 1.05, e) * alpha;
+}"""
+	m.shader = sh
+	m.render_priority = EDGE_PRIORITY
+	m.set_shader_parameter("col", Content.col(Content.BUFFS.berserk.col))
+	var mi := MeshInstance3D.new()
+	mi.mesh = q
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.custom_aabb = AABB(Vector3(-1e6, -1e5, -1e6), Vector3(2e6, 2e5, 2e6))      # never culled
+	mi.visible = false
+	return mi
+
+## The edge's alpha `rem` seconds before a Berserk of `dur` seconds ends: EDGE_ALPHA (EDGE_ALPHA_CALM with reduced
+## flashing), faded in over its first 0.2 s and out over its last second.
+static func berserk_alpha(rem: float, dur: float, calm: bool) -> float:
+	if rem <= 0.0: return 0.0
+	var a := EDGE_ALPHA_CALM if calm else EDGE_ALPHA
+	return a * clampf((dur - rem) / 0.2, 0.0, 1.0) * clampf(rem, 0.0, 1.0)
+
+## The edge now: none without a run, once it is over, or out of Berserk.
+func edge_alpha() -> float:
+	if w == null or w.over or not w.berserk(): return 0.0
+	return berserk_alpha(w.buffs.remaining("berserk"), float(Content.BUFFS.berserk.dur), bool(Save.opt("reduce_flash")))
+
+func _berserk_edge() -> void:
+	var a := edge_alpha()
+	berserk_edge.visible = a > 0.0
+	if a > 0.0: (berserk_edge.material_override as ShaderMaterial).set_shader_parameter("alpha", a)
 
 func bind(world: World) -> void:
 	w = world
+	berserk_edge.visible = false
 	_shards.clear()
 	d_n = 0
 	s_n = 0
@@ -263,6 +320,7 @@ func step(dt: float) -> void:
 	if prof: t = _pp("decals", t)
 	_event_props(dt)
 	if prof: t = _pp("event_props", t)
+	_berserk_edge()
 	var k := _lights.size() - 1
 	while k >= 0:
 		_lights[k][4] -= dt
@@ -606,6 +664,7 @@ func _pickups(gn: int) -> int:
 		match p.k:
 			"coin": shape = "disc"; c = Color("ffd84a"); s = Vector3(8, 8, 8); em = 0.5; rot = Basis(Vector3.RIGHT, PI / 2).rotated(Vector3.UP, time * 4.0 + pos.x)
 			"heart": c = Content.LIFE; s = Vector3(10, 10, 10); em = 0.8
+			"orb": c = Content.LIFE; s = Vector3(6, 6, 6); em = 1.6          # an execution's health orb: small, glowing
 			"item":
 				shape = "box"
 				var it: Dictionary = p.data

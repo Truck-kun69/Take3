@@ -23,6 +23,7 @@ const BETTER := Color("7dff6b")      # an upgrade or a bonus: "+12 vs equipped",
 const DANGER := Color("ff4a5e")      # a boss or a curse: off-screen boss arrows, boss life bars, the cursed chest
 const LIFE := Color("ff3a4e")        # the heart pickup, in both views
 const WARN := Color(1.0, 0.3, 0.3)   # element-neutral hostile telegraphs (World.Tele's default): the threats' circles, seal and ward ring
+const STAGGER := Color("fff1c9")     # a staggered elite's mark (Overlay3D) and an execution's burst: pale and warm, apart from WARN
 
 # ---------------------------------------------------------------- heroes / weapons
 const HEROES := [
@@ -461,6 +462,8 @@ const BUFFS := {
 	"vital": {"name": "Vital Surge", "dur": 10.0, "policy": Stack.REFRESH, "col": "5dff6b", "mods": [["regen_pct", "add", 0.05]]},
 	"cyclone": {"name": "Blade Cyclone", "dur": 6.0, "policy": Stack.REFRESH, "col": "f0b94d", "mods": []},
 	"thunderdome": {"name": "Thunderdome", "dur": 4.0, "policy": Stack.REFRESH, "col": "b890ff", "mods": []},
+	# a full Fury meter (World._add_fury): the screen's red edge (FX3D) and the meter under the ultimate (Hud) take its colour
+	"berserk": {"name": "Berserk", "dur": 10.0, "policy": Stack.REFRESH, "col": "d01a1a", "mods": [["damage", "more", 1.5], ["move_speed", "more", 1.2], ["leech", "add", 0.03]]},
 }
 const PYLON_IDS := ["power", "conduit", "channel", "shield", "speed"]
 const SHRINE_IDS := ["fortune", "enlight", "frenzied", "empowered"]

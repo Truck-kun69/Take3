@@ -254,7 +254,7 @@ var _label_t := {}
 var _crit_stop := -9.0
 var metrics := {"reactions": 0, "react_by": {}, "texts": 0, "peak_foes": 0, "dmg_taken": 0.0, "perfect": 0, "events": {}, "dmg_dealt": 0.0,
 	"react_dropped": 0, "cascade_max": 0, "items": 0, "deaths_by": "", "high_ground": 0, "terrain": {"freeze": 0, "shock": 0, "steam": 0},
-	"threats": {}}
+	"threats": {}, "executions": 0, "berserks": 0, "berserk_s": 0.0}
 
 # ================================================================= setup
 func setup(cfg: Dictionary) -> void:
@@ -537,6 +537,7 @@ func _step(dt: float) -> void:
 	if combo_t > 0.0:
 		combo_t -= dt
 		if combo_t <= 0.0: combo = 0
+	_step_fury(dt)
 	if prof: _pp("misc")
 	_step_player(dt)
 	lockdown.step(self, dt)
@@ -949,7 +950,7 @@ var _floor_t := 0.0
 const STRAGGLE_SWEEP := 1.0         # a foe more than STRAGGLE_MARGIN outside the view at two sweeps in a row is moved ahead
 const STRAGGLE_MARGIN := 160.0
 const STRAGGLE_MAX := 40
-const STRAGGLE_SKIP := Swarm.F_BOSS | Swarm.F_HERALD | Swarm.F_RIFTG | Swarm.F_EXILE | Swarm.F_GOBLIN | Swarm.F_EVENT | Swarm.F_ALLY
+const STRAGGLE_SKIP := Swarm.BOSSES | Swarm.F_EVENT | Swarm.F_ALLY
 var _straggle_t := 0.0
 
 ## Kills a second, averaged over KILL_TAU seconds.
@@ -1296,7 +1297,7 @@ const MORTAR_TAG := "a Mortar's shell"
 const FIRE_TAG := "a Firebrand's flames"
 const SEAL_TAG := "the closing seal"
 const ROLE_FLAGS := Swarm.F_WARDEN | Swarm.F_MORTAR | Swarm.F_HUNTER | Swarm.F_FIREBRAND
-const ROLE_NEVER := Swarm.F_BOSS | Swarm.F_HERALD | Swarm.F_RIFTG | Swarm.F_EXILE | Swarm.F_GOBLIN | Swarm.F_ALLY
+const ROLE_NEVER := Swarm.BOSSES | Swarm.F_ALLY
 const THREAT_NOTE := {"warden": "A Warden shields the foes around it: kill it first", "mortar": "Mortar shells: step out of the circles",
 	"hunter": "Hunters cut across your path", "firebrand": "Firebrands leave burning lines", "seal": "The rift seals around you: leave through the gap"}
 var role_uids: Array[int] = []      # Wardens, Mortars and Firebrands (their roles act each tick); the overlay draws the Wardens' wards
@@ -1552,6 +1553,7 @@ func _step_foes(dt: float) -> void:
 			var o: Proj = _new_proj()
 			o.pos = sw.pos[i]; o.vel = (pp - sw.pos[i]).normalized() * 90.0; o.life = 6.0; o.r = 9.0; o.dmg = sw.dmg[i] * 1.2; o.col = Color("d070ff")
 			eshots.append(o)
+		if (f & Swarm.F_ELITE) != 0: _stagger(i, sw.flags[i])
 
 func _contact() -> void:
 	if invulnerable() and roll_t <= 0.0:
@@ -1562,7 +1564,7 @@ func _contact() -> void:
 	var res := grid.results
 	for q in c:
 		var i := res[q]
-		if (sw.flags[i] & Swarm.F_ALLY) != 0 or sw.freeze_t[i] > 0.0 or sw.dmg[i] <= 0.0:
+		if (sw.flags[i] & Swarm.F_ALLY) != 0 or sw.freeze_t[i] > 0.0 or sw.dmg[i] <= 0.0 or sw.hp[i] <= 0.0:      # executed, awaiting the reap
 			continue
 		if pp.distance_to(sw.pos[i]) < sw.rad[i] + 11.0:
 			if t - sw.atk_t[i] > 0.9: sw.atk_t[i] = t          # animation feed: it swings
@@ -2820,6 +2822,7 @@ func collect(p: Dictionary) -> void:
 			gold += p.v * stats.value("gold_find", 1.0) * (2.0 if has_leg("greed") else 1.0)
 			Sfx.play("coin")
 		"heart": hp = minf(max_hp, hp + max_hp * 0.25); Sfx.play("heal")
+		"orb": hp = minf(max_hp, hp + max_hp * ORB_HEAL); Sfx.play("heal", 1.3, 0.6)
 		"magnet": vacuum(); toast.emit("Vacuum Orb", Color("8b6bff")); Sfx.play("pick_power")
 		"frenzy": buffs.add("frenzy"); toast.emit("Overclock", Content.col(Content.BUFFS.frenzy.col)); Sfx.play("pick_power")
 		"aegis": buffs.add("aegis"); toast.emit("Aegis", Color("ffd24a")); Sfx.play("pick_power")
@@ -3006,6 +3009,7 @@ func _on_kill(i: int) -> void:
 	combo += 1
 	combo_t = 3.5
 	best_combo = maxi(best_combo, combo)
+	_add_fury(FURY_PER_KILL)
 	charge_ult(0.6)
 	var elite := (f & Swarm.F_ELITE) != 0
 	if deaths.size() < 48:
@@ -3070,6 +3074,69 @@ func _on_kill(i: int) -> void:
 	if sw.bleed[i] > 0.0 and has_leg("gorefeast"):
 		hp = minf(max_hp, hp + max_hp * 0.01)
 	if not elite: Sfx.play("kill_big" if k == Content.E.BRUTE or k == Content.E.CHARGER or k == Content.E.BREACH else "kill")
+
+# ================================================================= executions and Fury (spec D)
+## An elite or champion under STAGGER_FRAC of its life (life only: a full shield does not hold it up) staggers, and the
+## hero within EXEC_R + its radius executes it. Never a boss flag (Swarm.BOSSES) or an echo. Every mode.
+const EXEC_R := 60.0
+const STAGGER_FRAC := 0.2
+## Fury: every kill adds FURY_PER_KILL (full at 150 in a chain), an execution FURY_EXEC more. Full, Berserk starts
+## (Content.BUFFS.berserk) and Fury returns to 0; none is gained in Berserk. It drains FURY_DECAY a second once the
+## combo has lapsed.
+const FURY_PER_KILL := 100.0 / 150.0
+const FURY_EXEC := 15.0
+const FURY_DECAY := 10.0
+const ORB_HEAL := 0.05            # a health orb (collect "orb"): 5% of max life; an execution drops 3-5
+const EXEC_HAPTIC_MS := 30
+var fury := 0.0
+
+## The foe step: foe i's stagger follows its life (a Vampiric bite can lift it back out), and the hero in reach executes it.
+func _stagger(i: int, f: int) -> void:
+	if (f & (Swarm.BOSSES | Swarm.F_ALLY)) != 0 or sw.hp[i] <= 0.0: return
+	var low := sw.hp[i] < sw.mhp[i] * STAGGER_FRAC
+	if low != ((f & Swarm.F_STAGGER) != 0): sw.set_flags(i, f ^ Swarm.F_STAGGER)
+	var r := EXEC_R + sw.rad[i]
+	if low and sw.pos[i].distance_squared_to(pp) <= r * r: execute(i)
+
+## Kills staggered foe i: its life goes to 0 and the reap at the end of the tick runs _on_kill (the grid and the foe
+## loops hold indices, so nothing is removed mid-tick). 3-5 health orbs, ultimate charge, Fury, a hit-stop, the sound.
+func execute(i: int) -> void:
+	if i < 0 or i >= sw.n or sw.hp[i] <= 0.0: return
+	var f := sw.flags[i]
+	if (f & Swarm.F_STAGGER) == 0 or (f & (Swarm.BOSSES | Swarm.F_ALLY)) != 0: return
+	var at := sw.pos[i]
+	sw.set_hp(i, 0.0)
+	var n := rng.randi_range(3, 5)
+	for k in n:
+		var o := add_pick(at + Vector2.from_angle(TAU * k / n) * 18.0, "orb", 0.0, null, 20.0)
+		o.mag = true                  # they fly to the hero, who stands within reach
+	charge_ult(8.0)
+	_add_fury(FURY_EXEC)
+	hitstop = maxf(hitstop, 0.08)
+	shake = minf(1.0, shake + 0.3)   # the view scales shake by Options' screen shake
+	metrics.executions += 1
+	fx.append({"k": "ring", "pos": at, "r": 0.0, "max": 90.0, "col": Content.STAGGER, "life": 0.3, "t": 0.0})
+	_burst(at, Content.STAGGER, 16, 240.0)
+	Sfx.play("execute")
+	if not headless and bool(Save.opt("haptics")): Input.vibrate_handheld(EXEC_HAPTIC_MS)
+
+func berserk() -> bool:
+	return buffs.has("berserk")
+
+func _add_fury(v: float) -> void:
+	if berserk(): return
+	fury = minf(100.0, fury + v)
+	if fury >= 100.0 - 1.0e-4:      # R15: 150 kills of 100/150 sum to 99.99999...
+		fury = 0.0
+		buffs.add("berserk")
+		metrics.berserks += 1
+		toast.emit("Berserk", Content.col(Content.BUFFS.berserk.col))
+		Sfx.play("pick_power", 0.7)
+
+## After the combo update in _step: Fury drains once the chain has lapsed; Berserk's seconds are counted (bal_sim).
+func _step_fury(dt: float) -> void:
+	if combo_t <= 0.0 and fury > 0.0: fury = maxf(0.0, fury - FURY_DECAY * dt)
+	if berserk(): metrics.berserk_s += dt
 
 func _ethereal(k: int, at: Vector2) -> void:
 	var j := sw.add(k, at, 80.0 * lvl, 150.0, 12.0, 0.0, 0.0, Swarm.F_ALLY, 0)
@@ -3312,6 +3379,8 @@ func end_run(win: bool, quiet: bool = false) -> void:
 	if over:
 		return
 	lockdown.abort(self, not win and not quiet)          # no ring, wave tags or calm outlive the run
+	buffs.remove("berserk")                              # no Berserk (its edge, its music) or Fury outlives the run
+	fury = 0.0
 	if win and hoard > 0.0 and mode != "pinnacle":
 		bank_hoard(pp, false)
 	elif not win:

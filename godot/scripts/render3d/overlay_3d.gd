@@ -44,6 +44,7 @@ const PLATE_HZ := 20.0
 var _plate_t := 0.0
 var _loot: Array = []      # [pick, text, colour, size, y offset]
 var _elites: Array = []    # [uid, text]  (exiles: text is empty, they draw the name and a wide bar)
+var _stag: Array = []      # uids of the staggered foes near the hero (World.STAGGER_FRAC): each gets the execution mark
 
 func _process(dt: float) -> void:
 	visible = view != null and view.w != null and view.visible
@@ -80,6 +81,7 @@ func _draw() -> void:
 	var vs := get_viewport_rect().size
 	var on := Rect2(Vector2(-60, -60), vs + Vector2(120, 120))
 	if not w.role_uids.is_empty(): _wards(w)
+	if not _stag.is_empty() and not w.over: _staggered(w)
 	# loot labels (PoE style). Only magic+ items and rare drops get plates, to keep the screen clean.
 	for e in _loot:
 		var pk: Dictionary = e[0]
@@ -163,6 +165,43 @@ func _wards(w: World) -> void:
 			draw_line(cs, qs, link, 1.5, true)
 			draw_circle(qs, 3.0, link)
 
+## A staggered elite or champion's mark, saying "walk into it": a ring at its feet, four arrowheads closing on it and a
+## chevron over its plate, in Content.STAGGER on a dark stroke (a ring alone read as the elite aura's own dashed ring).
+## It pulses at STAG_HZ, the arrowheads breathing in and out, or holds steady with Options > Reduce flashing.
+const STAG_HZ := 4.0
+static func stagger_alpha(t: float, calm: bool) -> float:
+	return 0.9 if calm else 0.75 + 0.25 * cos(TAU * STAG_HZ * t)
+
+func _staggered(w: World) -> void:
+	var sw := w.sw
+	var calm := bool(Save.opt("reduce_flash"))
+	var a := stagger_alpha(view.time, calm)
+	var col := Color(Content.STAGGER, a)
+	var dark := Color(0.02, 0.02, 0.04, 0.7 * a)
+	_ring.resize(WARD_SEG + 1)
+	for u in _stag:
+		var i := sw.index_of(int(u))
+		if i < 0 or (sw.flags[i] & Swarm.F_STAGGER) == 0 or sw.hp[i] <= 0.0: continue
+		var c := view.lerp_pos(sw.prev[i], sw.pos[i])
+		var r := sw.rad[i] * 1.45
+		for k in WARD_SEG + 1:
+			var ang := TAU * k / WARD_SEG
+			_ring[k] = view.to_screen(c + Vector2(cos(ang), sin(ang)) * r, 3.0)
+		draw_polyline(_ring, dark, 7.0, true)
+		draw_polyline(_ring, col, 3.5, true)
+		var cs := view.to_screen(c, sw.rad[i])
+		var rr := absf(_ring[0].x - cs.x) + 16.0 + (0.0 if calm else 10.0 * (1.0 - a))      # outside the aura ring
+		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			var dn: Vector2 = d.normalized()
+			var tip := cs + dn * rr
+			var head := PackedVector2Array([tip + (dn * 14.0).rotated(0.6), tip, tip + (dn * 14.0).rotated(-0.6)])
+			draw_polyline(head, dark, 8.0, true)
+			draw_polyline(head, col, 4.0, true)
+		var tip := view.to_screen(c, sw.rad[i] * 2.6 + 8.0) + Vector2(0, -30)      # over the affix tags and life bar
+		var chev := PackedVector2Array([tip + Vector2(-12, -10), tip, tip + Vector2(12, -10)])
+		draw_polyline(chev, dark, 8.0, true)
+		draw_polyline(chev, col, 4.0, true)
+
 func _rebuild_plates() -> void:
 	var w := view.w
 	_loot.clear()
@@ -176,11 +215,13 @@ func _rebuild_plates() -> void:
 			"lore": _loot.append([p, "Lore Page", Color("e8dcc0"), 15, -10.0])
 			"fragment": _loot.append([p, "Fragment of " + String(p.data).capitalize(), Color("c48aff"), 17, -10.0])
 	_elites.clear()
+	_stag.clear()
 	var sw := w.sw
 	for i in sw.n:
 		var f := sw.flags[i]
 		if (f & (Swarm.F_ELITE | Swarm.F_EXILE)) == 0: continue
 		if sw.pos[i].distance_squared_to(w.pp) > 460.0 * 460.0: continue
+		if (f & Swarm.F_STAGGER) != 0 and sw.hp[i] > 0.0 and not w.over: _stag.append(sw.uid[i])
 		if (f & Swarm.F_EXILE) != 0:
 			_elites.append([sw.uid[i], ""])
 		elif sw.affix[i] != 0:

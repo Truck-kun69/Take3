@@ -5,7 +5,9 @@ Per profile x act x torment: wins/n, median death time, share of deaths after 30
 median onscreen / cap, median near / cap (foes within the view radius, sampled with onscreen), worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals.
 Then, per profile and act (all tiers), the Lockdowns (rows with a `lockdown` record, Task 5): started, cleared, timed out,
 dropped (never started), of them for an open Whisperer or Rift Gate at 405 s (R36), deaths while one ran, ring stings in all
-and the most in one run. Plain stdlib.
+and the most in one run. Then, per profile and act (all tiers), executions and Fury (rows with `executions`, Task 6):
+executions, Berserks started and Berserk seconds in all, their medians per run, the share of runs with an execution and
+with a Berserk, and Berserk's share of the time played. Plain stdlib.
 """
 import glob
 import json
@@ -73,6 +75,30 @@ def lock_table(rows, prof):
     print(lock_line("**total**", rs))
 
 
+def fury_line(label, rs):
+    ex = [int(r["executions"]) for r in rs]
+    bz = [int(r["berserks"]) for r in rs]
+    bs = [float(r["berserk_s"]) for r in rs]
+    played = sum(float(r["t"]) for r in rs)
+    return "| %s | %d | %d | %s | %d%% | %d | %s | %d%% | %.0f | %.1f%% |" % (
+        label, len(rs), sum(ex), fmt(med(ex), "%.1f"), round(100 * sum(1 for e in ex if e > 0) / len(rs)),
+        sum(bz), fmt(med(bz), "%.1f"), round(100 * sum(1 for b in bz if b > 0) / len(rs)), sum(bs), 100 * sum(bs) / played if played else 0.0)
+
+
+def fury_table(rows, prof):
+    rs = [r for r in rows if r["prof"] == prof and "executions" in r]
+    if not rs:
+        return
+    print("\nExecutions and Fury (%s, all tiers)\n" % prof)
+    print("| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |")
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for act in range(5):
+        ra = [r for r in rs if r["act"] == act]
+        if ra:
+            print(fury_line("A%d" % (act + 1), ra))
+    print(fury_line("**total**", rs))
+
+
 def main():
     rows = []
     for f in sorted(glob.glob(sys.argv[1] + "/s*.jsonl")):
@@ -97,6 +123,7 @@ def main():
         if rs:
             print(line("**total**", cell(rs)))
         lock_table(rows, prof)
+        fury_table(rows, prof)
 
 
 main()

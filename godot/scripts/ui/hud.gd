@@ -39,6 +39,8 @@ var vignette: ColorRect
 var pause_btn: Button
 const PAUSE_SIDE := 64
 var top_plate: PanelContainer
+var fury_bar: FuryBar               # under the ultimate globe (on touch, under the ULT button)
+const FURY_H := 26.0
 var _cache := {}
 
 func _ready() -> void:
@@ -93,6 +95,8 @@ func _ready() -> void:
 	add_child(life)
 	ultg = Globe.new(); ultg.deep = Color(0.16, 0.06, 0.32); ultg.bright = Color(0.9, 0.62, 1.0)
 	add_child(ultg)
+	fury_bar = FuryBar.new()
+	add_child(fury_bar)
 	bar = ActionBar.new()
 	add_child(bar)
 	xp_bar = UIKit.bar(Color("c99a3a"), 14)
@@ -147,6 +151,7 @@ func bind(world: World) -> void:
 	UIKit.clear(toasts)
 	buffs.w = world
 	bar.w = world
+	fury_bar.w = world
 	w.banner.connect(show_banner)
 	w.toast.connect(show_toast)
 	w.item_found.connect(func(it: Dictionary, up: bool):
@@ -249,7 +254,16 @@ func _process(dt: float) -> void:
 		life.position = Vector2((vs.x - gsize - 14 - m.z) if lh else (14 + m.x), vs.y - gsize - 12 - m.w)
 		ultg.visible = not touch
 		ultg.size = Vector2(gsize, gsize)
-		ultg.position = Vector2(vs.x - gsize - 14 - m.z, vs.y - gsize - 12 - m.w)
+		ultg.position = Vector2(vs.x - gsize - 14 - m.z, vs.y - gsize - 18 - FURY_H - m.w)      # the Fury meter under it
+		if touch:                                    # under the touch ULT button, clear of ROLL
+			for b in TouchControls.layout_for(vs, m, lh):
+				if b.id != "ult": continue
+				var fw := maxf(110.0, float(b.r) * 2.6)
+				fury_bar.size = Vector2(fw, FURY_H)
+				fury_bar.position = Vector2(b.pos.x - fw * 0.5, b.pos.y + float(b.r) + 6.0)
+		else:
+			fury_bar.size = Vector2(gsize * 0.9, FURY_H)
+			fury_bar.position = Vector2(ultg.position.x + gsize * 0.05, ultg.position.y + gsize + 4.0)
 		bar.visible = not touch
 		var bw := minf(vs.x - 2 * gsize - 60, 4 * 76.0 * gs + 3 * 10)
 		bar.slot = 76.0 * gs
@@ -573,6 +587,34 @@ class Globe extends Control:
 		m.set_shader_parameter("deep", deep)
 		m.set_shader_parameter("bright", bright)
 		m.set_shader_parameter("time", Time.get_ticks_msec() / 1000.0)
+
+
+## The Fury meter (spec D): the chain's fill in Berserk's red, labelled FURY; in Berserk, BERSERK over its seconds
+## draining. Shown only while Fury builds or Berserk runs, and never once the run is over.
+class FuryBar extends Control:
+	var w: World
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visible = false
+	func _process(_dt: float) -> void:
+		var on := w != null and not w.over and (w.fury > 0.0 or w.berserk())
+		if on != visible: visible = on
+		if on: queue_redraw()
+	func _draw() -> void:
+		if w == null: return
+		var col := Content.col(Content.BUFFS.berserk.col)
+		var bz := w.berserk()
+		var frac := w.buffs.remaining("berserk") / float(Content.BUFFS.berserk.dur) if bz else w.fury / 100.0
+		var r := Rect2(Vector2.ZERO, size)
+		draw_rect(r, Color(0.03, 0.02, 0.02, 0.82))
+		draw_rect(Rect2(Vector2(3, 3), Vector2((size.x - 6) * clampf(frac, 0.0, 1.0), size.y - 6)), col.lightened(0.2) if bz else col)
+		draw_rect(r, Color("c99a50"), false, 1.5)
+		var f := UIKit.font("display")
+		var fs := UIKit.MIN_TEXT
+		var txt := "BERSERK" if bz else "FURY"
+		var at := Vector2((size.x - f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) * 0.5, (size.y + f.get_ascent(fs) - f.get_descent(fs)) * 0.5)
+		draw_string_outline(f, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
+		draw_string(f, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("f6e7c8"))
 
 
 ## Bottom action bar: four bronze slots with an icon glyph, cooldown sweep, charge fill and key hint.

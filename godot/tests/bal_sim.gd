@@ -13,7 +13,8 @@ extends Node
 ## burning lines (line) and seals (seal). `lockdown` is the run's Lockdowns (World.lockdown, R34): started, cleared,
 ## timeout (the seal faded), dropped (never started: the boss came first, it waited behind another past 405 s, or ...),
 ## open (... the Whisperer or a Rift Gate was still open at 405 s, R36), died (deaths while one ran) and stings (ring
-## stings that landed).
+## stings that landed). `executions`, `berserks` and `berserk_s` (Task 6, R40): staggered elites executed, Berserks
+## started and seconds spent in Berserk.
 const ONSCREEN_FROM := 180.0
 const ONSCREEN_LOW_FROM := 240.0
 const ONSCREEN_LOW := 25
@@ -149,6 +150,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	r.auto_scrap = w.salvaged_scrap; r.hp_low = snappedf(hp_low, 0.01); r.dmg_taken = int(w.metrics.dmg_taken)
 	r.boss_fight = snappedf((float(r.boss_end) if float(r.boss_end) > 0.0 else w.t) - float(r.boss_t), 0.1) if float(r.boss_t) > 0.0 else -1.0
 	r.threats = (w.metrics.threats as Dictionary).duplicate()
+	r.executions = int(w.metrics.executions); r.berserks = int(w.metrics.berserks); r.berserk_s = snappedf(float(w.metrics.berserk_s), 0.1)
 	var L := w.lockdown
 	r.lockdown = {"started": L.started, "cleared": L.cleared, "timeout": L.timed_out, "dropped": L.dropped, "moved": L.moved, "died": L.died, "stings": L.stings}
 	r.keystones = w.keystones.duplicate()

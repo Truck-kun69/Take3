@@ -35,7 +35,7 @@ const CLIMB_MAX := 12
 const PAN_VOICES := 3                                           # positional voices per sound
 const MAX_NEW_PER_FRAME := 6
 const CRITICAL := {"boss": true, "ult": true, "level": true, "lose": true, "win": true, "drop_legendary": true, "perfect": true, "event": true, "react": true, "hurt": true,
-	"tele_boss": true, "tele_exile": true, "tele_herald": true, "boss_die": true, "kill_elite": true, "r_combust": true, "r_supercon": true, "r_overload": true, "r_hemoarc": true, "r_septic": true, "r_frostbite": true}
+	"tele_boss": true, "tele_exile": true, "tele_herald": true, "boss_die": true, "kill_elite": true, "execute": true, "r_combust": true, "r_supercon": true, "r_overload": true, "r_hemoarc": true, "r_septic": true, "r_frostbite": true}
 var streams := {}
 var players := {}               # name -> AudioStreamPlayer (stream fixed)
 var ambience: AudioStreamPlayer
@@ -109,6 +109,7 @@ const DEFS := {
 	"r_frostbite": [[140.0, 0.12, 0, 0.5, 0.3, 0.0, 0.0], [2350.0, 0.4, 0, 1.0, 0.1, 0.0, 0.0], [6000.0, 0.3, 4, 1.0, 0.1, 0.0, 0.0]],
 	"kill_big": [[120.0, 0.22, 0, 0.4, 0.5, 0.0, 0.0], [900.0, 0.15, 4, 1.0, 0.25, 0.0, 0.7]],
 	"kill_elite": [[100.0, 0.3, 0, 0.4, 0.5, 0.0, 0.0], [4000.0, 0.3, 4, 1.0, 0.2, 0.0, 0.1], [1318.0, 0.8, 0, 1.0, 0.12, 0.05, 0.0]],
+	"execute": [[75.0, 0.45, 0, 0.4, 0.6, 0.0, 0.0], [2600.0, 0.06, 4, 1.0, 0.3, 0.0, 0.2], [180.0, 0.3, 2, 0.5, 0.25, 0.0, 0.7]],   # audio/sfx/execute.wav overrides it
 	"boss_die": [[95.0, 1.5, 2, 0.3, 0.45, 0.0, 0.6], [60.0, 1.2, 0, 0.4, 0.5, 0.0, 0.0], [1046.0, 1.2, 0, 1.0, 0.12, 0.6, 0.0]],
 	"pick_currency": [[1568.0, 0.25, 0, 1.0, 0.14, 0.0, 0.0], [2349.0, 0.25, 0, 1.0, 0.1, 0.05, 0.0]],
 	"pick_power": [[260.0, 0.5, 2, 4.0, 0.2, 0.0, 0.3]],

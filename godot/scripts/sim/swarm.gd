@@ -23,7 +23,7 @@ const F_WARDEN := 512     # an elite brute that wards the foes around it (ward_t
 const F_MORTAR := 1024    # a spitter that lobs telegraphed three-shell volleys instead of single shots
 const F_HUNTER := 2048    # a runner of a Hunter pack: it runs to its waypoint (dir) first (ai_s 0), then homes (ai_s 1)
 const F_FIREBRAND := 4096 # a charger whose charge leaves a burning line
-# 8192 is reserved for a later task
+const F_STAGGER := 8192   # an elite or champion under World.STAGGER_FRAC of its life: the hero walking into it executes it
 const F_STRAY := 16384    # outside the view (plus a margin) at the last straggler sweep
 
 var n := 0
@@ -76,7 +76,9 @@ var dot_acc := PackedFloat32Array()
 var ward_t := PackedFloat32Array()    # seconds left of a Warden's ward: damage taken x WARD_TAKEN while > 0
 ## A warded foe takes this share of every hit and damage-over-time tick. Bosses and Wardens are never warded.
 const WARD_TAKEN := 0.3
-const WARD_IMMUNE := F_BOSS | F_HERALD | F_RIFTG | F_EXILE | F_GOBLIN | F_ALLY | F_WARDEN
+## The boss flags (R39): never warded, staggered or executed, never moved by the straggler sweep, never given a role.
+const BOSSES := F_BOSS | F_HERALD | F_RIFTG | F_EXILE | F_GOBLIN
+const WARD_IMMUNE := BOSSES | F_ALLY | F_WARDEN
 
 var _uid_next := 1
 var uid_index: Dictionary = {}        # uid -> index (kept current across swaps)
@@ -170,6 +172,7 @@ func scale_hp(i: int, m: float) -> void:
 func set_speed(i: int, s: float) -> void: spd[i] = s
 func set_flags(i: int, f: int) -> void: flags[i] = f
 func set_ward(i: int, t: float) -> void: ward_t[i] = maxf(ward_t[i], t)
+func set_hp(i: int, v: float) -> void: hp[i] = v
 ## The share of damage foe i takes now: WARD_TAKEN while warded, else 1 (never reduced on a boss or a Warden).
 func ward_mul(i: int) -> float:
 	return WARD_TAKEN if ward_t[i] > 0.0 and (flags[i] & WARD_IMMUNE) == 0 else 1.0

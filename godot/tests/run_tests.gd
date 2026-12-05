@@ -52,6 +52,7 @@ func _ready() -> void:
 		await _largest_scale_tests()
 		_intensity_tests()
 		await _lockdown_main_tests()
+		await _fury_main_tests()
 		_perf_tests()
 		await _perf_view_tests()
 		await _stream_tests()
@@ -66,6 +67,7 @@ func _ready() -> void:
 	elif "intensity" in args:
 		_intensity_tests()
 		await _lockdown_main_tests()
+		await _fury_main_tests()
 	elif "camp" in args:
 		_camp_tests()
 		_coach_tests()
@@ -3935,6 +3937,7 @@ func _intensity_tests() -> void:
 	ok(n_build >= 6 and n_relax == 0 and wl.sw.n == 0, "alive floor: a pack in Build (%d), none in Relax (%d), none once the boss is up" % [n_build, n_relax])
 	_threat_tests()
 	_lockdown_tests()
+	_fury_tests()
 
 ## Foes alive carrying `flag`.
 func _flag_n(w: World, flag: int) -> int:
@@ -4982,6 +4985,358 @@ func _lockdown_main_tests() -> void:
 	mn.start({"mode": "campaign", "stage": 1})
 	for f in 2: await get_tree().process_frame
 	ok(not mn.hud.lock_lbl.visible and not mn.view3d._lock_mm.visible and not mn.world.lockdown.active, "the next run starts with no wave line and no crystal")
+	mn._free_world()
+	mn.queue_free()
+	await get_tree().process_frame
+	sv.data = keep
+
+## Task 6 (spec D): executions and Fury.
+## An elite brute at `frac` of its life, standing still (speed 0), its shield (Shielded) left full.
+func _fury_elite(w: World, at: Vector2, frac: float, af: int = Content.Aff.SHIELDED, extra: int = 0) -> int:
+	var e: Dictionary = Content.ENEMIES[Content.E.BRUTE]
+	var h := float(e.hp) * 20.0
+	var i := w.sw.add(Content.E.BRUTE, at, h, 0.0, float(e.r) * 1.35, float(e.dmg), float(e.xp), Swarm.F_ELITE | extra, af)
+	w.sw.hp[i] = h * frac
+	return i
+
+## The foe step of one tick (the grid first, as World._step builds it).
+func _fury_tick(w: World) -> void:
+	w.grid.build(w.sw)
+	w._step_foes(1.0 / 60.0)
+
+func _orbs(w: World) -> int:
+	var n := 0
+	for p in w.picks:
+		if p.k == "orb": n += 1
+	return n
+
+## n kills in one chain, each through the reap and _on_kill (grunts: the dummies the damage checks hit are brutes, so no
+## bestiary bonus moves between two hits).
+func _fury_kill(w: World, n: int) -> void:
+	for k in n:
+		var i := w.spawn_foe(Content.E.GRUNT, w.pp + Vector2(260, 0), 0)
+		w.sw.hp[i] = 0.0
+		w._reap()
+
+## The brief's checks, the one boss mask (R39), every boss flag at 5% and shielded, warded and frozen elites (review
+## focus 5), the R15 compare, every mode, a Lockdown's mini-champion, and end_run's clean-up (review focus 1, R5).
+func _fury_tests() -> void:
+	print("== mid-game intensity: executions and Fury")
+	const DT := 1.0 / 60.0
+	# ---- R39: one boss mask; the three masks built on it keep their bits (986, 506, 474 before)
+	ok(Swarm.F_STAGGER == 8192 and Swarm.BOSSES == (Swarm.F_BOSS | Swarm.F_HERALD | Swarm.F_RIFTG | Swarm.F_EXILE | Swarm.F_GOBLIN)
+		and Swarm.WARD_IMMUNE == 986 and World.STRAGGLE_SKIP == 506 and World.ROLE_NEVER == 474,
+		"R39: F_STAGGER 8192; Swarm.BOSSES under WARD_IMMUNE (%d), STRAGGLE_SKIP (%d) and ROLE_NEVER (%d), their bits unchanged" % [Swarm.WARD_IMMUNE, World.STRAGGLE_SKIP, World.ROLE_NEVER])
+	var bz: Dictionary = Content.BUFFS.get("berserk", {})
+	ok(World.EXEC_R == 60.0 and World.STAGGER_FRAC == 0.2 and is_equal_approx(World.FURY_PER_KILL, 100.0 / 150.0) and World.FURY_EXEC == 15.0
+		and World.FURY_DECAY == 10.0 and World.ORB_HEAL == 0.05 and String(bz.get("name", "")) == "Berserk" and float(bz.get("dur", 0.0)) == 10.0
+		and int(bz.get("policy", -1)) == Content.Stack.REFRESH and String(bz.get("col", "")) == "d01a1a"
+		and bz.get("mods", []) == [["damage", "more", 1.5], ["move_speed", "more", 1.2], ["leech", "add", 0.03]],
+		"the brief's numbers: reach 60 + rad, stagger under 20%, Fury 100/150 a kill and 15 an execution, decay 10/s, orbs 5%; Berserk 10 s, x1.5 damage, x1.2 speed, 3% leech, d01a1a")
+
+	# ---- the threshold: 19% staggers, 21% does not, with the shield full (it reads life, not the shield)
+	var w := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 101}, 200.0)
+	var u19 := w.sw.uid[_fury_elite(w, w.pp + Vector2(300, 0), 0.19)]
+	var u21 := w.sw.uid[_fury_elite(w, w.pp + Vector2(-300, 0), 0.21)]
+	_fury_tick(w)
+	var i19 := w.sw.index_of(u19)
+	var i21 := w.sw.index_of(u21)
+	ok(i19 >= 0 and (w.sw.flags[i19] & Swarm.F_STAGGER) != 0 and (w.sw.flags[i21] & Swarm.F_STAGGER) == 0 and absf(w.sw.shield[i19] - w.sw.mhp[i19] * 0.6) < 0.01,
+		"an elite at 19% life, its shield full (60% of its life), staggers: the threshold reads life; at 21% it does not")
+	w.sw.heal(i19, w.sw.mhp[i19] * 0.12)
+	_fury_tick(w)
+	ok((w.sw.flags[w.sw.index_of(u19)] & Swarm.F_STAGGER) == 0, "healed back over 20% (a Vampiric bite heals 12%), the stagger clears")
+
+	# ---- review focus 5: shielded, warded and frozen elites at 19% each stagger and can be executed
+	for how in ["shielded", "warded", "frozen"]:
+		var wf := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 102}, 200.0)
+		var fu := wf.sw.uid[_fury_elite(wf, wf.pp + Vector2(200, 0), 0.19, Content.Aff.SHIELDED if how == "shielded" else 0)]
+		var fi := wf.sw.index_of(fu)
+		match how:
+			"warded": wf.sw.set_ward(fi, 5.0)
+			"frozen": wf.sw.set_freeze(fi, 5.0)
+		_fury_tick(wf)
+		fi = wf.sw.index_of(fu)
+		var st := (wf.sw.flags[fi] & Swarm.F_STAGGER) != 0
+		var guard: bool = wf.sw.shield[fi] > 0.0 if how == "shielded" else (wf.sw.ward_mul(fi) == Swarm.WARD_TAKEN if how == "warded" else wf.sw.freeze_t[fi] > 0.0)
+		var o0 := _orbs(wf)
+		var k0 := wf.kills
+		wf.pp = wf.sw.pos[fi] + Vector2(World.EXEC_R + wf.sw.rad[fi] - 2.0, 0)
+		_fury_tick(wf)
+		wf._reap()
+		var orbs := _orbs(wf) - o0
+		ok(st and guard and wf.sw.index_of(fu) < 0 and wf.kills == k0 + 1 and orbs >= 3 and orbs <= 5 and int(wf.metrics.get("executions", 0)) == 1,
+			"a %s elite at 19%% staggers (%s, still %s) and the hero within 60 + rad executes it through _on_kill: %d orbs" % [how, str(st), how, orbs])
+
+	# ---- the reach: EXEC_R + rad, 2 units either side
+	var wd := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 103}, 200.0)
+	var du := wd.sw.uid[_fury_elite(wd, wd.pp + Vector2(200, 0), 0.1, 0)]
+	wd.sw.set_freeze(wd.sw.index_of(du), 10.0)
+	var reach := World.EXEC_R + wd.sw.rad[wd.sw.index_of(du)]
+	wd.pp = wd.sw.pos[wd.sw.index_of(du)] + Vector2(0, reach + 2.0)
+	_fury_tick(wd)
+	wd._reap()
+	var out_alive := wd.sw.index_of(du) >= 0 and (wd.sw.flags[wd.sw.index_of(du)] & Swarm.F_STAGGER) != 0
+	if out_alive: wd.pp = wd.sw.pos[wd.sw.index_of(du)] + Vector2(0, reach - 2.0)
+	_fury_tick(wd)
+	wd._reap()
+	ok(out_alive and wd.sw.index_of(du) < 0, "the reach is EXEC_R + rad (%.0f): 2 units outside it the staggered foe lives, 2 inside it is executed" % reach)
+
+	# ---- review focus 5: every boss flag at 5% life, the hero standing on it: never staggered, never executed
+	var wb := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 104}, 200.0)
+	var boss_bad := ""
+	for fl in [Swarm.F_BOSS, Swarm.F_HERALD, Swarm.F_RIFTG, Swarm.F_EXILE, Swarm.F_GOBLIN]:
+		var bu := wb.sw.uid[wb.sw.add(Content.E.BRUTE, wb.pp + Vector2(30, 0), 1000.0, 0.0, 30.0, 0.0, 1.0, fl | Swarm.F_ELITE, 0)]
+		wb.sw.hp[wb.sw.index_of(bu)] = 50.0
+		for k in 30: _fury_tick(wb)
+		var bi := wb.sw.index_of(bu)
+		var stg := bi >= 0 and (wb.sw.flags[bi] & Swarm.F_STAGGER) != 0
+		if bi >= 0: wb.execute(bi)
+		wb._reap()
+		bi = wb.sw.index_of(bu)
+		if bi < 0 or stg or (wb.sw.flags[bi] & Swarm.F_STAGGER) != 0 or wb.sw.hp[bi] != 50.0: boss_bad += " %d" % fl
+		if bi >= 0: wb.sw.remove(bi)
+	ok(boss_bad == "" and int(wb.metrics.get("executions", 0)) == 0 and _orbs(wb) == 0,
+		"every boss flag (boss, herald, rift guardian, exile, goblin; elite bit set too) at 5%% with the hero on it: 30 ticks never stagger it, execute() refuses it%s" % boss_bad)
+
+	# ---- what an execution gives: ult +8, Fury +15 (and the kill's share), hit-stop, a kill through the reap; champions count
+	var wx := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 105}, 300.0)
+	var xi := _fury_elite(wx, wx.pp + Vector2(40, 0), 0.1, 0)
+	var xu := wx.sw.uid[xi]
+	wx.sw.set_flags(xi, wx.sw.flags[xi] | Swarm.F_STAGGER)
+	wx.champ_uids.append(xu)
+	wx.ult = 0.0
+	wx.hitstop = 0.0
+	var xk := wx.kills
+	wx.execute(xi)
+	var ult1 := wx.ult
+	var fury1 := wx.fury
+	var hs := wx.hitstop
+	var alive_before_reap := wx.sw.index_of(xu) >= 0
+	wx._reap()
+	ok(absf(ult1 - 8.0) < 1e-3 and absf(fury1 - World.FURY_EXEC) < 1e-4 and hs >= 0.08 and alive_before_reap and wx.sw.index_of(xu) < 0
+		and wx.kills == xk + 1 and absf(wx.fury - (World.FURY_EXEC + World.FURY_PER_KILL)) < 1e-4 and wx.champions_slain == 1 and wx.champ_uids.is_empty(),
+		"an execution: ult +8 (%.2f), Fury +15 (%.2f) then the kill's 100/150 at the reap (%.3f), hit-stop %.2f; a champion counts as slain" % [ult1, fury1, wx.fury, hs])
+	var seen := {}
+	for k in 24:
+		var o0 := _orbs(wx)
+		var j := _fury_elite(wx, wx.pp + Vector2(40, 0), 0.1, 0)
+		wx.sw.set_flags(j, wx.sw.flags[j] | Swarm.F_STAGGER)
+		wx.execute(j)
+		seen[_orbs(wx) - o0] = true
+		wx._reap()
+	var counts := seen.keys()
+	counts.sort()
+	ok(counts == [3, 4, 5], "24 executions drop 3, 4 or 5 health orbs, every count seen (%s)" % str(counts))
+	var S: Node = get_node("/root/Sfx")
+	ok(S.players.has("execute") and S.streams.has("execute") and (S.streams["execute"] as Resource).resource_path == "res://audio/sfx/execute.wav",
+		"the execute sound: a player, playing the synthesised res://audio/sfx/execute.wav")
+
+	# ---- an orb heals 5% of max life (collected, and walked into), never past full
+	var wo := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 106}, 200.0)
+	wo.hp = wo.max_hp * 0.5
+	wo.collect({"k": "orb", "v": 0.0, "data": null, "pos": wo.pp, "life": 20.0, "mag": true})
+	var h1 := wo.hp
+	wo.hp = wo.max_hp * 0.5
+	wo.add_pick(wo.pp + Vector2(40, 0), "orb", 0.0, null, 20.0)
+	for k in 30: wo._step_pickups(DT)
+	var h2 := wo.hp
+	wo.hp = wo.max_hp * 0.98
+	wo.collect({"k": "orb", "v": 0.0, "data": null, "pos": wo.pp, "life": 20.0, "mag": true})
+	ok(absf(h1 - wo.max_hp * 0.55) < 0.01 and absf(h2 - wo.max_hp * 0.55) < 0.01 and wo.hp == wo.max_hp and _orbs(wo) == 0,
+		"an orb heals 5%% of max life (%.1f of %.0f; walked into, %.1f), never past full" % [h1 - wo.max_hp * 0.5, wo.max_hp, h2 - wo.max_hp * 0.5])
+
+	# ---- 150 kills in a chain: Berserk (R15's compare), x1.5 damage on a hit, 3% leech, x1.2 speed, 10 s, no Fury in it
+	var wz := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 107}, 200.0)
+	wz.stats.set_source("nocrit", [["crit_chance", "more", 0.0]])
+	var dummy := wz.sw.add(Content.E.BRUTE, wz.pp + Vector2(120, 0), 5000.0, 0.0, 20.0, 0.0, 1.0, 0, 0)      # life is float32: small, so a hit reads exactly
+	var dmu := wz.sw.uid[dummy]
+	var ms0 := wz.stats.value("move_speed", 1.0)
+	var hp0 := wz.sw.hp[dummy]
+	wz.hit(dummy, wz.weapon_damage_base(), 0, Vector2.RIGHT, 0.0, 0)
+	var dealt0 := hp0 - wz.sw.hp[wz.sw.index_of(dmu)]
+	_fury_kill(wz, 149)
+	var f149 := wz.fury
+	var b149 := wz.berserk()
+	_fury_kill(wz, 1)
+	ok(not b149 and absf(f149 - 149.0 * 100.0 / 150.0) < 1e-3 and wz.berserk() and wz.fury == 0.0 and absf(wz.buffs.remaining("berserk") - 10.0) < 1e-4
+		and int(wz.metrics.get("berserks", 0)) == 1,
+		"149 kills in a chain: Fury %.2f, no Berserk; the 150th starts it for 10 s and Fury returns to 0 (R15: within 1e-4 of 100 counts)" % f149)
+	var di := wz.sw.index_of(dmu)
+	wz.hp = wz.max_hp * 0.5
+	var hp1 := wz.sw.hp[di]
+	wz.hit(di, wz.weapon_damage_base(), 0, Vector2.RIGHT, 0.0, 0)
+	var dealt1 := hp1 - wz.sw.hp[wz.sw.index_of(dmu)]
+	ok(dealt0 > 0.0 and absf(dealt1 / dealt0 - 1.5) < 1e-3 and absf(wz.hp - (wz.max_hp * 0.5 + dealt1 * 0.03)) < 0.01 and absf(wz.stats.value("move_speed", 1.0) / ms0 - 1.2) < 1e-4,
+		"Berserk: a hit deals x%.3f (%.1f vs %.1f), leeches 3%% of it (%.2f life), moves x%.3f" % [dealt1 / dealt0, dealt1, dealt0, wz.hp - wz.max_hp * 0.5, wz.stats.value("move_speed", 1.0) / ms0])
+	_fury_kill(wz, 30)
+	var xj := _fury_elite(wz, wz.pp + Vector2(40, 0), 0.1, 0)
+	wz.sw.set_flags(xj, wz.sw.flags[xj] | Swarm.F_STAGGER)
+	wz.execute(xj)
+	wz._reap()
+	ok(wz.fury == 0.0 and wz.berserk() and int(wz.metrics.get("berserks", 0)) == 1, "no Fury gain during Berserk (30 kills and an execution: %.2f)" % wz.fury)
+	wz.buffs.step(9.9)
+	var still := wz.berserk()
+	wz.buffs.step(0.2)
+	_fury_kill(wz, 3)
+	ok(still and not wz.berserk() and absf(wz.stats.value("move_speed", 1.0) / ms0 - 1.0) < 1e-6 and wz.stats.value("leech", 0.0) == 0.0 and absf(wz.fury - 2.0) < 1e-4,
+		"Berserk ends after 10 s, its modifiers with it, and kills fill Fury again (3 kills: %.3f)" % wz.fury)
+
+	# ---- decay: none while the combo runs, 10 a second once it lapses, down to 0
+	var wdc := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 108}, 200.0)
+	wdc.weapons.clear()
+	wdc.fury = 50.0
+	wdc.combo = 10
+	wdc.combo_t = 1.0
+	for k in 30: wdc.step(DT)
+	var f_hold := wdc.fury
+	for k in 60: wdc.step(DT)
+	var f_lapsed := wdc.fury
+	for k in 600: wdc.step(DT)
+	ok(f_hold == 50.0 and absf(f_lapsed - 45.0) < 0.2 and wdc.fury == 0.0,
+		"Fury holds while the combo runs (%.2f after 0.5 s), decays 10 a second once it lapses (%.2f 0.5 s after), down to 0 (%.2f)" % [f_hold, f_lapsed, wdc.fury])
+
+	# ---- every mode: executions and Berserk in campaign, atlas, the Daily Rift, a Greater Rift and the pinnacle
+	var node := {"id": 0, "x": 0, "y": 0, "tier": 1, "biome": 1, "mods": [], "kind": "map", "done": false, "open": true}
+	var modes_bad := ""
+	for cfg in [{"mode": "campaign", "stage": 3}, {"mode": "campaign", "stage": 0, "daily": true}, {"mode": "atlas", "node": node}, {"mode": "rift", "gr": 3}, {"mode": "pinnacle", "stage": 4}]:
+		var c: Dictionary = (cfg as Dictionary).duplicate()
+		c["hero"] = 0
+		c["seed"] = 109
+		var wm := _lock_world(c, 200.0)
+		var mu := wm.sw.uid[_fury_elite(wm, wm.pp + Vector2(50, 0), 0.15, 0)]
+		_fury_tick(wm)
+		wm._reap()
+		_fury_kill(wm, 150)
+		if wm.sw.index_of(mu) >= 0 or int(wm.metrics.get("executions", 0)) != 1 or not wm.berserk(): modes_bad += " " + String(c.mode)
+	ok(modes_bad == "", "every mode executes and goes Berserk (campaign, daily, atlas, rift, pinnacle)%s" % modes_bad)
+
+	# ---- a Lockdown's wave-3 mini-champion, executed, breaks the seal like a kill (its _prune drops the dead)
+	var wl := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 73}, 330.0)
+	wl.lockdown.start(wl)
+	_kill_wave(wl)
+	wl.lockdown.step(wl, DT)
+	_kill_wave(wl)
+	wl.lockdown.step(wl, DT)
+	var mini_u := -1
+	for i in _tagged(wl):
+		if wl.sw.kind[i] == Content.E.BRUTE and wl.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wl.hp_mult() * 29.9: mini_u = wl.sw.uid[i]
+	for i in _tagged(wl):
+		if wl.sw.uid[i] != mini_u: wl.hit(i, 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
+	wl._reap()
+	var mi := wl.sw.index_of(mini_u)
+	var wave3 := wl.lockdown.wave == 3 and mi >= 0 and _tagged(wl).size() == 1
+	if mi >= 0:
+		wl.sw.hp[mi] = wl.sw.mhp[mi] * 0.15
+		wl.pp = wl.sw.pos[mi] + (wl.lockdown.center - wl.sw.pos[mi]).normalized() * 30.0      # beside it, on the ring's inner side
+	_fury_tick(wl)
+	wl._reap()
+	wl.lockdown.step(wl, DT)
+	ok(wave3 and wl.sw.index_of(mini_u) < 0 and int(wl.metrics.get("executions", 0)) == 1 and not wl.lockdown.active and wl.lockdown.cleared == 1,
+		"wave 3's mini-champion (an elite), the last foe of the wave, executed at 15%: the Lockdown is broken")
+
+	# ---- review focus 1: a run ending in Berserk (death, win, quit) leaves no buff and no Fury; Fury 60 goes to 0 too
+	for how in ["death", "win", "quit"]:
+		var we := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 110}, 300.0)
+		var dmg0 := we.weapon_damage_base()
+		_fury_kill(we, 150)
+		var on := we.berserk()
+		var wg := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 111}, 300.0)
+		_fury_kill(wg, 90)
+		var f60 := wg.fury
+		for x in [we, wg]:
+			var xw: World = x
+			match how:
+				"death":
+					xw.stats.set_source("t", [])
+					xw.hurt_player(1.0e9, "test", false)
+				"win": xw.end_run(true)
+				"quit": xw.end_run(false, true)
+		# R5: Task 7 adds the music-force assert (Berserk forces the drive layer) here.
+		ok(on and we.over and not we.berserk() and we.fury == 0.0 and absf(we.weapon_damage_base() - dmg0) < 1e-6 and we.stats.value("leech", 0.0) == 0.0
+			and absf(f60 - 60.0) < 1e-3 and wg.over and wg.fury == 0.0,
+			"end_run in Berserk (%s): no Berserk buff, damage and leech back to normal, Fury 0; Fury 60 ends at 0" % how)
+
+	# ---- the stagger mark: a steady colour with reduce_flash, a pulse without
+	var calm := [Overlay3D.stagger_alpha(0.0, true), Overlay3D.stagger_alpha(0.05, true), Overlay3D.stagger_alpha(0.1, true)]
+	var pulse := [Overlay3D.stagger_alpha(0.0, false), Overlay3D.stagger_alpha(0.05, false), Overlay3D.stagger_alpha(0.1, false)]
+	ok(calm[0] == calm[1] and calm[1] == calm[2] and calm[0] > 0.5 and absf(pulse[0] - pulse[2]) > 0.2 and pulse.min() > 0.3,
+		"the stagger mark: steady with reduce_flash (%.2f), pulsing without (%.2f-%.2f)" % [calm[0], pulse.min(), pulse.max()])
+	ok(absf(FX3D.berserk_alpha(5.0, 10.0, false) - 0.35) < 1e-6 and absf(FX3D.berserk_alpha(5.0, 10.0, true) - 0.15) < 1e-6 and FX3D.berserk_alpha(0.0, 10.0, false) == 0.0
+		and FX3D.berserk_alpha(9.95, 10.0, false) < 0.35 and FX3D.berserk_alpha(0.5, 10.0, false) < 0.35,
+		"the Berserk edge: 0.35 alpha, 0.15 with reduce_flash, faded in over its first 0.2 s and out over its last second")
+
+## Review focus 1 in the app (main.tscn, headless): the Fury meter under the ultimate, the Berserk edge in the 3D view
+## (after the world, under the telegraphs' top layer and the enemy shots), the stagger mark; a death, a new run and
+## leaving to the title in Berserk leave no meter, edge or mark behind.
+func _fury_main_tests() -> void:
+	print("== mid-game intensity: Fury in the app")
+	var sv: Node = get_node("/root/Save")
+	var keep: Dictionary = sv.data
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	sv.data.intro_seen = true
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	await get_tree().process_frame
+	mn.start({"mode": "campaign", "stage": 1})
+	var w: World = mn.world
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w.need = 1.0e12
+	w.weapons.clear()
+	w.director.next_t = 1.0e9
+	for f in 2: await get_tree().process_frame
+	var hud: Hud = mn.hud
+	var fx: FX3D = mn.view3d.fx
+	var ov: Overlay3D = mn.overlay
+	var em := fx.berserk_edge.material_override as ShaderMaterial
+	var esh := fx.esh_mm.material_override as ShaderMaterial
+	ok(em != null and em.render_priority > 0 and em.render_priority < fx.decal_top_mat.render_priority and fx.decal_top_mat.render_priority < esh.render_priority
+		and em.shader.code.contains("depth_test_disabled") and em.shader.code.contains("blend_mix") and em.shader.code.contains("POSITION"),
+		"the Berserk edge: a screen quad drawn after the world (priority %d), under the telegraphs' top layer (%d) and the enemy shots (%d)" % [em.render_priority if em != null else -1, fx.decal_top_mat.render_priority, esh.render_priority])
+	ok(not hud.fury_bar.visible and not fx.berserk_edge.visible, "a fresh run: no Fury meter, no edge")
+	w._add_fury(40.0)
+	for f in 2: await get_tree().process_frame
+	var under := hud.fury_bar.position.y >= hud.ultg.position.y + hud.ultg.size.y - 1.0 if hud.ultg.visible else hud.fury_bar.position.y > mn.get_viewport().get_visible_rect().size.y * 0.8
+	ok(hud.fury_bar.visible and not fx.berserk_edge.visible and under, "Fury 40: the meter shows under the ultimate (the globe, or the touch ULT button), no edge yet")
+	w._add_fury(100.0)
+	w.buffs.step(0.5)
+	for f in 2: await get_tree().process_frame
+	var a_on := fx.edge_alpha()
+	sv.data.options.reduce_flash = true
+	for f in 2: await get_tree().process_frame
+	var a_calm := fx.edge_alpha()
+	var p_calm := float(em.get_shader_parameter("alpha")) if em != null else -1.0
+	sv.data.options.reduce_flash = false
+	ok(w.berserk() and hud.fury_bar.visible and fx.berserk_edge.visible and absf(a_on - 0.35) < 1e-3 and absf(a_calm - 0.15) < 1e-3
+		and absf(p_calm - a_calm) < 1e-3,
+		"Berserk: the meter shows it, the edge is on at %.2f (%.2f with reduce_flash, the shader's alpha %.2f)" % [a_on, a_calm, p_calm])
+	var ei := w.spawn_foe(Content.E.BRUTE, w.pp + Vector2(240, 0), 1)
+	var eu := w.sw.uid[ei]
+	w.sw.hp[ei] = w.sw.mhp[ei] * 0.1
+	w.sw.set_freeze(ei, 30.0)
+	for f in 3: await get_tree().process_frame
+	ov._rebuild_plates()
+	ok(w.sw.index_of(eu) >= 0 and (w.sw.flags[w.sw.index_of(eu)] & Swarm.F_STAGGER) != 0 and ov._stag.has(eu), "a staggered elite in view: the overlay marks it")
+	# death in Berserk: main shows its end screen 0.8 s later, the HUD stays up under it
+	w.stats.set_source("t", [])
+	w.hurt_player(1.0e9, "test", false)
+	await get_tree().create_timer(1.0).timeout
+	ov._rebuild_plates()
+	ok(mn.state == "end" and w.over and not w.berserk() and w.fury == 0.0 and not hud.fury_bar.visible and not fx.berserk_edge.visible and ov._stag.is_empty(),
+		"a death in Berserk: no buff, Fury 0, no meter, no edge, no stagger mark")
+	mn.start({"mode": "campaign", "stage": 1})
+	for f in 2: await get_tree().process_frame
+	var w2: World = mn.world
+	ok(w2.fury == 0.0 and not w2.berserk() and not mn.hud.fury_bar.visible and not mn.view3d.fx.berserk_edge.visible, "the next run starts with no meter and no edge")
+	w2.stats.set_source("t", [["invuln", "add", 1.0]])
+	w2._add_fury(100.0)
+	for f in 2: await get_tree().process_frame
+	var on2: bool = mn.view3d.fx.berserk_edge.visible and mn.hud.fury_bar.visible
+	mn._leave_run()
+	for f in 2: await get_tree().process_frame
+	ok(on2 and w2.over and not w2.berserk() and w2.fury == 0.0 and not mn.hud.visible and not mn.view3d.fx.berserk_edge.is_visible_in_tree() and not mn.overlay.visible,
+		"leaving to the title in Berserk: no buff, Fury 0; the HUD, the 3D view and the overlay are down")
 	mn._free_world()
 	mn.queue_free()
 	await get_tree().process_frame

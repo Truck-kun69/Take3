@@ -309,6 +309,88 @@ A newcomer's first run (`run_fresh1.sh t5f1 4 16`, after R38): 12/16 wins (0.11.
 after 300 s 25% of 4; 13 Lockdowns started and all 13 were broken, none dropped and none died in one (under R37 before
 R38: 11 started, 2 dropped for an open Whisperer or Rift Gate; here both start with it already inside the ring).
 
+## Task 6: executions and Fury
+
+An elite or champion (never a boss flag, `Swarm.BOSSES`, R39) under 20% of its life staggers (`Swarm.F_STAGGER`, set and
+cleared in the foe step from its life, whatever its shield, ward or freeze); the hero within 60 + its radius executes it:
+it dies through the reap and `_on_kill`, drops 3-5 health orbs (5% of max life each), charges the ultimate 8 and Fury
+15. Every kill adds 100/150 Fury; full (R15: within 1e-4 of 100), Berserk runs 10 s (x1.5 damage, x1.2 move speed, 3%
+life leech, a red screen edge under the telegraphs) and Fury returns to 0, with none gained in Berserk; Fury drains 10 a
+second once the combo lapses. Every mode. Values are the brief's, not tuned. The bot (tests/bot.gd) is unchanged: it
+executes on its own (R40): a staggered elite keeps walking at the hero, into reach. Report columns add the
+Executions and Fury table per act (`executions`, `berserks`, `berserk_s` in each row).
+Run: `run_matrix.sh t6 4 3`, 72 runs.
+
+72 runs (45 mid, 27 fresh)
+
+#### Profile: mid
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 T0 | 3/3 | - | - | 5.7 | 0.05 | 0.09 | 250 | 8930 | 39 |
+| A1 T1 | 3/3 | - | - | 9.1 | 0.03 | 0.07 | 202 | 8779 | 39 |
+| A1 T2 | 3/3 | - | - | 17.5 | 0.12 | 0.18 | 62 | 8429 | 38 |
+| A2 T0 | 2/3 | 470 | 100% (1) | 8.9 | 0.14 | 0.20 | 73 | 5840 | 36 |
+| A2 T1 | 2/3 | 255 | 0% (1) | 19.2 | 0.05 | 0.11 | 91 | 7627 | 37 |
+| A2 T2 | 3/3 | - | - | 12.9 | 0.02 | 0.06 | 180 | 5914 | 36 |
+| A3 T0 | 3/3 | - | - | 13.1 | 0.05 | 0.08 | 68 | 6994 | 36 |
+| A3 T1 | 3/3 | - | - | 29.9 | 0.03 | 0.06 | 94 | 5602 | 31 |
+| A3 T2 | 2/3 | 433 | 100% (1) | 37.9 | 0.04 | 0.06 | 93 | 5726 | 33 |
+| A4 T0 | 3/3 | - | - | 13.9 | 0.03 | 0.06 | 84 | 7444 | 35 |
+| A4 T1 | 2/3 | 315 | 100% (1) | 34.1 | 0.03 | 0.06 | 90 | 6995 | 40 |
+| A4 T2 | 3/3 | - | - | 33.5 | 0.06 | 0.10 | 77 | 5886 | 31 |
+| A5 T0 | 3/3 | - | - | 38.1 | 0.08 | 0.11 | 100 | 5681 | 35 |
+| A5 T1 | 2/3 | 451 | 100% (1) | 87.4 | 0.03 | 0.07 | 254 | 6289 | 34 |
+| A5 T2 | 2/3 | 475 | 100% (1) | 88.5 | 0.05 | 0.09 | 80 | 5874 | 31 |
+| **total** | 39/45 | 442 | 83% (6) | 22.4 | 0.05 | 0.09 | 254 | 6616 | 36 |
+
+Executions and Fury, mid (all tiers):
+
+| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | 9 | 47 | 4.0 | 78% | 189 | 23.0 | 100% | 1874 | 41.9% |
+| A2 | 9 | 43 | 5.0 | 89% | 151 | 18.0 | 100% | 1503 | 35.7% |
+| A3 | 9 | 55 | 6.0 | 89% | 166 | 16.0 | 100% | 1650 | 36.6% |
+| A4 | 9 | 82 | 7.0 | 78% | 159 | 20.0 | 100% | 1565 | 34.5% |
+| A5 | 9 | 81 | 10.0 | 100% | 159 | 17.0 | 100% | 1575 | 32.9% |
+| **total** | 45 | 308 | 5.0 | 87% | 824 | 19.0 | 100% | 8166 | 36.3% |
+
+#### Profile: fresh
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 T0 | 2/3 | 276 | 0% (1) | 17.5 | 0.17 | 0.29 | 45 | 7365 | 37 |
+| A1 T1 | 1/3 | 202 | 50% (2) | 19.0 | 0.06 | 0.11 | 116 | 5589 | 34 |
+| A1 T2 | 0/3 | 443 | 67% (3) | - | 0.06 | 0.12 | 86 | 6802 | 34 |
+| A2 T0 | 1/3 | 175 | 50% (2) | 18.9 | 0.06 | 0.12 | 228 | 3692 | 36 |
+| A2 T1 | 1/3 | 53 | 0% (2) | 57.3 | 0.07 | 0.13 | 99 | 158 | 30 |
+| A2 T2 | 0/3 | 36 | 0% (3) | - | - | - | - | 29 | - |
+| A3 T0 | 1/1 | - | - | 14.6 | 0.06 | 0.11 | 62 | 5804 | 30 |
+| A3 T1 | 0/1 | 42 | 0% (1) | - | - | - | - | 30 | - |
+| A3 T2 | 0/1 | 60 | 0% (1) | - | - | - | - | 48 | - |
+| A4 T0 | 0/1 | 430 | 100% (1) | - | 0.10 | 0.16 | 33 | 5426 | - |
+| A4 T1 | 0/1 | 40 | 0% (1) | - | - | - | - | 31 | - |
+| A4 T2 | 0/1 | 37 | 0% (1) | - | - | - | - | 7 | - |
+| A5 T0 | 0/1 | 322 | 100% (1) | - | 0.24 | 0.34 | 43 | 2961 | - |
+| A5 T1 | 0/1 | 19 | 0% (1) | - | - | - | - | 2 | - |
+| A5 T2 | 0/1 | 20 | 0% (1) | - | - | - | - | 4 | - |
+| **total** | 6/27 | 43 | 29% (21) | 18.8 | 0.08 | 0.15 | 228 | 158 | 34 |
+
+Executions and Fury, fresh (all tiers):
+
+| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | 9 | 28 | 3.0 | 78% | 118 | 18.0 | 78% | 1177 | 37.4% |
+| A2 | 9 | 30 | 0.0 | 33% | 57 | 0.0 | 33% | 566 | 34.5% |
+| A3 | 3 | 7 | 0.0 | 33% | 16 | 0.0 | 33% | 160 | 26.6% |
+| A4 | 3 | 15 | 0.0 | 33% | 14 | 0.0 | 33% | 140 | 27.6% |
+| A5 | 3 | 0 | 0.0 | 0% | 10 | 0.0 | 33% | 100 | 27.7% |
+| **total** | 27 | 80 | 0.0 | 44% | 215 | 0.0 | 48% | 2142 | 34.2% |
+
+Against Task 5: mid wins 39/45 (39/45) and fresh 6/27 (6/27); median mid kills 6616 (6731), damage taken 1354 (1846),
+lowest life 70% (71%), boss level 36 (36); the mid bot spent 36% of its time in Berserk (8166 of 22504 s, a median 19
+Berserks a run) and executed 308 elites (a median 5 a run, in 87% of runs).
+
 ### First run, 16 seeds (fresh1)
 
 A newcomer's first run: a fresh profile, Act I, Normal, seeds 0-15 (hero = seed % 4). Run

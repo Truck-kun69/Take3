@@ -216,6 +216,20 @@ def kill_elite():       # an elite shattering: a thump, a burst of glass, a shim
     return wet(thump * 1.1 + burst * 0.9 + glass + shim, HALL, 0.2)
 
 
+def execute():          # an execution (Fury): a struck blow that lands hard. A deep sub punch under a metal slam, a bone crack
+    n = N(0.9)                                     # on top, then a low iron ring dying in the room; heavier than kill_elite
+    rng = np.random.default_rng(39)
+    sub = D.sine(D.expo(85, 32, n), n) * D.env(n, 0.001, 0.38)
+    body = D.soft(D.sweep(D.noise(n, 40), D.expo(2400, 160, n), "lp", q=0.9) * D.env(n, 0.001, 0.18), 2.2)
+    crack = band_noise(n, 1500, 5200, 41) * D.env(n, 0.0003, 0.012)
+    splint = np.zeros(n)
+    for k in range(5):
+        m = N(0.03)
+        D.place(splint, band_noise(m, 1800, 6000, 42 + k) * D.env(m, 0.0002, 0.008), N(rng.uniform(0.004, 0.03)), rng.uniform(0.3, 0.6))
+    ring = D.partials([196.0, 293.7, 415.3, 587.3], [0.4, 0.25, 0.18, 0.1], [0.7, 0.5, 0.35, 0.25], n) * 0.45
+    return wet(sub * 1.3 + body * 0.9 + crack * 0.8 + splint + ring, ROOM, 0.22)
+
+
 def boss_die():         # a boss falling: a descending roar, a blast, then a long shimmering release
     n = N(2.4)
     t = np.arange(n) / SR
@@ -306,7 +320,7 @@ SOUNDS = {
     "hit_fire": (hit_fire, -30.0), "hit_cold": (hit_cold, -31.0), "hit_light": (hit_light, -30.0), "hit_chaos": (hit_chaos, -30.0),
     "r_combust": (r_combust, -21.0), "r_supercon": (r_supercon, -21.0), "r_overload": (r_overload, -19.0),
     "r_hemoarc": (r_hemoarc, -21.0), "r_septic": (r_septic, -21.0), "r_frostbite": (r_frostbite, -21.0),
-    "kill_big": (kill_big, -20.0), "kill_elite": (kill_elite, -17.0), "boss_die": (boss_die, -12.0),
+    "kill_big": (kill_big, -20.0), "kill_elite": (kill_elite, -17.0), "execute": (execute, -16.0), "boss_die": (boss_die, -12.0),
     "pick_currency": (pick_currency, -25.0), "pick_power": (pick_power, -20.0),
     "tele_boss": (tele_boss, -15.0), "tele_exile": (tele_exile, -16.0), "tele_herald": (tele_herald, -15.0),
     "hurt": (None, -18.0),
