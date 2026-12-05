@@ -18,6 +18,8 @@ const F_EVENT := 32       # counts toward an event quota (cursed chest, ritual, 
 const F_ALLY := 64        # ethereal echo fighting for the player
 const F_RIFTG := 128      # rift guardian
 const F_HERALD := 256
+# 512-8192 are reserved for later tasks
+const F_STRAY := 16384    # outside the view (plus a margin) at the last straggler sweep
 
 var n := 0
 var pos := PackedVector2Array()

@@ -928,6 +928,11 @@ var _front_t := PACK_T
 var _kill_rate := 0.0
 var _pack_next := 0                 # pending rate-path unit: 0 none rolled, -1 a single foe, else a pack of that size
 var _floor_t := 0.0
+const STRAGGLE_SWEEP := 1.0         # a foe more than STRAGGLE_MARGIN outside the view at two sweeps in a row is moved ahead
+const STRAGGLE_MARGIN := 160.0
+const STRAGGLE_MAX := 40
+const STRAGGLE_SKIP := Swarm.F_BOSS | Swarm.F_HERALD | Swarm.F_RIFTG | Swarm.F_EXILE | Swarm.F_GOBLIN | Swarm.F_EVENT | Swarm.F_ALLY
+var _straggle_t := 0.0
 
 ## Kills a second, averaged over KILL_TAU seconds.
 func kill_rate() -> float:
@@ -965,19 +970,10 @@ func alive_target() -> int:
 func spawn_pack(size: int, dir: Vector2) -> int:
 	var d := dir.normalized()
 	if d == Vector2.ZERO: d = Vector2.RIGHT
-	var centre := edge_point(d, 30.0)
 	var made := 0
 	for k in size:
 		if sw.n >= foe_cap() or sw.full(): break
-		var p := centre + Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0))
-		if arena_r > 0.0 and p.length() > arena_r:
-			p = p.normalized() * (arena_r - 30.0)
-		if terrain != null: p = terrain.nearest_passable(p)
-		var tries := 0
-		while on_screen(p) and tries < 6:
-			tries += 1
-			p += d * 24.0
-			if terrain != null: p = terrain.nearest_passable(p)
+		var p := offscreen_point(d, 30.0, Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0)))
 		if on_screen(p): continue
 		if spawn_foe(_pick_type(), p) >= 0: made += 1
 	return made
@@ -996,6 +992,32 @@ func _step_supply(dt: float) -> void:
 			_floor_t = PACK_GAP
 			spawn_pack(rng.randi_range(PACK_MIN, PACK_MAX), front_dir)
 
+## Foes left far behind a moving hero hold the cap and no new pack comes: every STRAGGLE_SWEEP seconds one that was
+## already outside the view (plus the margin) at the last sweep is moved to a spot just past the edge ahead of the hero.
+func _step_stragglers(dt: float) -> void:
+	_straggle_t -= dt
+	if _straggle_t > 0.0: return
+	_straggle_t = STRAGGLE_SWEEP
+	var moved := 0
+	for i in sw.n:
+		var f := sw.flags[i]
+		if (f & STRAGGLE_SKIP) != 0 or sw.hp[i] <= 0.0: continue
+		if on_screen(sw.pos[i], STRAGGLE_MARGIN):
+			if (f & Swarm.F_STRAY) != 0: sw.flags[i] = f & ~Swarm.F_STRAY
+			continue
+		if (f & Swarm.F_STRAY) == 0:
+			sw.flags[i] = f | Swarm.F_STRAY
+			continue
+		if moved >= STRAGGLE_MAX or champ_uids.has(sw.uid[i]): continue
+		var d := (vel if vel.length() > 20.0 else front_dir).normalized().rotated(deg_to_rad(rng.randf_range(-70.0, 70.0)))
+		var p := offscreen_point(d, 30.0)
+		if on_screen(p): continue
+		sw.set_pos(i, p)
+		sw.prev[i] = p
+		sw.kb[i] = Vector2.ZERO
+		sw.flags[i] = f & ~Swarm.F_STRAY
+		moved += 1
+
 func _spawn(dt: float) -> void:
 	_decay_kill_rate(dt)
 	spawn_acc += spawn_rate() * dt
@@ -1006,6 +1028,7 @@ func _spawn(dt: float) -> void:
 				spawn_foe(_pick_type())
 	else:
 		_step_supply(dt)
+		_step_stragglers(dt)
 		# the rate path: PACK_SHARE of its supply arrives as packs, drawn from the accumulator, so the total
 		# a second still equals spawn_rate()
 		while true:
@@ -1130,21 +1153,25 @@ func edge_point(dir: Vector2, extra: float = 30.0) -> Vector2:
 ## it keeps looking farther out along the same direction, so a spawn is never visible; failing that the nearest walkable
 ## point is returned (the terrain is padded 260 units past the screen, so that only happens on a map-edge lake).
 func ring_point(extra: float = 30.0) -> Vector2:
-	var p := pp
-	var d := Vector2.RIGHT
-	for tries in 6:                                  # spawns land on walkable ground, not in a lake or on a cliff
-		var a := rng.randf() * TAU
-		d = Vector2(cos(a), sin(a))
-		p = edge_point(d, extra)
-		if arena_r > 0.0 and p.length() > arena_r:
-			p = p.normalized() * (arena_r - 30.0)
-		if terrain == null or terrain.passable(p):
-			return p
-	var fallback := terrain.nearest_passable(p)
-	for k in 8:
-		if not on_screen(fallback): break
-		fallback = terrain.nearest_passable(edge_point(d, extra + 24.0 * (k + 1)))
-	return fallback
+	var a := rng.randf() * TAU
+	return offscreen_point(Vector2(cos(a), sin(a)), extra)
+
+## A passable point past the visible area along dir (edge_point plus jitter), inside the arena. If the walkable point is
+## on screen (a lake at the edge, a cliff), it looks farther out along dir, 24 units a step, so nothing lands in view.
+func offscreen_point(dir: Vector2, extra: float = 30.0, jitter: Vector2 = Vector2.ZERO) -> Vector2:
+	var p := _fit_point(edge_point(dir, extra) + jitter)
+	var k := 0
+	while on_screen(p) and k < 8:
+		k += 1
+		p = _fit_point(edge_point(dir, extra + 24.0 * k) + jitter)
+	return p
+
+func _fit_point(p: Vector2) -> Vector2:
+	if arena_r > 0.0 and p.length() > arena_r:
+		p = p.normalized() * (arena_r - 30.0)
+	if terrain != null and not terrain.passable(p):
+		p = terrain.nearest_passable(p)
+	return p
 
 ## Spawns a foe. elite: -1 roll, 0 never, 1 always. Returns the swarm index or -1.
 func spawn_foe(k: int, at: Vector2 = Vector2.INF, elite: int = -1, extra_flags: int = 0, hp_m: float = 1.0) -> int:

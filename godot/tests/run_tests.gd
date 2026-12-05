@@ -3845,6 +3845,56 @@ func _intensity_tests() -> void:
 		if kr2 > (World.SUPPLY_MAX * clock + World.PACK_MAX / World.PACK_GAP) * 1.05: bound_bad += 1
 	# the clock term itself climbs with the act's time, so "does not grow" means: no faster than the clock does (no exponential)
 	ok(sum2 / sum1 <= clock2 / clock1 * 1.05 and bound_bad == 0, "perfect killer: kill_rate grows no faster than the clock (mean %.2f -> %.2f vs clock x%.2f, max %.2f), never above (2 x clock + PACK_MAX / PACK_GAP) x 1.05 (%d over)" % [sum1 / 3600.0, sum2 / 3600.0, clock2 / clock1, kr_max, bound_bad])
+	# R24: stragglers behind a moving hero are moved ahead
+	var wg := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 31})
+	wg.terrain = null
+	wg.set_view(_poly(250, 556))
+	wg.t = 130.0
+	wg.director.phase = Director.Phase.BUILD
+	wg.director.phase_t = 100.0
+	wg.boss_spawned = true                                       # no floor packs or rate spawns of its own to confuse the count
+	wg.spawn_acc = -1.0e9
+	for k in 1200:                                                # the hero walks right for 20 s
+		wg.pp += Vector2.RIGHT * 150.0 / 60.0
+	wg.vel = Vector2.RIGHT * 150.0
+	var grunts: Array[int] = []
+	for k in 50:
+		grunts.append(wg.sw.uid[wg.spawn_foe(Content.E.GRUNT, wg.pp + Vector2(-300.0 + wg.rng.randf_range(-20, 20), wg.rng.randf_range(-200, 200)), 0)])
+	var boss_i := wg.spawn_foe(Content.E.GRUNT, wg.pp + Vector2(-300, 0), 0, Swarm.F_BOSS)
+	var event_i := wg.spawn_foe(Content.E.GRUNT, wg.pp + Vector2(-300, 40), 0, Swarm.F_EVENT)
+	var boss_pos := wg.sw.pos[boss_i]
+	var event_pos := wg.sw.pos[event_i]
+	var landed_on := 0
+	var ahead := 0
+	for k in 240:                                                 # 4 s
+		wg.pp += Vector2.RIGHT * 150.0 / 60.0
+		var before := wg.sw.pos.duplicate()
+		wg._step_stragglers(1.0 / 60.0)
+		for i in wg.sw.n:
+			if wg.sw.pos[i] == before[i]: continue
+			if wg.on_screen(wg.sw.pos[i]): landed_on += 1
+			if grunts.has(wg.sw.uid[i]) and (wg.sw.pos[i] - wg.pp).dot(Vector2.RIGHT) > 0.0: ahead += 1   # ahead when it lands
+	ok(ahead >= 40 and landed_on == 0, "stragglers: %d of 50 grunts left behind a walking hero landed ahead of it within 4 s, %d landed on screen" % [ahead, landed_on])
+	ok(wg.sw.pos[boss_i] == boss_pos and wg.sw.pos[event_i] == event_pos, "stragglers: a boss and an F_EVENT foe behind the hero are never moved")
+	# before t 120 and in the pinnacle nothing is moved
+	for cfg in [{"mode": "campaign", "stage": 0, "hero": 0, "seed": 32, "t": 100.0}, {"mode": "pinnacle", "hero": 0, "seed": 33, "t": 300.0}]:
+		var wn := _world({"mode": cfg.mode, "stage": 0, "hero": 0, "seed": cfg.seed})
+		wn.terrain = null
+		wn.set_view(_poly(250, 556))
+		wn.t = cfg.t
+		wn.pp = Vector2(5000, 0)
+		wn.vel = Vector2.RIGHT * 150.0
+		var keep := PackedVector2Array()
+		for k in 20:
+			var i := wn.spawn_foe(Content.E.GRUNT, wn.pp + Vector2(-500.0, k * 10.0), 0)
+			keep.append(wn.sw.pos[i])
+		var moved_n := 0
+		for k in 300:
+			wn.t = cfg.t + k / 60.0
+			wn._spawn(1.0 / 60.0)
+		for k in keep.size():
+			if wn.sw.pos[k] != keep[k]: moved_n += 1
+		ok(moved_n == 0, "stragglers: nothing moved in %s at t %.0f (%d moved)" % [cfg.mode, cfg.t, moved_n])
 	# the alive floor: below the target an extra pack every PACK_GAP s; none in Relax or once the boss is up
 	var wl := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 28})
 	wl.terrain = null
