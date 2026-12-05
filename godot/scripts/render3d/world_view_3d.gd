@@ -650,15 +650,30 @@ func _camera(dt: float) -> void:
 	water_mat.set_shader_parameter("time", time)
 	_terrain_tex(dt)
 	sun.position = _cam_target
-	# spawn ring / culling radius from where the screen corners hit the ground
+	# the visible ground: where the four screen corners hit it (screen order TL, TR, BR, BL), relative to the hero.
+	# view_r (culling, separation) is the farthest corner.
+	var poly := PackedVector2Array()
 	var r := 0.0
-	for c in [Vector2.ZERO, Vector2(vs.x, 0), Vector2(0, vs.y), vs]:
-		var o := cam.project_ray_origin(c)
-		var n := cam.project_ray_normal(c)
-		if n.y < -0.01:
-			var hit := o + n * (-o.y / n.y)
-			r = maxf(r, Vector2(hit.x, hit.z).distance_to(w.pp))
+	for c in [Vector2.ZERO, Vector2(vs.x, 0), vs, Vector2(0, vs.y)]:
+		var hit := ground_hit(cam.project_ray_origin(c), cam.project_ray_normal(c), w.pp)
+		poly.append(hit)
+		r = maxf(r, hit.length())
+	w.set_view(poly)
 	w.view_r = clampf(r, 400.0, 1400.0)
+
+## Where a camera ray meets the ground (y = 0), relative to the hero at `hero`. A ray that misses the ground (aimed at or
+## above the horizon: a very tall phone or the boss zoom) takes the point GROUND_MISS_R along its ground direction instead,
+## and a hit farther than that is pulled back to it, so the visible polygon stays finite and convex-ish.
+const GROUND_MISS_R := 1400.0
+static func ground_hit(o: Vector3, n: Vector3, hero: Vector2) -> Vector2:
+	if n.y < -0.01:
+		var hit := o + n * (-o.y / n.y)
+		var rel := Vector2(hit.x, hit.z) - hero
+		if rel.length() <= GROUND_MISS_R: return rel
+		return rel.normalized() * GROUND_MISS_R
+	var g := Vector2(n.x, n.z)
+	if g.length() < 0.0001: g = Vector2(0, -1)           # looking straight up: any direction will do
+	return g.normalized() * GROUND_MISS_R
 
 const SUN_ENERGY := 1.2
 const SUN_FLOOR := 0.32

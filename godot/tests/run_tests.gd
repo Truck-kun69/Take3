@@ -50,6 +50,7 @@ func _ready() -> void:
 		_ops_tests()
 		await _fit_tests()
 		await _largest_scale_tests()
+		_intensity_tests()
 		_perf_tests()
 		await _perf_view_tests()
 		await _stream_tests()
@@ -61,6 +62,8 @@ func _ready() -> void:
 		_look_render_tests()
 		_look_vfx_tests()
 		_look_art2_tests()
+	elif "intensity" in args:
+		_intensity_tests()
 	elif "camp" in args:
 		_camp_tests()
 		_coach_tests()
@@ -3617,6 +3620,125 @@ func _vat_tests() -> void:
 
 ## Every world _world() makes, disposed before the runner quits: a World's bosses and director point back at
 ## it, so one left undisposed (and its terrain, swarm and generators) outlives the run as a reference cycle.
+## Mid-game intensity (docs/superpowers plan 2026-12-05): the sim knows the visible ground polygon, so foes spawn just past
+## it and the screen-wide picks (Skyfall, Meteor, the Absolute Zero / Cataclysm ults) choose only foes the player can see.
+func _poly(hx: float, hy: float) -> PackedVector2Array:
+	return PackedVector2Array([Vector2(-hx, -hy), Vector2(hx, -hy), Vector2(hx, hy), Vector2(-hx, hy)])
+
+## Distance from p to the polygon (0 inside), over its edges.
+func _poly_dist(poly: PackedVector2Array, p: Vector2) -> float:
+	var best := INF
+	for i in poly.size():
+		var a := poly[i]
+		var b := poly[(i + 1) % poly.size()]
+		best = minf(best, p.distance_to(Geometry2D.get_closest_point_to_segment(p, a, b)))
+	return best
+
+func _intensity_tests() -> void:
+	print("== mid-game intensity: the visible area")
+	var w := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 5})
+	# default: the 16:9 rectangle whose half diagonal is VIEW_R_DEFAULT
+	ok(w.view_poly.size() == 4 and absf(w.view_poly[1].x - 557.8) < 0.5 and absf(w.view_poly[2].y - 313.8) < 0.5, "default view polygon is the 16:9 rectangle (%s)" % str(w.view_poly))
+	ok(w.on_screen(Vector2(500, 0)) and not w.on_screen(Vector2(600, 0)) and w.on_screen(Vector2(600, 0), 50.0), "on_screen: inside, outside, and the margin grows the polygon")
+	# portrait polygon (half extents 300 x 650): edge_point lands 30 past the exited edge's line
+	w.set_view(_poly(300, 650))
+	w.pp = Vector2(40, -25)
+	var bad := 0
+	var worst_edge := 0.0
+	for k in 64:
+		var a := TAU * (k + 0.37) / 64.0
+		var d := Vector2(cos(a), sin(a))
+		var q := w.edge_point(d, 30.0) - w.pp
+		var edge_d := 0.0                                        # distance past the exited edge's line = the largest outward offset
+		edge_d = maxf(maxf(q.x - 300.0, -300.0 - q.x), maxf(q.y - 650.0, -650.0 - q.y))
+		var pd := _poly_dist(w.view_poly, q)
+		worst_edge = maxf(worst_edge, absf(edge_d - 30.0))
+		if w.on_screen(w.pp + q) or absf(edge_d - 30.0) > 1.0 or pd < 29.0: bad += 1
+	ok(bad == 0, "edge_point: 64 directions, off screen, 30 +-1 past the exited edge's line (bad %d, worst %.2f)" % [bad, worst_edge])
+	var z := w.edge_point(Vector2.ZERO, 30.0) - w.pp
+	var u := w.edge_point(Vector2(0, -7.0), 30.0) - w.pp
+	ok(not w.on_screen(w.pp + z) and absf(u.y + 680.0) < 1.0 and absf(u.x) < 1.0, "edge_point: a zero dir picks a direction, a long dir is normalised (%s)" % str(u))
+	# ring_point: off screen and close to the polygon
+	w.terrain = null
+	var far := 0
+	var inside := 0
+	for k in 200:
+		var rp := w.ring_point()
+		if w.on_screen(rp): inside += 1
+		if _poly_dist(w.view_poly, rp - w.pp) > 60.0: far += 1
+	ok(inside == 0 and far == 0, "ring_point on the portrait polygon: 200 points, none on screen (%d), all within 60 (%d too far)" % [inside, far])
+	# with real terrain (lakes at the edge): still off screen
+	var wt := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 11})
+	wt.set_view(_poly(300, 650))
+	var tin := 0
+	for k in 300:
+		if wt.on_screen(wt.ring_point()): tin += 1
+	ok(tin == 0, "ring_point with terrain: none of 300 lands on screen (%d)" % tin)
+	# (a) the view replaced mid-run by a larger polygon (the boss zoom): new spawns clear the NEW polygon
+	wt.set_view(_poly(520, 1100))
+	var zin := 0
+	for k in 300:
+		if wt.on_screen(wt.ring_point()): zin += 1
+	ok(zin == 0, "set_view mid-run to a larger polygon: ring_point stays off the new one (%d on screen)" % zin)
+	# (b) a 20:9 phone, rectangle and a perspective trapezoid
+	var tall := PackedVector2Array([Vector2(-330, -900), Vector2(330, -900), Vector2(190, 520), Vector2(-190, 520)])
+	for poly in [_poly(250, 556), tall]:
+		w.set_view(poly)
+		w.pp = Vector2.ZERO
+		var n_in := 0
+		var n_far := 0
+		for k in 200:
+			var rp := w.ring_point()
+			if w.on_screen(rp): n_in += 1
+			if _poly_dist(poly, rp) > 90.0: n_far += 1   # oblique rays near a corner slide up to extra / 0.4 along the edge
+		ok(n_in == 0 and n_far == 0, "ring_point on a 20:9 polygon %s: none on screen (%d), all within 90 (%d)" % [str(poly[2]), n_in, n_far])
+	# (c) a degenerate polygon (all four points equal, or fewer than 4 points) keeps the previous one
+	w.set_view(_poly(300, 650))
+	w.set_view(PackedVector2Array([Vector2(5, 5), Vector2(5, 5), Vector2(5, 5), Vector2(5, 5)]))
+	w.set_view(PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 10)]))
+	ok(w.view_poly.size() == 4 and w.view_poly[1] == Vector2(300, -650) and w.on_screen(Vector2(290, 600)), "set_view ignores a degenerate polygon and keeps the last good one")
+	# the sim must survive a polygon that excludes the hero (the camera glitched): no crash, still returns a point
+	w.set_view(PackedVector2Array([Vector2(100, 100), Vector2(200, 100), Vector2(200, 200), Vector2(100, 200)]))
+	var odd := w.ring_point()
+	ok(odd.is_finite(), "ring_point with the hero outside the polygon still returns a point")
+	# WorldView3D's missed-ray fallback: a ray that never reaches the ground takes the 1400 hit along its ground direction
+	var h1 := WorldView3D.ground_hit(Vector3(0, 600, 0), Vector3(0, -0.5, -0.5).normalized(), Vector2.ZERO)
+	ok(absf(h1.y + 600.0) < 0.5 and absf(h1.x) < 0.5, "ground_hit: a ray that reaches the ground hits y=0 (%s)" % str(h1))
+	var h2 := WorldView3D.ground_hit(Vector3(10, 600, 0), Vector3(0.6, 0.3, 0.74).normalized(), Vector2(10, 0))
+	ok(absf(h2.length() - 1400.0) < 0.5 and h2.x > 0.0 and h2.y > 0.0, "ground_hit: a ray that misses uses the 1400 hit along its ground direction (%s)" % str(h2))
+	var h3 := WorldView3D.ground_hit(Vector3(0, 600, 0), Vector3(0, 1, 0), Vector2.ZERO)
+	ok(absf(h3.length() - 1400.0) < 0.5, "ground_hit: a straight-up ray still yields a finite 1400 point (%s)" % str(h3))
+	var h4 := WorldView3D.ground_hit(Vector3(0, 600, 0), Vector3(0, -0.02, -1).normalized(), Vector2.ZERO)
+	ok(h4.length() <= 1400.5, "ground_hit: a grazing ray's far hit is capped at 1400 (%s)" % str(h4))
+	# Skyfall picks only foes on screen: one on screen, one off a portrait screen but inside view_r * 0.85
+	var ws := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 9})
+	ws.set_view(_poly(300, 650))
+	ws.view_r = 716.0
+	ws.pp = Vector2.ZERO
+	var near_i := ws.spawn_foe(Content.E.GRUNT, Vector2(60, 40))
+	var off_i := ws.spawn_foe(Content.E.GRUNT, Vector2(600, 0))
+	ws.sw.hp[near_i] = 1.0e7
+	ws.sw.hp[off_i] = 1.0e7
+	ws.sw.pos[off_i] = Vector2(600, 0)
+	ws.grid.build(ws.sw)
+	if not ws.wlocal.has("storm"): ws.wlocal["storm"] = Stats.new()
+	var sdef: Dictionary = Content.WEAPONS.storm.lv[0]
+	var off_hp := float(ws.sw.hp[off_i])
+	var near_hp := float(ws.sw.hp[near_i])
+	var cast_ok := true
+	for k in 50:
+		cast_ok = ws._storm(sdef, 1.0) and cast_ok
+	ok(cast_ok and float(ws.sw.hp[off_i]) == off_hp and float(ws.sw.hp[near_i]) < near_hp, "Skyfall: 50 casts never target the foe off screen (off hp unchanged %s, on-screen foe hit %s)" % [str(float(ws.sw.hp[off_i]) == off_hp), str(float(ws.sw.hp[near_i]) < near_hp)])
+	# Meteor likewise
+	ws.wlocal["meteor"] = Stats.new() if not ws.wlocal.has("meteor") else ws.wlocal["meteor"]
+	var mdef: Dictionary = Content.WEAPONS.meteor.lv[0]
+	ws.meteors.clear()
+	for k in 50: ws._meteor(mdef, 1.0)
+	var m_off := 0
+	for m in ws.meteors:
+		if (m[1] as Vector2).distance_to(Vector2(600, 0)) < 5.0: m_off += 1
+	ok(ws.meteors.size() > 0 and m_off == 0, "Meteor: %d marks over 50 casts, none on the off-screen foe (%d)" % [ws.meteors.size(), m_off])
+
 var _worlds: Array[World] = []
 func _world(cfg: Dictionary) -> World:
 	cfg["headless"] = true

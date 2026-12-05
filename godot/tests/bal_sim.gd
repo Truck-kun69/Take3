@@ -6,7 +6,7 @@ extends Node
 ##   godot ... -- res://tests/bal_sim.gd fresh1 <out.jsonl> <shard> <nshards> <seed0> <nseeds>
 ##       a first run, many seeds: fresh profile, Act I, Normal
 ##   godot ... -- res://tests/bal_sim.gd one <out.jsonl> <act> <torment> <hero> <seed> [profile.var]
-## Rows carry `onscreen` (live foes within view_r of the hero, one sample per sim second from t >= 180), `onscreen_low_s`
+## Rows carry `onscreen` (live foes inside the visible area, one sample per sim second from t >= 180), `onscreen_low_s`
 ## (longest run of consecutive samples under ONSCREEN_LOW foes after t >= 240) and `foe_cap` (w.foe_cap(), constant per run).
 const ONSCREEN_FROM := 180.0
 const ONSCREEN_LOW_FROM := 240.0
@@ -56,13 +56,12 @@ func _emit(path: String, r: Dictionary) -> void:
 	f.close()
 	print("ROW ", JSON.stringify(r).left(400))
 
-## Live foes within view_r of the hero (stand-in until World.on_screen exists).
+## Live foes inside the visible area (World.on_screen).
 static func count_onscreen(w: World) -> int:
 	var n := 0
-	var r2 := w.view_r * w.view_r
 	for i in w.sw.n:
 		if w.sw.hp[i] <= 0.0 or (w.sw.flags[i] & Swarm.F_ALLY) != 0: continue
-		if w.sw.pos[i].distance_squared_to(w.pp) <= r2: n += 1
+		if w.on_screen(w.sw.pos[i]): n += 1
 	return n
 
 func _on_moment(k: String, info: Dictionary) -> void:

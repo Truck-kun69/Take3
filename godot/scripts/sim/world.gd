@@ -74,6 +74,10 @@ var season := ""
 var rng := RandomNumberGenerator.new()
 var headless := false         # tests: no profile writes beyond the in-memory dict
 var view_r := VIEW_R_DEFAULT
+## The visible ground, four points relative to pp in screen order TL, TR, BR, BL (WorldView3D sets it every frame from
+## the camera's corner rays). view_r stays the culling / separation / despawn radius: the polygon's farthest corner.
+var view_poly := PackedVector2Array()
+var _view_n := PackedVector2Array()     # outward unit normal of edge i (view_poly[i] -> view_poly[i + 1])
 var terrain: Terrain = null      # set by setup(); heights, water and passability
 var torment := 0                 # difficulty tier (Content.TORMENT); 0 in rifts, which scale by level
 var echoes_run := 0              # Echoes earned (set at the end of the run)
@@ -245,6 +249,8 @@ var metrics := {"reactions": 0, "react_by": {}, "texts": 0, "peak_foes": 0, "dmg
 
 # ================================================================= setup
 func setup(cfg: Dictionary) -> void:
+	var vh := VIEW_R_DEFAULT / sqrt(1.0 + (9.0 / 16.0) * (9.0 / 16.0))      # half extents of the 16:9 rectangle with that half diagonal
+	set_view(PackedVector2Array([Vector2(-vh, -vh * 0.5625), Vector2(vh, -vh * 0.5625), Vector2(vh, vh * 0.5625), Vector2(-vh, vh * 0.5625)]))
 	mode = cfg.get("mode", "campaign")
 	pace = Content.PACE_REF / Content.STAGE_TIME if (mode == "campaign" or mode == "atlas") else 1.0
 	xp_scale = 3.0 if pace < 1.0 else 1.0
@@ -874,13 +880,13 @@ func use_ult() -> bool:
 		"warden": buffs.add("cyclone")
 		"spark":
 			for i in sw.n:
-				if sw.pos[i].distance_to(pp) < view_r:
+				if on_screen(sw.pos[i]):
 					sw.set_freeze(i, 2.5)
 					hit(i, weapon_damage_base() * 6.0, 1 << Content.El.COLD, (sw.pos[i] - pp).normalized(), 0.0, 0)
 			fx.append({"k": "ring", "pos": pp, "r": 0.0, "max": view_r, "col": Color("aef4ff"), "life": 0.6, "t": 0.0})
 			terrain.freeze(pp, view_r, 9.0)             # every lake on screen becomes a road
 		"ember":
-			nova_at(pp, view_r * 0.9, weapon_damage_base() * 10.0, 1 << Content.El.FIRE, el(Content.El.FIRE))
+			nova_at(pp, view_r * 0.9, weapon_damage_base() * 10.0, 1 << Content.El.FIRE, el(Content.El.FIRE), 200.0, true)
 			for k in 6:
 				var a := TAU * k / 6.0
 				var z := add_tele(0, pp + Vector2(cos(a), sin(a)) * 160.0, 70.0, 0.0, 6.0, weapon_damage_base() * 0.7, false, true, Content.El.FIRE, Color(el(Content.El.FIRE), 0.45), "ground")
@@ -925,7 +931,7 @@ func _spawn(dt: float) -> void:
 		swarm_t += 40.0
 		for k in 22:
 			var a := TAU * k / 22.0
-			spawn_foe(Content.E.RUNNER, pp + Vector2(cos(a), sin(a)) * (view_r + 40.0))
+			spawn_foe(Content.E.RUNNER, edge_point(Vector2(cos(a), sin(a)), 40.0))
 	if (mode == "campaign" or mode == "atlas") and not boss_spawned and champions_met < 2 and t >= Content.STAGE_TIME * (champions_met + 1) / 3.0:
 		_spawn_champion()
 	if (mode == "campaign" or mode == "atlas") and not boss_spawned and t >= Content.STAGE_TIME:
@@ -978,16 +984,77 @@ func _pick_type() -> int:
 	if r < a: return Content.E.CHARGER
 	return Content.E.GRUNT
 
+## --- the visible area: a convex ground polygon relative to pp (set by the view; the 16:9 default until it does)
+## Replaces the polygon; fewer than 4 points or a zero area (a camera glitch) is ignored and the last good one kept.
+func set_view(poly: PackedVector2Array) -> void:
+	if poly.size() < 4: return
+	var area := 0.0
+	var c := Vector2.ZERO
+	for i in poly.size():
+		var a := poly[i]
+		var b := poly[(i + 1) % poly.size()]
+		area += a.cross(b) * 0.5
+		c += a
+	if absf(area) < 1.0: return
+	c /= float(poly.size())
+	var ns := PackedVector2Array()
+	for i in poly.size():
+		var a := poly[i]
+		var e := poly[(i + 1) % poly.size()] - a
+		var n := Vector2(e.y, -e.x).normalized()
+		if n.dot(a - c) < 0.0: n = -n                    # outward, whichever way the corners wind
+		ns.append(n)
+	view_poly = poly
+	_view_n = ns
+
+## Is the ground point p (world coordinates) inside the visible area grown by margin?
+func on_screen(p: Vector2, margin: float = 0.0) -> bool:
+	var q := p - pp
+	for i in view_poly.size():
+		if (q - view_poly[i]).dot(_view_n[i]) > margin: return false
+	return true
+
+## Where the ray from pp along dir leaves the visible area, then `extra` units past the exited edge's line (the point
+## is moved along dir by extra / dot(dir, edge normal), the dot floored at 0.25 so a grazing ray cannot fling it away).
+## dir need not be unit length; a zero dir picks a random direction. Returns a world point.
+func edge_point(dir: Vector2, extra: float = 30.0) -> Vector2:
+	var d := dir.normalized()
+	if d == Vector2.ZERO:
+		var a := rng.randf() * TAU
+		d = Vector2(cos(a), sin(a))
+	var best_t := INF
+	var best_n := d
+	for i in view_poly.size():
+		var n := _view_n[i]
+		var dn := d.dot(n)
+		if dn <= 0.0001: continue                         # moving parallel to or away from this edge
+		var t := (view_poly[i] - Vector2.ZERO).dot(n) / dn  # the ray's origin is pp, so the edge line's distance is a.n
+		if t > 0.0 and t < best_t:
+			best_t = t
+			best_n = n
+	if best_t == INF:                                     # the hero is outside the polygon (a glitched view): fall back to a circle
+		return pp + d * (view_r + extra)
+	return pp + d * (best_t + extra / maxf(d.dot(best_n), 0.25))
+
+## A walkable point just past the visible area. If the passable search drags it back on screen (a lake at the edge),
+## it keeps looking farther out along the same direction, so a spawn is never visible; failing that the nearest walkable
+## point is returned (the terrain is padded 260 units past the screen, so that only happens on a map-edge lake).
 func ring_point(extra: float = 30.0) -> Vector2:
 	var p := pp
+	var d := Vector2.RIGHT
 	for tries in 6:                                  # spawns land on walkable ground, not in a lake or on a cliff
 		var a := rng.randf() * TAU
-		p = pp + Vector2(cos(a), sin(a)) * (view_r + extra)
+		d = Vector2(cos(a), sin(a))
+		p = edge_point(d, extra)
 		if arena_r > 0.0 and p.length() > arena_r:
 			p = p.normalized() * (arena_r - 30.0)
 		if terrain == null or terrain.passable(p):
 			return p
-	return terrain.nearest_passable(p)
+	var fallback := terrain.nearest_passable(p)
+	for k in 8:
+		if not on_screen(fallback): break
+		fallback = terrain.nearest_passable(edge_point(d, extra + 24.0 * (k + 1)))
+	return fallback
 
 ## Spawns a foe. elite: -1 roll, 0 never, 1 always. Returns the swarm index or -1.
 func spawn_foe(k: int, at: Vector2 = Vector2.INF, elite: int = -1, extra_flags: int = 0, hp_m: float = 1.0) -> int:
@@ -1373,9 +1440,9 @@ func _cleave(s: Dictionary, mul: float) -> bool:
 ## Meteor: marks a foe's position, lands a moment later.
 var meteors: Array = []            # [land time, pos, radius, damage, element mask]
 func _meteor(s: Dictionary, mul: float) -> bool:
-	var cands := grid.query(pp, view_r * 0.8, sw)
+	var picks_i := _screen_foes(view_r)
+	var cands := picks_i.size()
 	if cands == 0: return false
-	var picks_i := grid.results.slice(0, cands)
 	var r := float(s.rad) * stats.value("area", 1.0, wlocal["meteor"])
 	_cast(sw.pos[picks_i[0]] - pp if picks_i[0] < sw.n else face)
 	for k in int(s.n):
@@ -1497,23 +1564,34 @@ func _nova(s: Dictionary, mul: float) -> bool:
 	return true
 
 ## Area hit used by the nova weapon, ultimates and legendary powers.
-func nova_at(at: Vector2, r: float, dmg: float, em: int, col: Color, kb: float = 200.0) -> void:
+## screen_only: the blast reaches only foes inside the visible area (a screen-wide ult), r then just bounds the search.
+func nova_at(at: Vector2, r: float, dmg: float, em: int, col: Color, kb: float = 200.0, screen_only: bool = false) -> void:
 	shatter(at, r)
 	var c := grid.query(at, r, sw)
 	var hit_list := grid.results.slice(0, c)
 	for q in hit_list.size():
 		var i := hit_list[q]
 		if i >= sw.n or (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if screen_only and not on_screen(sw.pos[i]): continue
 		hit(i, dmg, em, (sw.pos[i] - at).normalized(), kb, 0)
 	fx.append({"k": "ring", "pos": at, "r": 0.0, "max": r, "col": col, "life": 0.3, "t": 0.0})
+
+## Swarm indices of the foes the player can see (inside the visible area, within reach of pp) for a screen-wide pick.
+func _screen_foes(reach: float) -> PackedInt32Array:
+	var c := grid.query(pp, reach, sw)
+	var out := PackedInt32Array()
+	for q in range(c):
+		var i: int = grid.results[q]
+		if i < sw.n and on_screen(sw.pos[i]): out.append(i)
+	return out
 
 func _storm(s: Dictionary, mul: float) -> bool:
 	if sw.n == 0:
 		return false
-	var cands := grid.query(pp, view_r * 0.85, sw)
+	var picks_i := _screen_foes(view_r)
+	var cands := picks_i.size()
 	if cands == 0:
 		return false
-	var picks_i := grid.results.slice(0, cands)
 	var r := float(s.rad) * stats.value("area", 1.0, wlocal["storm"])
 	var dmg := float(s.dmg) * _dmg_scale("storm") * mul
 	var em := elmask("storm")

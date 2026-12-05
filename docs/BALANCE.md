@@ -9,8 +9,7 @@ fresh empty profile (`XDG_DATA_HOME`). The matrix is profile (`fresh` = new save
 x Acts I-V x Torment 0-2 x seed, the 4 heroes rotating by seed; from seed 1 the fresh profile plays Acts I-II only, so the
 baseline is 45 mid and 27 fresh runs. Columns: `wins/n`; median time of the lost runs; share of those deaths after 300 s
 (count of deaths in brackets); median length of the Tyrant fight in won runs; median onscreen / cap, where onscreen is the
-live foes within `view_r` of the hero sampled once per sim second from t = 180 (a stand-in until `World.on_screen`
-exists) and cap is `World.foe_cap()`; worst `onscreen_low_s`, the longest run of consecutive seconds under 25 onscreen
+live foes inside the visible area (`World.on_screen`; the tables below were recorded earlier, when it counted foes within `view_r` of the hero) sampled once per sim second from t = 180 and cap is `World.foe_cap()`; worst `onscreen_low_s`, the longest run of consecutive seconds under 25 onscreen
 foes after t = 240. "-" means no such runs: no deaths (a run that hit the 900 s cap is not a death), no won fights, a run that ended before t = 180 (onscreen), or before t = 240 (onscreen_low_s: never sampled, not zero).
 
 72 runs (45 mid, 27 fresh)
