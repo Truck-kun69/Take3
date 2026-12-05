@@ -3817,6 +3817,34 @@ func _intensity_tests() -> void:
 		wr._spawn(1.0 / 60.0)
 		made += wr.sw.n
 	ok(absf(float(made) - integral) <= 14.0, "rate path: 60 s spawn %d vs integral %.1f (within one pack)" % [made, integral])
+	# R23: a perfect killer (every foe dies in the step it spawns) cannot run the supply away
+	var wk2 := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 29})
+	wk2.swarm_t = 1.0e9
+	wk2.t = 300.0
+	wk2.director.phase = Director.Phase.BUILD
+	wk2.director.phase_t = 100.0
+	var sum1 := 0.0
+	var sum2 := 0.0
+	var kr_max := 0.0
+	var clock1 := 0.0
+	var clock2 := 0.0
+	var bound_bad := 0
+	for k in 8400:                                                # 20 s warm-up (the 10 s average starts at 0), then 120 s at 60 Hz
+		wk2.t = 300.0 + (k - 1200) / 60.0
+		wk2._spawn(1.0 / 60.0)
+		for i in wk2.sw.n: wk2._on_kill(i)
+		wk2.sw.n = 0
+		if k < 1200: continue
+		var kr2 := wk2.kill_rate()
+		if k < 4800: sum1 += kr2
+		else: sum2 += kr2
+		kr_max = maxf(kr_max, kr2)
+		var clock := (1.4 + wk2.rt() * 0.045) * wk2.director.rate_mult() * Moon.spawn_mult(wk2.moon)
+		if k < 4800: clock1 += clock
+		else: clock2 += clock
+		if kr2 > (World.SUPPLY_MAX * clock + World.PACK_MAX / World.PACK_GAP) * 1.05: bound_bad += 1
+	# the clock term itself climbs with the act's time, so "does not grow" means: no faster than the clock does (no exponential)
+	ok(sum2 / sum1 <= clock2 / clock1 * 1.05 and bound_bad == 0, "perfect killer: kill_rate grows no faster than the clock (mean %.2f -> %.2f vs clock x%.2f, max %.2f), never above (2 x clock + PACK_MAX / PACK_GAP) x 1.05 (%d over)" % [sum1 / 3600.0, sum2 / 3600.0, clock2 / clock1, kr_max, bound_bad])
 	# the alive floor: below the target an extra pack every PACK_GAP s; none in Relax or once the boss is up
 	var wl := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 28})
 	wl.terrain = null

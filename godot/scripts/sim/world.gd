@@ -922,6 +922,7 @@ const AHEAD_SHARE := 0.3
 const PACK_SHARE := 0.8
 const PACK_T := 120.0
 const KILL_TAU := 10.0
+const SUPPLY_MAX := 2.0             # the rate path never exceeds this x the clock rate (a perfect killer cannot run it away)
 var front_dir := Vector2.RIGHT      # where packs come from; turns 50-130 degrees every 20 s (seeded rng)
 var _front_t := PACK_T
 var _kill_rate := 0.0
@@ -939,10 +940,13 @@ func _decay_kill_rate(dt: float) -> void:
 	_kill_rate *= exp(-dt / KILL_TAU)
 
 func spawn_rate() -> float:
-	var r := 1.4 + rt() * 0.045
-	if mode == "rift": r = 2.6 + t * 0.05
-	if t >= PACK_T and mode != "pinnacle": r += kill_rate() * DEMAND_K
-	r *= director.rate_mult()
+	var base := 1.4 + rt() * 0.045
+	if mode == "rift": base = 2.6 + t * 0.05
+	var rm := director.rate_mult()
+	var r := base * rm
+	if t >= PACK_T and mode != "pinnacle":
+		# the demand term, clamped: foes that die as they arrive must not feed the rate without bound
+		r = minf((base + kill_rate() * DEMAND_K) * rm, base * rm * SUPPLY_MAX)
 	if mode == "pinnacle": r = 1.8 if bosses.herald_uid < 0 else (0.6 if bosses.herald_phase() < 3 else 1.4)
 	if boss_spawned and mode != "rift": r *= 0.5
 	if has_mod("packed"): r *= 1.4

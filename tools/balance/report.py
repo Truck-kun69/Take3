@@ -2,7 +2,7 @@
 """report.py <dir>: summarise the jsonl rows tools/balance/run_matrix.sh wrote (build/balance/<tag>/s*.jsonl).
 
 Per profile x act x torment: wins/n, median death time, share of deaths after 300 s, median boss fight (won runs),
-median onscreen / cap, worst onscreen_low_s; then per-profile totals. Plain stdlib.
+median onscreen / cap, worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals. Plain stdlib.
 """
 import glob
 import json
@@ -32,14 +32,16 @@ def cell(rs):
         "late": (late / len(deaths)) if deaths else None,
         "fight": med(fights), "ratio": med(ratios), "low": max(low) if low else None,
         "nd": len(deaths), "nf": len(fights),
+        "kills": med([r["kills"] for r in rs if "kills" in r]),
+        "blvl": med([r["boss_lvl"] for r in rs if r.get("boss_lvl", 0) > 0]),
     }
 
 
 def line(label, c):
-    return "| %s | %d/%d | %s | %s | %s | %s | %s |" % (
+    return "| %s | %d/%d | %s | %s | %s | %s | %s | %s | %s |" % (
         label, c["wins"], c["n"], fmt(c["death_t"]),
         "-" if c["late"] is None else "%.0f%% (%d)" % (100 * c["late"], c["nd"]),
-        fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["low"]))
+        fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["low"]), fmt(c["kills"]), fmt(c["blvl"]))
 
 
 def main():
@@ -55,8 +57,8 @@ def main():
         if not any(r["prof"] == prof for r in rows):
             continue
         print("\n### Profile: %s\n" % prof)
-        print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s |")
-        print("|---|---|---|---|---|---|---|")
+        print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s | median kills | median boss lvl |")
+        print("|---|---|---|---|---|---|---|---|---|")
         for act in range(5):
             for tm in range(3):
                 rs = [r for r in rows if r["prof"] == prof and r["act"] == act and r["torment"] == tm]
