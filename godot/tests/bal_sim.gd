@@ -8,6 +8,9 @@ extends Node
 ##   godot ... -- res://tests/bal_sim.gd one <out.jsonl> <act> <torment> <hero> <seed> [profile.var]
 ## Rows carry `onscreen` (live foes inside the visible area, one sample per sim second from t >= 180), `onscreen_low_s`
 ## (longest run of consecutive samples under ONSCREEN_LOW foes after t >= 240) and `foe_cap` (w.foe_cap(), constant per run).
+## `near` (live foes within w.view_r of the hero) is sampled beside `onscreen`, at the same moments; `threats` is
+## World.metrics.threats: roles given (warden, mortar, firebrand), Hunter packs (hunter), Mortar volleys (volley),
+## burning lines (line) and seals (seal).
 const ONSCREEN_FROM := 180.0
 const ONSCREEN_LOW_FROM := 240.0
 const ONSCREEN_LOW := 25
@@ -64,6 +67,15 @@ static func count_onscreen(w: World) -> int:
 		if w.on_screen(w.sw.pos[i]): n += 1
 	return n
 
+## Live foes within w.view_r of the hero (R25: the near ring, beside the visible area).
+static func count_near(w: World) -> int:
+	var n := 0
+	var r2 := w.view_r * w.view_r
+	for i in w.sw.n:
+		if w.sw.hp[i] <= 0.0 or (w.sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if w.sw.pos[i].distance_squared_to(w.pp) <= r2: n += 1
+	return n
+
 func _on_moment(k: String, info: Dictionary) -> void:
 	if k == "boss_die" and String(info.get("boss", "")) == "tyrant" and float(_r.boss_end) < 0.0: _r.boss_end = snappedf(_w.t, 0.1)
 
@@ -81,7 +93,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	_r = {"act": int(cfg.stage), "torment": w.torment, "hero": int(cfg.hero), "seed": sd, "skill": skill,
 		"boss_t": -1.0, "boss_lvl": -1, "boss_end": -1.0, "evo_t": -1.0, "evo_lvl": -1, "w5_t": -1.0, "w5_lvl": -1,
 		"lv_t": [], "item_t": [], "snaps": [], "keydeals": 0, "lv10_t": -1.0,
-		"onscreen": [], "onscreen_low_s": 0.0, "foe_cap": w.foe_cap()}
+		"onscreen": [], "near": [], "onscreen_low_s": 0.0, "foe_cap": w.foe_cap()}
 	w.moment.connect(_on_moment)
 	var dt := 1.0 / 60.0
 	var next_snap := 60.0
@@ -103,6 +115,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 			next_sample += 1.0
 			var on := count_onscreen(w)
 			(_r.onscreen as Array).append(on)
+			(_r.near as Array).append(count_near(w))
 			if w.t >= ONSCREEN_LOW_FROM:
 				low_run = low_run + 1 if on < ONSCREEN_LOW else 0
 				_r.onscreen_low_s = maxf(float(_r.onscreen_low_s), float(low_run))
@@ -132,6 +145,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	r.gold = int(w.gold); r.ore = w.ore_run; r.echoes = w.echoes_run; r.items = int(w.metrics.items); r.champions = w.champions_slain
 	r.auto_scrap = w.salvaged_scrap; r.hp_low = snappedf(hp_low, 0.01); r.dmg_taken = int(w.metrics.dmg_taken)
 	r.boss_fight = snappedf((float(r.boss_end) if float(r.boss_end) > 0.0 else w.t) - float(r.boss_t), 0.1) if float(r.boss_t) > 0.0 else -1.0
+	r.threats = (w.metrics.threats as Dictionary).duplicate()
 	r.keystones = w.keystones.duplicate()
 	r.weapons = {}
 	for id in w.weapons: r.weapons[id] = [int(w.weapons[id].lv), bool(w.weapons[id].evo)]

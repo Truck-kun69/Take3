@@ -18,7 +18,12 @@ const F_EVENT := 32       # counts toward an event quota (cursed chest, ritual, 
 const F_ALLY := 64        # ethereal echo fighting for the player
 const F_RIFTG := 128      # rift guardian
 const F_HERALD := 256
-# 512-8192 are reserved for later tasks
+# threat roles (World, "threats in the last third"): one role per foe, never on a boss
+const F_WARDEN := 512     # an elite brute that wards the foes around it (ward_t)
+const F_MORTAR := 1024    # a spitter that lobs telegraphed three-shell volleys instead of single shots
+const F_HUNTER := 2048    # a runner of a Hunter pack: it runs to its waypoint (dir) first (ai_s 0), then homes (ai_s 1)
+const F_FIREBRAND := 4096 # a charger whose charge leaves a burning line
+# 8192 is reserved for a later task
 const F_STRAY := 16384    # outside the view (plus a margin) at the last straggler sweep
 
 var n := 0
@@ -68,6 +73,10 @@ var react_cd := PackedFloat32Array()
 var ee_t := PackedFloat32Array()      # elemental equilibrium window
 var ee_el := PackedInt32Array()
 var dot_acc := PackedFloat32Array()
+var ward_t := PackedFloat32Array()    # seconds left of a Warden's ward: damage taken x WARD_TAKEN while > 0
+## A warded foe takes this share of every hit and damage-over-time tick. Bosses and Wardens are never warded.
+const WARD_TAKEN := 0.3
+const WARD_IMMUNE := F_BOSS | F_HERALD | F_RIFTG | F_EXILE | F_GOBLIN | F_ALLY | F_WARDEN
 
 var _uid_next := 1
 var uid_index: Dictionary = {}        # uid -> index (kept current across swaps)
@@ -78,7 +87,7 @@ func _init() -> void:
 		v.resize(CAP)
 		set(a, v)
 	for a in ["hp", "mhp", "shield", "spd", "rad", "dmg", "xp", "flash", "ai_t", "hit_t", "burn", "burn_t", "pois", "pois_t", "bleed", "bleed_t",
-			"chill_t", "shock_t", "freeze_t", "cond_t", "react_cd", "ee_t", "dot_acc", "born", "atk_t", "hit_at", "arc_t", "burn_dps", "burn_spread_cd"]:
+			"chill_t", "shock_t", "freeze_t", "cond_t", "react_cd", "ee_t", "dot_acc", "born", "atk_t", "hit_at", "arc_t", "burn_dps", "burn_spread_cd", "ward_t"]:
 		var f: PackedFloat32Array = get(a)
 		f.resize(CAP)
 		set(a, f)
@@ -106,7 +115,7 @@ func add(k: int, p: Vector2, h: float, s: float, r: float, d: float, x: float, f
 	burn[i] = 0.0; burn_t[i] = 0.0; pois[i] = 0.0; pois_t[i] = 0.0; bleed[i] = 0.0; bleed_t[i] = 0.0
 	burn_stacks[i] = 0; burn_dps[i] = 0.0; burn_spread_cd[i] = 0.0; burn_gen[i] = 0
 	chill_t[i] = 0.0; shock_t[i] = 0.0; freeze_t[i] = 0.0; cond_t[i] = 0.0; react_cd[i] = 0.0; ee_t[i] = 0.0; ee_el[i] = -1; dot_acc[i] = 0.0
-	born[i] = clock; atk_t[i] = -9.0; hit_at[i] = -9.0
+	born[i] = clock; atk_t[i] = -9.0; hit_at[i] = -9.0; ward_t[i] = 0.0
 	arc_t[i] = 0.5 + fmod(float(_uid_next) * 0.37, 3.5)          # staggered, so arcane packs do not volley in unison
 	uid[i] = _uid_next
 	uid_index[_uid_next] = i
@@ -125,7 +134,7 @@ func remove(i: int) -> void:
 		burn_stacks[i] = burn_stacks[l]; burn_dps[i] = burn_dps[l]; burn_spread_cd[i] = burn_spread_cd[l]; burn_gen[i] = burn_gen[l]
 		chill_t[i] = chill_t[l]; shock_t[i] = shock_t[l]; freeze_t[i] = freeze_t[l]; cond_t[i] = cond_t[l]; react_cd[i] = react_cd[l]
 		ee_t[i] = ee_t[l]; ee_el[i] = ee_el[l]; dot_acc[i] = dot_acc[l]
-		born[i] = born[l]; atk_t[i] = atk_t[l]; hit_at[i] = hit_at[l]; arc_t[i] = arc_t[l]
+		born[i] = born[l]; atk_t[i] = atk_t[l]; hit_at[i] = hit_at[l]; arc_t[i] = arc_t[l]; ward_t[i] = ward_t[l]
 		uid_index[uid[i]] = i
 	n = l
 
@@ -160,6 +169,10 @@ func scale_hp(i: int, m: float) -> void:
 	mhp[i] *= m
 func set_speed(i: int, s: float) -> void: spd[i] = s
 func set_flags(i: int, f: int) -> void: flags[i] = f
+func set_ward(i: int, t: float) -> void: ward_t[i] = maxf(ward_t[i], t)
+## The share of damage foe i takes now: WARD_TAKEN while warded, else 1 (never reduced on a boss or a Warden).
+func ward_mul(i: int) -> float:
+	return WARD_TAKEN if ward_t[i] > 0.0 and (flags[i] & WARD_IMMUNE) == 0 else 1.0
 
 ## Raw damage after the shield; returns the amount the shield absorbed.
 func take(i: int, amt: float) -> float:
@@ -250,7 +263,7 @@ func burn_ramp(ramp: float, tick: float, scale: float, hurt: PackedFloat32Array)
 		var s := burn_stacks[i]
 		if s <= 0 or hp[i] <= 0.0: continue
 		c += 1
-		var d := burn_dps[i] * s * (1.0 + ramp * (s - 1)) * tick * scale
+		var d := burn_dps[i] * s * (1.0 + ramp * (s - 1)) * tick * scale * ward_mul(i)
 		take_dot(i, d)
 		hurt.append(i)
 		hurt.append(d)
@@ -290,6 +303,7 @@ func tick_timers(dt: float) -> void:
 		if freeze_t[i] > 0.0: freeze_t[i] -= dt
 		if cond_t[i] > 0.0: cond_t[i] -= dt
 		if ee_t[i] > 0.0: ee_t[i] -= dt
+		if ward_t[i] > 0.0: ward_t[i] -= dt
 		if burn[i] > 0.0 or burn_stacks[i] > 0:
 			burn_t[i] -= dt
 			if burn_t[i] <= 0.0:
@@ -329,12 +343,18 @@ func step_move(dt: float, target: Vector2, shots_out: Array, slow_mul: float, te
 				ai_t[i] += dt
 			elif (flags[i] & F_ALLY) != 0:
 				v = dir[i] * s        # allies steer via World
+			elif (flags[i] & F_HUNTER) != 0 and ai_s[i] == 0:
+				# a Hunter runs to its waypoint (dir) across the hero's path, then homes like any runner (ai_s 1)
+				var tw := dir[i] - p
+				ai_t[i] -= dt
+				if tw.length_squared() < 900.0 or ai_t[i] <= 0.0: ai_s[i] = 1
+				else: v = tw.normalized() * s
 			elif k == Content.E.SPITTER:
 				var pref := 1.0 if d > 250.0 else (-1.0 if d < 180.0 else 0.0)
 				var sgn := 1.0 if (uid[i] & 1) == 0 else -1.0
 				v = m * s * pref + Vector2(-m.y, m.x) * s * 0.6 * sgn
 				ai_t[i] -= dt
-				if ai_t[i] <= 0.0 and d < 430.0:
+				if ai_t[i] <= 0.0 and d < 430.0 and (flags[i] & F_MORTAR) == 0:     # a Mortar's volleys are World's (ai_t its timer)
 					ai_t[i] = randf_range(2.2, 2.8)
 					shots_out.append(p)
 					shots_out.append(m)

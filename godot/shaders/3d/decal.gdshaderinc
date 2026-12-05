@@ -8,6 +8,8 @@ instance uniform float kind = 0.0;
 instance uniform float prog = 0.0;       // telegraph fill 0..1, ring expansion 0..1
 instance uniform float inner = 0.0;      // ring inner radius fraction, cone half-angle (radians)
 instance uniform float hatch = 0.0;
+instance uniform float gap = 0.0;        // ring: half-angle (radians) of a gap around local +x with no band (the closing seal)
+instance uniform float calm = 0.0;       // 1: no pulse (the reduce-flashing option)
 uniform float time = 0.0;
 #include "res://shaders/3d/terrain_h.gdshaderinc"
 void vertex() {
@@ -19,7 +21,7 @@ void fragment() {
 	vec2 p = (UV - 0.5) * 2.0;
 	float r = length(p);
 	float a = 0.0;
-	float pulse = 0.6 + 0.4 * sin(time * 10.0);
+	float pulse = mix(0.6 + 0.4 * sin(time * 10.0), 0.8, calm);
 	if (kind < 0.5) {
 		float edge = smoothstep(0.9, 0.97, r) * smoothstep(1.0, 0.97, r);
 		float fill = step(r, prog) * 0.55 + 0.18;
@@ -27,7 +29,15 @@ void fragment() {
 		if (hatch > 0.5 && r < 1.0) a += step(0.5, fract((p.x + p.y) * 6.0 + time)) * 0.25;
 	} else if (kind < 1.5) {
 		float band = step(inner, r) * step(r, 1.0);
-		a = band * (0.25 + 0.5 * step(0.999, prog) * pulse) + smoothstep(0.02, 0.0, abs(r - inner)) * 1.5;
+		float rim = smoothstep(0.02, 0.0, abs(r - inner)) * 1.5;
+		if (gap > 0.0) {
+			// the closing seal: no band or rim inside the gap, an outer rim too, and bright edges along the gap's sides
+			float ga = abs(atan(p.y, p.x));
+			float open = step(ga, gap);
+			rim = (rim + smoothstep(0.012, 0.0, abs(r - 1.0)) * 1.2) * (1.0 - open) + band * smoothstep(0.03, 0.0, abs(ga - gap) * r) * 1.8;
+			band *= 1.0 - open;
+		}
+		a = band * (0.25 + 0.5 * step(0.999, prog) * pulse) + rim;
 	} else if (kind < 2.5) {
 		float side = abs(p.y);
 		a = step(side, 1.0) * (0.3 + 0.45 * step(UV.x, prog)) + smoothstep(0.12, 0.0, abs(side - 0.92)) * 1.2;

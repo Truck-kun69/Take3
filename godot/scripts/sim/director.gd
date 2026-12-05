@@ -31,6 +31,8 @@ var whisper_t := 60.0              # next Whisperer appearance (run time)
 var whispers := 0                  # appearances this run
 const WHISPER_MAX := 3
 var gate_t := 55.0                 # next Rift Gate (bank-or-push)
+var seal_t := 0.0                  # the next closing seal may come at this run time (World.add_seal)
+const SEAL_EVERY := Vector2(45.0, 60.0)
 
 func _whisper_gap() -> float:
 	return w.rng.randf_range(70.0, 95.0) * Moon.whisper_mult(w.sky_date)
@@ -86,6 +88,7 @@ func step(dt: float) -> void:
 			nemesis_pending = false
 			exile_spawned = true
 			w.bosses.spawn_exile(true)
+	_step_seal()
 	var prof := w.profile                   # O7: World's per-part profile, the director split in four
 	if prof: w._pp("dir:pick")
 	if w.t >= shrine_t:
@@ -121,6 +124,14 @@ func step(dt: float) -> void:
 			w.add_pick(pd[1], pd[2], 0.0, pd[3], 40.0)
 			_pending_drops.remove_at(k)
 		k -= 1
+
+## The closing seal: one every SEAL_EVERY seconds while the act has it open (World.threat_open: from threat_t, Act IV and
+## V, never the pinnacle), never in a Peak (the first comes once threat_t is past and the phase allows).
+func _step_seal() -> void:
+	if w.t < seal_t or phase == Phase.PEAK or not w.threat_open("seal"):
+		return
+	seal_t = w.t + w.rng.randf_range(SEAL_EVERY.x, SEAL_EVERY.y)
+	w.add_seal()
 
 func _phase(p: int) -> void:
 	phase = p

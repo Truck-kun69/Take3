@@ -1078,7 +1078,9 @@ func _foes() -> void:
 		vis[nv] = i
 		nv += 1
 		fnk[k] += 1
-		if (f & Swarm.F_ELITE) != 0 and dpl < 520.0:
+		if (f & (Swarm.F_WARDEN | Swarm.F_MORTAR | Swarm.F_FIREBRAND)) != 0 and dpl < 520.0:     # a threat role: the telegraphs' warning colour
+			_aura(p, sw.rad[i] * (3.0 if (f & Swarm.F_WARDEN) != 0 else 2.2), Content.WARN)
+		elif (f & Swarm.F_ELITE) != 0 and dpl < 520.0:
 			var naff := 0
 			var af := sw.affix[i]
 			while af != 0:

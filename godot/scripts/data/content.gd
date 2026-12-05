@@ -22,6 +22,7 @@ const EL_COL_CB := ["cc79a7", "e69f00", "56b4e9", "f0e442", "009e73"]
 const BETTER := Color("7dff6b")      # an upgrade or a bonus: "+12 vs equipped", a map's reward
 const DANGER := Color("ff4a5e")      # a boss or a curse: off-screen boss arrows, boss life bars, the cursed chest
 const LIFE := Color("ff3a4e")        # the heart pickup, in both views
+const WARN := Color(1.0, 0.3, 0.3)   # element-neutral hostile telegraphs (World.Tele's default): the threats' circles, seal and ward ring
 
 # ---------------------------------------------------------------- heroes / weapons
 const HEROES := [
@@ -352,6 +353,8 @@ static func passive_can_take(id: String, taken: Array) -> bool:
 
 const STAGE_TIME := 480.0      # an act: eight minutes, Rift Champions at each third, then the tyrant
 const PACE_REF := 150.0        # the difficulty ramps were tuned on 150 s acts; World.rt() maps the act onto them
+## Threats in an act's last third (World.threat_t, threats_open): a threat is open in acts (stage) >= its "act".
+const THREATS := {"warden": {"act": 0}, "hunter": {"act": 0}, "mortar": {"act": 1}, "firebrand": {"act": 2}, "seal": {"act": 3}}
 
 # ---------------------------------------------------------------- items
 const SLOTS := ["relic", "amulet", "ring", "boots"]

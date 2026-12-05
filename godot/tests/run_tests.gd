@@ -3931,6 +3931,370 @@ func _intensity_tests() -> void:
 	wl._floor_t = 0.0
 	wl._step_supply(0.01)
 	ok(n_build >= 6 and n_relax == 0 and wl.sw.n == 0, "alive floor: a pack in Build (%d), none in Relax (%d), none once the boss is up" % [n_build, n_relax])
+	_threat_tests()
+
+## Foes alive carrying `flag`.
+func _flag_n(w: World, flag: int) -> int:
+	var c := 0
+	for i in w.sw.n:
+		if w.sw.hp[i] > 0.0 and (w.sw.flags[i] & flag) != 0: c += 1
+	return c
+
+func _ids(a: Array) -> String:
+	return ",".join(PackedStringArray(a))
+
+## Task 4 (spec B): Wardens, Mortars, Hunters, Firebrands and the closing seal, from threat_t, by act; telegraphed, on screen.
+func _threat_tests() -> void:
+	print("== mid-game intensity: threats")
+	const ROLES := Swarm.F_WARDEN | Swarm.F_MORTAR | Swarm.F_HUNTER | Swarm.F_FIREBRAND
+	const DT := 1.0 / 60.0
+	# ---- when: threat_t, and which threats each act opens (pinnacle: no Warden, no seal)
+	var wa := []
+	for st in 5: wa.append(_world({"mode": "campaign", "stage": st, "hero": 0, "seed": 40 + st}))
+	ok(wa[0].threat_t() == 320.0 and wa[1].threat_t() == 300.0 and wa[4].threat_t() == 300.0, "threat_t: 320 in Act I, 300 otherwise (%.0f, %.0f)" % [wa[0].threat_t(), wa[4].threat_t()])
+	wa[0].t = 319.0
+	wa[4].t = 299.0
+	ok(wa[0].threats_open().is_empty() and wa[4].threats_open().is_empty(), "no threat is open before threat_t")
+	var want_open := ["warden,hunter", "warden,hunter,mortar", "warden,hunter,mortar,firebrand", "warden,hunter,mortar,firebrand,seal", "warden,hunter,mortar,firebrand,seal"]
+	var open_ok := true
+	var open_s := ""
+	for st in 5:
+		wa[st].t = 330.0
+		open_s += " A%d=%s" % [st + 1, _ids(wa[st].threats_open())]
+		if _ids(wa[st].threats_open()) != want_open[st]: open_ok = false
+	ok(open_ok, "threats by act: Act I only the Warden and the Hunters, then the Mortar, the Firebrand, the seal (%s)" % open_s)
+	var wpn := _world({"mode": "pinnacle", "stage": 4, "hero": 0, "seed": 46})
+	wpn.t = 400.0
+	ok(_ids(wpn.threats_open()) == "hunter,mortar,firebrand", "R27: the pinnacle withholds the Warden and the seal (%s)" % _ids(wpn.threats_open()))
+	wpn.terrain = null
+	for k in 12: wpn._supply_foe(Content.E.BRUTE, Vector2(3000 + 40 * k, 0))
+	wpn.director.phase = Director.Phase.BUILD
+	wpn.director._step_seal()
+	var pin_seal := 0
+	for z in wpn.teles:
+		if z.tag == World.SEAL_TAG: pin_seal += 1
+	ok(_flag_n(wpn, Swarm.F_WARDEN) == 0 and pin_seal == 0, "R27: no Warden (%d) and no seal (%d) in the pinnacle" % [_flag_n(wpn, Swarm.F_WARDEN), pin_seal])
+
+	# ---- roles through the supply: none before threat_t; caps (R26: Wardens 2 alive / one per 40 s, Mortars 4, Firebrands 3)
+	var ws := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 47})
+	ws.terrain = null
+	ws.t = 290.0
+	for k in 20:
+		for kind in [Content.E.BRUTE, Content.E.SPITTER, Content.E.CHARGER, Content.E.RUNNER]:
+			ws._supply_foe(kind, Vector2(3000 + 30 * k, 200 * kind))
+	ws.grid.build(ws.sw)
+	ws._step_threats(DT)
+	ok(_flag_n(ws, ROLES) == 0, "no role before threat_t: 80 foes supplied at t 290 and a threat step, %d roles" % _flag_n(ws, ROLES))
+	ws.t = 310.0
+	for k in 20:
+		for kind in [Content.E.BRUTE, Content.E.SPITTER, Content.E.CHARGER]:
+			ws._supply_foe(kind, Vector2(5000 + 30 * k, 200 * kind))
+	var n_w := _flag_n(ws, Swarm.F_WARDEN)
+	ok(n_w == 1 and _flag_n(ws, Swarm.F_MORTAR) == World.MORTAR_MAX and _flag_n(ws, Swarm.F_FIREBRAND) == World.FIREBRAND_MAX,
+		"R26 caps at t 310: Wardens %d (one per 40 s), Mortars %d / %d, Firebrands %d / %d" % [n_w, _flag_n(ws, Swarm.F_MORTAR), World.MORTAR_MAX, _flag_n(ws, Swarm.F_FIREBRAND), World.FIREBRAND_MAX])
+	ws.t = 349.0
+	for k in 5: ws._supply_foe(Content.E.BRUTE, Vector2(7000 + 30 * k, 0))
+	var n_w49 := _flag_n(ws, Swarm.F_WARDEN)
+	ws.t = 351.0
+	for k in 5: ws._supply_foe(Content.E.BRUTE, Vector2(7400 + 30 * k, 0))
+	var n_w51 := _flag_n(ws, Swarm.F_WARDEN)
+	ws.t = 400.0
+	for k in 5: ws._supply_foe(Content.E.BRUTE, Vector2(7800 + 30 * k, 0))
+	ok(n_w49 == 1 and n_w51 == 2 and _flag_n(ws, Swarm.F_WARDEN) == 2, "Wardens: one per 40 s (t 349: %d, t 351: %d), at most 2 alive (t 400: %d)" % [n_w49, n_w51, _flag_n(ws, Swarm.F_WARDEN)])
+	var warden_i := -1
+	for i in ws.sw.n:
+		if (ws.sw.flags[i] & Swarm.F_WARDEN) != 0: warden_i = i
+	ok(warden_i >= 0 and (ws.sw.flags[warden_i] & Swarm.F_ELITE) != 0 and ws.sw.kind[warden_i] == Content.E.BRUTE, "a Warden is an elite brute")
+	# bosses and champions never take a role
+	var bb := ws.spawn_foe(Content.E.BRUTE, Vector2(9000, 0), 0, Swarm.F_BOSS)
+	var bs := ws.spawn_foe(Content.E.SPITTER, Vector2(9000, 100), 0, Swarm.F_HERALD)
+	var bc := ws.spawn_foe(Content.E.CHARGER, Vector2(9000, 200), 0, Swarm.F_RIFTG)
+	var ch := ws.spawn_foe(Content.E.BRUTE, Vector2(9000, 300), 1)
+	ws.champ_uids.append(ws.sw.uid[ch])
+	var made_any: bool = ws.make_warden(bb) or ws.make_mortar(bs) or ws.make_firebrand(bc) or ws.make_warden(ch)
+	ok(not made_any and (ws.sw.flags[bb] & ROLES) == 0 and (ws.sw.flags[bs] & ROLES) == 0 and (ws.sw.flags[bc] & ROLES) == 0 and (ws.sw.flags[ch] & ROLES) == 0,
+		"bosses (F_BOSS, F_HERALD, F_RIFTG) and a champion never take a role")
+	# Act I: a spitter or a charger supplied after threat_t takes no role there
+	var w1r := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 48})
+	w1r.terrain = null
+	w1r.t = 330.0
+	for k in 10:
+		w1r._supply_foe(Content.E.SPITTER, Vector2(3000 + 30 * k, 0))
+		w1r._supply_foe(Content.E.CHARGER, Vector2(3000 + 30 * k, 200))
+	ok(_flag_n(w1r, Swarm.F_MORTAR | Swarm.F_FIREBRAND) == 0, "Act I: no Mortar or Firebrand (%d)" % _flag_n(w1r, Swarm.F_MORTAR | Swarm.F_FIREBRAND))
+
+	# ---- the Warden's ward: x0.3 damage taken inside its ring, never on a boss, gone soon after it dies
+	var ww := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 49})
+	ww.terrain = null
+	ww.t = 330.0
+	var wd := ww.spawn_foe(Content.E.BRUTE, Vector2(1000, 0), 0)
+	ok(ww.make_warden(wd), "make_warden on a brute")
+	var g_in := ww.spawn_foe(Content.E.GRUNT, Vector2(1060, 0), 0)
+	var g_out := ww.spawn_foe(Content.E.GRUNT, Vector2(1400, 0), 0)
+	var g_boss := ww.spawn_foe(Content.E.GRUNT, Vector2(1000, 60), 0, Swarm.F_BOSS)
+	for i in [wd, g_in, g_out, g_boss]:
+		ww.sw.hp[i] = 1.0e6
+		ww.sw.mhp[i] = 1.0e6
+	ww.grid.build(ww.sw)
+	ww._step_threats(DT)
+	ok(ww.sw.ward_t[g_in] > 0.0 and ww.sw.ward_t[g_out] == 0.0 and ww.sw.ward_t[g_boss] == 0.0 and ww.sw.ward_t[wd] == 0.0,
+		"the ward pulse marks the grunt in the ring only: not the far one, the boss or the Warden itself (%.2f %.2f %.2f %.2f)" % [ww.sw.ward_t[g_in], ww.sw.ward_t[g_out], ww.sw.ward_t[g_boss], ww.sw.ward_t[wd]])
+	var drops := []
+	for i in [g_in, g_out, g_boss]:
+		var h0: float = ww.sw.hp[i]
+		ww.hit(i, 100.0, 0, Vector2.RIGHT, 0.0, 1)
+		drops.append(h0 - ww.sw.hp[i])
+	ok(absf(drops[0] - 30.0) < 0.01 and absf(drops[1] - 100.0) < 0.01 and absf(drops[2] - 100.0) < 0.01,
+		"a hit of 100: warded grunt takes 30%% (%.2f), unwarded 100%% (%.2f), a boss inside the ring 100%% (%.2f)" % drops)
+	ww.sw.ward_t[g_boss] = 0.6                                          # even if something marked it, a boss is never warded
+	var hb: float = ww.sw.hp[g_boss]
+	ww.hit(g_boss, 100.0, 0, Vector2.RIGHT, 0.0, 1)
+	ok(absf(hb - ww.sw.hp[g_boss] - 100.0) < 0.01, "a boss with a ward mark still takes 100%% (%.2f)" % (hb - ww.sw.hp[g_boss]))
+	var u_in := ww.sw.uid[g_in]
+	ww.sw.remove(wd)                                                    # the Warden dies: its ward lapses within WARD_HOLD
+	for k in 42: ww.sw.tick_timers(DT)
+	var ug := ww.sw.index_of(u_in)
+	var h1: float = ww.sw.hp[ug]
+	ww.hit(ug, 100.0, 0, Vector2.RIGHT, 0.0, 1)
+	ok(absf(h1 - ww.sw.hp[ug] - 100.0) < 0.01, "0.7 s after the Warden dies its grunt takes 100%% again (%.2f)" % (h1 - ww.sw.hp[ug]))
+
+	# ---- the Mortar: never fires off screen (R12); a volley of 3 circles r 55 that bite at 1.2 s, none before; shells land on screen
+	var wm := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 50})
+	wm.terrain = null
+	wm.t = 330.0
+	wm.pp = Vector2.ZERO
+	wm.vel = Vector2.ZERO
+	var mi := wm.spawn_foe(Content.E.SPITTER, Vector2(150, 0), 0)
+	ok(wm.make_mortar(mi), "make_mortar on a spitter")
+	wm.sw.pos[mi] = Vector2(0, 900)
+	wm.sw.ai_t[mi] = -1.0
+	wm.teles.clear()
+	for k in 600: wm._step_threats(DT)
+	ok(wm.teles.is_empty(), "R12: a Mortar off screen never fires (10 s due, %d telegraphs)" % wm.teles.size())
+	wm.sw.pos[mi] = Vector2(150, 0)
+	wm._step_threats(DT)
+	var shells := 0
+	var shell_bad := 0
+	for z in wm.teles:
+		if z.tag != World.MORTAR_TAG: continue
+		shells += 1
+		if z.shape != 0 or z.r != 55.0 or absf(z.arm_max - 1.2) > 0.05 or not wm.on_screen(z.pos) or z.pos.distance_to(wm.pp) > 40.0 * sqrt(2.0) + 0.01 or not z.hostile: shell_bad += 1
+	ok(shells == 3 and shell_bad == 0, "on screen, the Mortar fires a volley: %d circles r 55, arm 1.2, around pp + vel x 1.2 within 40 (%d bad)" % [shells, shell_bad])
+	wm.hp = wm.max_hp
+	wm.inv_t = 0.0
+	var bite_t := -1.0
+	for k in 90:
+		wm._step_teles(DT)
+		if bite_t < 0.0 and wm.hp < wm.max_hp: bite_t = (k + 1) * DT
+	ok(bite_t >= 1.15 and bite_t <= 1.25, "the shells bite at 1.2 s +- 0.05 and never before (%.3f s)" % bite_t)
+	wm.teles.clear()
+	wm.vel = Vector2(1500, -900)                                            # aimed far past the edge: the shells still land on screen
+	wm.sw.ai_t[mi] = -1.0
+	wm._step_threats(DT)
+	var on_n := 0
+	for z in wm.teles:
+		if z.tag == World.MORTAR_TAG and wm.on_screen(z.pos): on_n += 1
+	ok(wm.teles.size() == 3 and on_n == 3, "a volley aimed off screen lands on screen (%d of %d)" % [on_n, wm.teles.size()])
+	var ms := []
+	wm.sw.ai_t[mi] = -1.0
+	wm.sw.step_move(DT, wm.pp, ms, 1.0, null)
+	ok(ms.is_empty(), "a Mortar no longer spits single shots")
+
+	# ---- the Firebrand: its charge leaves a burning line (shape 2, width 36, life 4, arm 0.3, fire) that pushes the hero out
+	var wf := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 51})
+	wf.terrain = null
+	wf.t = 330.0
+	wf.pp = Vector2.ZERO
+	var fi := wf.spawn_foe(Content.E.CHARGER, Vector2(200, 30), 0)
+	ok(wf.make_firebrand(fi), "make_firebrand on a charger")
+	wf.sw.set_ai(fi, 0, 0.0)
+	var line: World.Tele = null
+	var fshots := []
+	for k in 180:
+		wf.sw.step_move(DT, wf.pp, fshots, 1.0, null)
+		wf._step_threats(DT)
+		for z in wf.teles:
+			if z.tag == World.FIRE_TAG: line = z
+		if line != null: break
+	var near_end := Vector2.INF
+	if line != null:
+		near_end = line.pos if line.pos.distance_to(wf.pp) <= (line.pos + line.dir * line.length).distance_to(wf.pp) else line.pos + line.dir * line.length
+	ok(line != null and line.shape == 2 and line.width == 36.0 and absf(line.life - 4.0) < 0.001 and absf(line.arm_max - 0.3) < 0.001 and line.el == Content.El.FIRE
+		and line.hostile and line.length > 100.0 and wf.on_screen(line.pos) and wf.on_screen(near_end),
+		"a Firebrand's charge end leaves a burning line along its path, on screen (%s)" % (("len %.0f" % line.length) if line != null else "none"))
+	if line != null:
+		wf.pp = line.pos + line.dir * line.length * 0.5 + line.dir.orthogonal() * 5.0
+		wf.prev_pp = wf.pp
+		wf.hp = wf.max_hp
+		wf.inv_t = 0.0
+		for k in 24: wf._step_teles(DT)
+		var ab := line.dir * line.length
+		var tt := clampf((wf.pp - line.pos).dot(ab) / ab.length_squared(), 0.0, 1.0)
+		var dl := wf.pp.distance_to(line.pos + ab * tt)
+		ok(dl >= line.width * 0.5 and wf.hp < wf.max_hp, "the line burns the hero standing in it when it arms and pushes it out (%.1f from its middle, half width 18)" % dl)
+		var pos_out := wf.pp
+		for k in 30:
+			wf.pp += -line.dir.orthogonal() * 150.0 * DT                   # walking into it: blocked
+			wf._step_teles(DT)
+		var ab2 := line.dir * line.length
+		var tt2 := clampf((wf.pp - line.pos).dot(ab2) / ab2.length_squared(), 0.0, 1.0)
+		ok(wf.pp.distance_to(line.pos + ab2 * tt2) >= line.width * 0.5 and (wf.pp - (line.pos + ab2 * tt2)).dot(pos_out - (line.pos + ab2 * tt2)) > 0.0, "walking into the burning line: the hero stays on its own side")
+
+	# ---- the closing seal: arms harmlessly, then a band 40 wide shrinks 340 -> 80 over 6 s, 12% of max life a second, no harm in the gap
+	var wz := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 52})
+	wz.terrain = null
+	wz.t = 330.0
+	wz.pp = Vector2(100, 50)
+	var sz := wz.add_seal()
+	ok(sz.shape == 1 and sz.pos == Vector2(100, 50) and sz.r == 340.0 and sz.r2 == 300.0 and absf(sz.arm_max - 1.0) < 0.001 and absf(sz.life - 6.0) < 0.001
+		and absf(sz.gap_ang - deg_to_rad(50.0)) < 0.001 and absf(sz.gap_dir.length() - 1.0) < 0.001 and wz.on_screen(sz.pos) and sz.hostile,
+		"add_seal: a ring on the hero, r 340, band 40, arm 1.0 s, life 6 s, a 50-degree gap")
+	var c0 := sz.pos
+	var side := sz.gap_dir.rotated(PI * 0.5)
+	wz.hp = wz.max_hp
+	wz.inv_t = 0.0
+	for k in 54:                                                            # 0.9 s of arming, the hero standing in the band
+		wz.pp = c0 + side * (sz.r - 20.0)
+		wz._step_teles(DT)
+	ok(wz.hp == wz.max_hp, "the seal is harmless while it arms (%.1f of %.1f)" % [wz.hp, wz.max_hp])
+	for k in 6: wz._step_teles(DT)
+	var hp_a := wz.hp
+	var bites := []
+	var lost := 0.0
+	for k in 135:                                                           # 2.25 s in the band (moving with it): bites at +0.5, 1.0, 1.5, 2.0
+		wz.pp = c0 + side * (sz.r - 20.0)
+		var h0 := wz.hp
+		wz._step_player_timers(DT)                                          # the hero's i-frames run out between bites
+		wz._step_teles(DT)
+		if wz.hp < h0: bites.append(h0 - wz.hp)
+	lost = hp_a - wz.hp
+	var bite_bad := 0
+	for b in bites:
+		if absf(float(b) - wz.max_hp * 0.06) > 0.01: bite_bad += 1
+	ok(bites.size() == 4 and bite_bad == 0, "in the band: a bite of 6%% of max life every 0.5 s, 12%%/s (%d bites in 2.25 s, %.1f%% lost, %d off)" % [bites.size(), 100.0 * lost / wz.max_hp, bite_bad])
+	ok(absf(sz.r - (340.0 - 260.0 * 2.25 / 6.0)) < 1.0 and absf(sz.r - sz.r2 - 40.0) < 0.01, "the seal shrinks 340 -> 80 over 6 s (r %.1f after 2.25 s, band %.1f)" % [sz.r, sz.r - sz.r2])
+	var hp_g := wz.hp
+	for k in 60:                                                            # 1 s in the gap, at the band's radius
+		wz.pp = c0 + sz.gap_dir * (sz.r - 20.0)
+		wz._step_player_timers(DT)
+		wz._step_teles(DT)
+	ok(wz.hp == hp_g, "never inside the gap (%.1f lost)" % (hp_g - wz.hp))
+	var rr := sz.r - 20.0
+	ok(not wz.tele_contains(sz, c0 + sz.gap_dir.rotated(0.40) * rr, 0.0) and wz.tele_contains(sz, c0 + sz.gap_dir.rotated(0.50) * rr, 0.0)
+		and wz.tele_contains(sz, c0 + sz.gap_dir.rotated(-0.50) * rr, 0.0) and not wz.tele_contains(sz, c0, 0.0),
+		"tele_contains: the gap is 50 degrees wide around gap_dir, the centre is clear")
+	for k in 200: wz._step_teles(DT)
+	ok(absf(sz.r - 80.0) < 0.1 and not wz.teles.has(sz), "after 6 s the seal is at r 80 (%.2f) and gone" % sz.r)
+	# the Director: once per 45-60 s, never in a Peak, only where the seal is open
+	var wd4 := _world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 53})
+	var seals := func(w: World) -> int:
+		var c := 0
+		for z in w.teles:
+			if z.tag == World.SEAL_TAG: c += 1
+		return c
+	wd4.t = 290.0
+	wd4.director.phase = Director.Phase.BUILD
+	wd4.director._step_seal()
+	var s_before: int = seals.call(wd4)
+	wd4.t = 305.0
+	wd4.director.phase = Director.Phase.PEAK
+	wd4.director._step_seal()
+	var s_peak: int = seals.call(wd4)
+	wd4.director.phase = Director.Phase.BUILD
+	wd4.director._step_seal()
+	wd4.director._step_seal()
+	var s_one: int = seals.call(wd4)
+	wd4.teles.clear()
+	wd4.t = 305.0 + 44.0
+	wd4.director._step_seal()
+	var s_44: int = seals.call(wd4)
+	wd4.t = 305.0 + 61.0
+	wd4.director._step_seal()
+	ok(s_before == 0 and s_peak == 0 and s_one == 1 and s_44 == 0 and seals.call(wd4) == 1, "Director: a seal in Act IV from threat_t, none in a Peak, one per 45-60 s (%d %d %d %d %d)" % [s_before, s_peak, s_one, s_44, seals.call(wd4)])
+	var wd3 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 54})
+	wd3.t = 400.0
+	wd3.director.phase = Director.Phase.BUILD
+	wd3.director._step_seal()
+	ok(seals.call(wd3) == 0, "no seal in Act III")
+
+	# ---- Hunters: 7 runners in a V past the edge ahead, first to pp + move_dir x 200, then homing; one pack per 35 s
+	var wh := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 55})
+	wh.terrain = null
+	wh.pp = Vector2.ZERO
+	wh.vel = Vector2(150, 0)
+	wh.t = 310.0
+	wh.grid.build(wh.sw)
+	wh._step_threats(DT)
+	var h_before := _flag_n(wh, Swarm.F_HUNTER)
+	wh.t = 321.0
+	wh._step_threats(DT)
+	var h_ahead := 0
+	var h_on := 0
+	var goal := wh.pp + Vector2.RIGHT * 200.0
+	var wp_far := 0
+	var hunters: Array[int] = []
+	for i in wh.sw.n:
+		if (wh.sw.flags[i] & Swarm.F_HUNTER) == 0: continue
+		hunters.append(wh.sw.uid[i])
+		if wh.sw.pos[i].x > wh.pp.x: h_ahead += 1
+		if wh.on_screen(wh.sw.pos[i]): h_on += 1
+		if wh.sw.dir[i].distance_to(goal) > 120.0: wp_far += 1
+	ok(h_before == 0 and hunters.size() == 7 and h_ahead == 7 and h_on == 0 and wp_far == 0 and wh.sw.kind[wh.sw.index_of(hunters[0])] == Content.E.RUNNER,
+		"Hunters: none before threat_t (%d); 7 runners (%d) past the edge ahead (%d ahead, %d on screen), heading near pp + move_dir x 200 (%d far)" % [h_before, hunters.size(), h_ahead, h_on, wp_far])
+	var d0 := {}
+	for u in hunters:
+		var i := wh.sw.index_of(u)
+		d0[u] = wh.sw.pos[i].distance_to(wh.sw.dir[i])
+	var hshots := []
+	for k in 30: wh.sw.step_move(DT, wh.pp, hshots, 1.0, null)
+	var closer := 0
+	for u in hunters:
+		var i := wh.sw.index_of(u)
+		if wh.sw.pos[i].distance_to(wh.sw.dir[i]) < float(d0[u]) - 20.0: closer += 1
+	for k in 600: wh.sw.step_move(DT, wh.pp, hshots, 1.0, null)
+	var homing := 0
+	for u in hunters:
+		if wh.sw.ai_s[wh.sw.index_of(u)] == 1: homing += 1
+	ok(closer == 7 and homing == 7, "Hunters run to their waypoint first (%d of 7 closer after 0.5 s), then home (%d of 7)" % [closer, homing])
+	wh.t = 340.0
+	wh._step_threats(DT)
+	var h_340 := _flag_n(wh, Swarm.F_HUNTER)
+	wh.t = 357.0
+	wh._step_threats(DT)
+	ok(h_340 == 7 and _flag_n(wh, Swarm.F_HUNTER) == 14, "one Hunter pack per 35 s (%d at t 340, %d at t 357)" % [h_340, _flag_n(wh, Swarm.F_HUNTER)])
+
+	# ---- every role's telegraph is on screen when it is made (R6): a portrait screen, 40 s of a real Act V run at t 300
+	var wo := _world({"mode": "campaign", "stage": 4, "hero": 1, "seed": 56})
+	wo.set_view(_poly(250, 556))
+	wo.t = 300.0
+	wo.swarm_t = 1.0e9
+	wo.champions_met = 2
+	wo.need = 1.0e12
+	wo.stats.set_source("test", [["invuln", "add", 1.0]])
+	for k in 7:
+		var a := TAU * k / 7.0
+		var oi := wo.spawn_foe(Content.E.SPITTER if k < 4 else Content.E.CHARGER, wo.pp + Vector2(cos(a), sin(a)) * (160.0 + 90.0 * k), 0)
+		if k < 4: wo.make_mortar(oi)
+		else: wo.make_firebrand(oi)
+		wo.sw.hp[oi] = 1.0e9
+		wo.sw.mhp[oi] = 1.0e9
+	var seen := {}
+	var made := {World.MORTAR_TAG: 0, World.FIRE_TAG: 0, World.SEAL_TAG: 0}
+	var off_n := 0
+	for k in 2400:
+		wo.in_move = Vector2.from_angle(wo.t * 0.35) * 0.8
+		wo.step(DT)
+		for z in wo.teles:
+			if seen.has(z) or not made.has(z.tag): continue
+			seen[z] = true
+			made[z.tag] += 1
+			var anchor_on := wo.on_screen(z.pos)
+			if z.shape == 2:
+				var e2 := z.pos + z.dir * z.length
+				anchor_on = anchor_on and wo.on_screen(e2 if e2.distance_to(wo.pp) < z.pos.distance_to(wo.pp) else z.pos)
+			if not anchor_on: off_n += 1
+	ok(made[World.MORTAR_TAG] > 0 and made[World.FIRE_TAG] > 0 and made[World.SEAL_TAG] > 0 and off_n == 0,
+		"every role's telegraph is on screen when made: %d shells, %d burning lines, %d seals, %d off screen" % [made[World.MORTAR_TAG], made[World.FIRE_TAG], made[World.SEAL_TAG], off_n])
 
 var _worlds: Array[World] = []
 func _world(cfg: Dictionary) -> World:

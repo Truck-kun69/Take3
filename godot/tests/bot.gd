@@ -39,10 +39,15 @@ func think() -> void:
 				mv = (mv * 0.3 + dn.normalized()).normalized()
 	# leave telegraphs
 	for z in w.teles:
-		if z.hostile and w.tele_contains(z, w.pp, 20.0) and rng.randf() < skill:
+		if z.hostile and z.gap_ang > 0.0 and z.arm <= 0.0 and w.pp.distance_to(z.pos) < z.r + 20.0 and rng.randf() < skill:
+			# a closing seal: walk out through its gap
+			mv = (mv * 0.3 + (z.pos + z.gap_dir * (z.r + 60.0) - w.pp).normalized() * 2.0).normalized()
+		elif z.hostile and w.tele_contains(z, w.pp, 20.0) and rng.randf() < skill:
 			var out := (w.pp - z.pos).normalized()
-			if z.shape == 1: out = -w.pp.normalized()
-			if z.shape == 2: out = z.dir.orthogonal()
+			if z.shape == 1: out = (z.pos - w.pp).normalized()          # a ring: toward its centre (the Herald's is the origin)
+			if z.shape == 2:
+				out = z.dir.orthogonal()
+				if z.block and out.dot(w.pp - z.pos) < 0.0: out = -out     # a Firebrand's flames: off on your own side
 			mv = (mv + out * 2.0).normalized()
 	# step out of burning oil, poison and spikes (any player would)
 	var here := w.terrain.surf_at(w.pp)

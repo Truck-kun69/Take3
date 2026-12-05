@@ -59,6 +59,11 @@ class Tele:
 	var spin := 0.0
 	var done := false
 	var follow := false
+	var gap_dir := Vector2.RIGHT  # ring (shape 1) only: the middle of its gap
+	var gap_ang := 0.0            # ring only: the gap's full width in radians (0: no gap); no harm inside it
+	var shrink := 0.0             # ring only: r and r2 shrink this many units a second once armed (the closing seal)
+	var block := false            # line (shape 2) only: once armed, a hero on the ground is pushed out of it
+	var true_dmg := false         # dmg is final: not scaled by the act's foe damage or the hero's armour
 
 const VIEW_R_DEFAULT := 640.0
 const STASH_CAP := 80
@@ -245,7 +250,8 @@ var _agg := {}
 var _label_t := {}
 var _crit_stop := -9.0
 var metrics := {"reactions": 0, "react_by": {}, "texts": 0, "peak_foes": 0, "dmg_taken": 0.0, "perfect": 0, "events": {}, "dmg_dealt": 0.0,
-	"react_dropped": 0, "cascade_max": 0, "items": 0, "deaths_by": "", "high_ground": 0, "terrain": {"freeze": 0, "shock": 0, "steam": 0}}
+	"react_dropped": 0, "cascade_max": 0, "items": 0, "deaths_by": "", "high_ground": 0, "terrain": {"freeze": 0, "shock": 0, "steam": 0},
+	"threats": {}}
 
 # ================================================================= setup
 func setup(cfg: Dictionary) -> void:
@@ -537,6 +543,8 @@ func _step(dt: float) -> void:
 	if prof: _pp("grid")
 	_step_foes(dt)
 	if prof: _pp("foes")
+	_step_threats(dt)
+	if prof: _pp("threats")
 	_contact()
 	if prof: _pp("contact")
 	_step_weapons(dt)
@@ -786,8 +794,8 @@ func _roll(mvv: Vector2) -> void:
 func invulnerable() -> bool:
 	return roll_t > 0.0 or inv_t > 0.0 or stats.flag("invuln")
 
-## Returns true when the hit landed.
-func hurt_player(d: float, src: String = "") -> bool:
+## Returns true when the hit landed. scaled: the act's foe damage and the hero's armour apply (false: d is final).
+func hurt_player(d: float, src: String = "", scaled: bool = true) -> bool:
 	if over:
 		return false
 	if roll_t > 0.0:
@@ -802,8 +810,9 @@ func hurt_player(d: float, src: String = "") -> bool:
 		return false
 	if inv_t > 0.0 or stats.flag("invuln"):
 		return false
-	var armor := stats.value("armor", 0.0)
-	d *= dmg_mult() * 100.0 / (100.0 + maxf(0.0, armor))
+	if scaled:
+		var armor := stats.value("armor", 0.0)
+		d *= dmg_mult() * 100.0 / (100.0 + maxf(0.0, armor))
 	hp -= d
 	inv_t = 0.5
 	hit_t = 0.15
@@ -981,7 +990,7 @@ func spawn_pack(size: int, dir: Vector2) -> int:
 		if sw.n >= foe_cap() or sw.full(): break
 		var p := offscreen_point(d, 30.0, Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0)))
 		if on_screen(p): continue
-		if spawn_foe(_pick_type(), p) >= 0: made += 1
+		if _supply_foe(_pick_type(), p) >= 0: made += 1
 	return made
 
 func _roll_pack_dir() -> Vector2:
@@ -1031,7 +1040,7 @@ func _spawn(dt: float) -> void:
 		while spawn_acc >= 1.0:
 			spawn_acc -= 1.0
 			if sw.n < foe_cap():
-				spawn_foe(_pick_type())
+				_supply_foe(_pick_type())
 	else:
 		_step_supply(dt)
 		_step_stragglers(dt)
@@ -1044,7 +1053,7 @@ func _spawn(dt: float) -> void:
 			if spawn_acc < need: break
 			spawn_acc -= need
 			if _pack_next > 0: supply_pack_foes += spawn_pack(_pack_next, _roll_pack_dir())
-			elif sw.n < foe_cap() and spawn_foe(_pick_type()) >= 0: supply_single_foes += 1
+			elif sw.n < foe_cap() and _supply_foe(_pick_type()) >= 0: supply_single_foes += 1
 			_pack_next = 0
 	if mode != "pinnacle" and not boss_spawned and t >= swarm_t:
 		swarm_t += 40.0
@@ -1212,6 +1221,269 @@ func _roll_affix() -> int:
 	if rt() >= 70.0 or stage >= 2: pool.append(Content.Aff.VAMPIRIC)
 	if rt() >= 90.0 or stage >= 2: pool.append(Content.Aff.ARCANE)
 	return pool[rng.randi_range(0, pool.size() - 1)]
+
+# ================================================================= threats (an act's last third)
+## From threat_t() on the run clock, the act's open threats (Content.THREATS, by act) give foes of the existing kinds a role
+## (Swarm F_WARDEN, F_MORTAR, F_HUNTER, F_FIREBRAND). Each is telegraphed, and nothing hurts from off screen:
+##  - Warden: an elite brute; every WARD_PULSE s the foes within WARD_R of it take x Swarm.WARD_TAKEN damage for WARD_HOLD s.
+##  - Mortar: a spitter that, while it is on screen, lobs MORTAR_SHELLS circles at where the hero will be, landing on screen.
+##  - Hunters: HUNTER_N runners in a V just past the edge ahead, running to a point HUNTER_AHEAD ahead of the hero, then homing.
+##  - Firebrand: a charger whose charge leaves a burning line that blocks the hero.
+##  - the closing seal (Director): a ring on the hero that arms, then shrinks, with a gap to step out through.
+## Newly supplied foes take a role (_supply_foe); Hunter packs come on their own clock. Bosses and champions never take a
+## role and are never warded; the pinnacle (the Herald's arena) has no Warden and no seal (R27).
+const THREAT_T := 300.0
+const THREAT_T_ACT1 := 320.0
+const WARD_R := 120.0
+const WARD_PULSE := 0.5
+const WARD_HOLD := 0.6
+const WARDEN_MAX := 2
+const WARDEN_GAP := 40.0            # at most one new Warden per WARDEN_GAP s
+const MORTAR_MAX := 4
+const MORTAR_GAP := 4.5             # seconds between a Mortar's volleys (its ai_t)
+const MORTAR_SHELLS := 3
+const MORTAR_R := 55.0
+const MORTAR_ARM := 1.2
+const MORTAR_LEAD := 1.2            # aimed at pp + vel * MORTAR_LEAD ...
+const MORTAR_SPREAD := 40.0         # ... +- this on each axis
+const MORTAR_K := 1.6               # a shell's damage, x the Mortar's own
+const HUNTER_N := 7
+const HUNTER_EVERY := 35.0
+const HUNTER_AHEAD := 200.0
+const HUNTER_SPACE := 34.0          # between ranks of the V
+const HUNTER_HALF := deg_to_rad(35.0)     # the V's half-angle
+const HUNT_T := 5.0                 # a Hunter homes after this long even if it never reached its waypoint
+const FIREBRAND_MAX := 3
+const FIRE_W := 36.0
+const FIRE_LIFE := 4.0
+const FIRE_ARM := 0.3
+const SEAL_R0 := 340.0
+const SEAL_R1 := 80.0
+const SEAL_BAND := 40.0
+const SEAL_ARM := 1.0               # harmless while it arms (drawn), then it shrinks
+const SEAL_LIFE := 6.0
+const SEAL_GAP := deg_to_rad(50.0)  # the gap's full width
+const SEAL_PCT := 0.12              # of max life a second in the band (a share of the hero's life: unscaled)
+const MORTAR_TAG := "a Mortar's shell"
+const FIRE_TAG := "a Firebrand's flames"
+const SEAL_TAG := "the closing seal"
+const ROLE_FLAGS := Swarm.F_WARDEN | Swarm.F_MORTAR | Swarm.F_HUNTER | Swarm.F_FIREBRAND
+const ROLE_NEVER := Swarm.F_BOSS | Swarm.F_HERALD | Swarm.F_RIFTG | Swarm.F_EXILE | Swarm.F_GOBLIN | Swarm.F_ALLY
+const THREAT_NOTE := {"warden": "A Warden shields the foes around it: kill it first", "mortar": "Mortar shells: step out of the circles",
+	"hunter": "Hunters cut across your path", "firebrand": "Firebrands leave burning lines", "seal": "The rift seals around you: leave through the gap"}
+var role_uids: Array[int] = []      # Wardens, Mortars and Firebrands (their roles act each tick); the overlay draws the Wardens' wards
+var _ward_t := 0.0
+var _warden_next := 0.0
+var _hunter_next := 0.0
+var _fire_from := {}                # Firebrand uid -> where its charge began
+
+func threat_t() -> float:
+	return THREAT_T_ACT1 if stage == 0 else THREAT_T
+
+func threat_open(id: String) -> bool:
+	if t < threat_t() or not Content.THREATS.has(id): return false
+	if mode == "pinnacle" and (id == "warden" or id == "seal"): return false
+	return stage >= int(Content.THREATS[id].act)
+
+func threats_open() -> Array[String]:
+	var out: Array[String] = []
+	for id in Content.THREATS:
+		if threat_open(id): out.append(id)
+	return out
+
+## A foe of the normal supply (the trickle, the rate path's singles and its packs); from threat_t it may take a role.
+func _supply_foe(k: int, at: Vector2 = Vector2.INF) -> int:
+	var i := spawn_foe(k, at)
+	if i >= 0 and t >= threat_t(): _assign_role(i)
+	return i
+
+## Brutes become Wardens (WARDEN_MAX alive, one per WARDEN_GAP s), spitters Mortars (under MORTAR_MAX), chargers
+## Firebrands (under FIREBRAND_MAX), each while the act has that threat open (R26).
+func _assign_role(i: int) -> void:
+	match sw.kind[i]:
+		Content.E.BRUTE:
+			if t >= _warden_next and threat_open("warden") and role_count(Swarm.F_WARDEN) < WARDEN_MAX and make_warden(i):
+				_warden_next = t + WARDEN_GAP
+		Content.E.SPITTER:
+			if threat_open("mortar") and role_count(Swarm.F_MORTAR) < MORTAR_MAX: make_mortar(i)
+		Content.E.CHARGER:
+			if threat_open("firebrand") and role_count(Swarm.F_FIREBRAND) < FIREBRAND_MAX: make_firebrand(i)
+
+## Wardens, Mortars or Firebrands alive with `flag` (Hunters are not tracked).
+func role_count(flag: int) -> int:
+	var c := 0
+	for u in role_uids:
+		var i := _role_index(u)
+		if i >= 0 and (sw.flags[i] & flag) != 0: c += 1
+	return c
+
+## The index of role foe u while it is alive, else -1.
+func _role_index(u: int) -> int:
+	var i := sw.index_of(u)
+	return i if i >= 0 and i < sw.n and sw.uid[i] == u and sw.hp[i] > 0.0 else -1
+
+func _role_ok(i: int, kind: int) -> bool:
+	return i >= 0 and i < sw.n and sw.kind[i] == kind and (sw.flags[i] & (ROLE_NEVER | ROLE_FLAGS)) == 0 and not champ_uids.has(sw.uid[i])
+
+## The role setters (R7: a Lockdown's Warden reuses make_warden). Each returns false when foe i cannot take the role:
+## the wrong kind, a boss, a champion, an ally, or a role already. A Warden is an elite brute: one that was not an elite
+## gets an elite's life, size and damage (as spawn_foe gives them).
+func make_warden(i: int) -> bool:
+	if not _role_ok(i, Content.E.BRUTE): return false
+	if (sw.flags[i] & Swarm.F_ELITE) == 0:
+		sw.scale_hp(i, 5.0)
+		sw.rad[i] *= 1.35
+		sw.dmg[i] *= 1.4
+	sw.set_flags(i, sw.flags[i] | Swarm.F_ELITE | Swarm.F_WARDEN)
+	role_uids.append(sw.uid[i])
+	_threat_note("warden")
+	return true
+
+func make_mortar(i: int) -> bool:
+	if not _role_ok(i, Content.E.SPITTER): return false
+	sw.set_flags(i, sw.flags[i] | Swarm.F_MORTAR)
+	sw.set_ai(i, sw.ai_s[i], MORTAR_GAP)
+	role_uids.append(sw.uid[i])
+	_threat_note("mortar")
+	return true
+
+func make_firebrand(i: int) -> bool:
+	if not _role_ok(i, Content.E.CHARGER): return false
+	sw.set_flags(i, sw.flags[i] | Swarm.F_FIREBRAND)
+	role_uids.append(sw.uid[i])
+	_threat_note("firebrand")
+	return true
+
+## A Hunter: runner i runs to `waypoint` first (Swarm.step_move), then homes.
+func make_hunter(i: int, waypoint: Vector2) -> bool:
+	if not _role_ok(i, Content.E.RUNNER): return false
+	sw.set_flags(i, sw.flags[i] | Swarm.F_HUNTER)
+	sw.set_dir(i, waypoint)
+	sw.set_ai(i, 0, HUNT_T)
+	return true
+
+## A Hunter pack: HUNTER_N runners in a V whose point is just past the edge the hero walks toward (where it faces if it
+## stands), its arms trailing farther out; each runs to its place in the V around pp + move_dir * HUNTER_AHEAD, then homes.
+## A member that a lake or the arena would pull on screen is left out. Returns how many came.
+func spawn_hunters() -> int:
+	var md := vel.normalized() if vel.length() > 20.0 else face.normalized()
+	if md == Vector2.ZERO: md = front_dir
+	var side := md.orthogonal()
+	var apex := edge_point(md, 40.0)
+	var goal := pp + md * HUNTER_AHEAD
+	var made := 0
+	for k in HUNTER_N:
+		var rank := float((k + 1) / 2)
+		var off := (md * cos(HUNTER_HALF) + side * (sin(HUNTER_HALF) * (1.0 if k % 2 == 1 else -1.0))) * (HUNTER_SPACE * rank)
+		var p := _fit_point(apex + off)
+		if on_screen(p) or sw.full(): continue
+		var i := spawn_foe(Content.E.RUNNER, p, 0)
+		if i >= 0 and make_hunter(i, goal + off): made += 1
+	return made
+
+## Each tick, after the foes move: a Hunter pack when one is due, then the roles act: the Wardens' ward pulse, Mortar
+## volleys, Firebrand lines. Roles act whenever they exist (a Lockdown's Warden too); new roles and packs wait for threat_t.
+func _step_threats(dt: float) -> void:
+	if t >= _hunter_next and threat_open("hunter"):
+		_hunter_next = t + HUNTER_EVERY
+		if spawn_hunters() > 0: _threat_note("hunter")
+	if role_uids.is_empty():
+		return
+	_ward_t -= dt
+	var pulse := _ward_t <= 0.0
+	if pulse: _ward_t = WARD_PULSE
+	var k := role_uids.size() - 1
+	while k >= 0:
+		var u := role_uids[k]
+		var i := _role_index(u)
+		if i < 0:
+			var j := sw.index_of(u)
+			if j < 0 or j >= sw.n or sw.uid[j] != u:          # gone: forget it (one dying this tick is reaped first)
+				role_uids.remove_at(k)
+				_fire_from.erase(u)
+			k -= 1
+			continue
+		var f := sw.flags[i]
+		if (f & Swarm.F_WARDEN) != 0:
+			if pulse: _ward_pulse(i)
+		elif (f & Swarm.F_MORTAR) != 0:
+			if sw.ai_t[i] <= 0.0 and sw.freeze_t[i] <= 0.0 and on_screen(sw.pos[i]): _mortar_volley(i)     # R12
+		elif (f & Swarm.F_FIREBRAND) != 0:
+			_firebrand_step(i)
+		k -= 1
+
+## Warden wi wards every foe within WARD_R of it (not itself, other Wardens or bosses) for WARD_HOLD s.
+func _ward_pulse(wi: int) -> void:
+	var c := grid.query(sw.pos[wi], WARD_R, sw)
+	var res := grid.results
+	for q in c:
+		var j := res[q]
+		if j != wi and j < sw.n and (sw.flags[j] & Swarm.WARD_IMMUNE) == 0: sw.set_ward(j, WARD_HOLD)
+
+## A Mortar's volley: MORTAR_SHELLS circles MORTAR_R across, aimed at where the hero will be (pp + vel * MORTAR_LEAD) +-
+## MORTAR_SPREAD, drawn in toward the hero until they land on screen (R12); each bites once, when it arms (MORTAR_ARM).
+func _mortar_volley(i: int) -> void:
+	sw.set_ai(i, sw.ai_s[i], MORTAR_GAP)
+	sw.atk_t[i] = t                                   # animation feed: it attacks
+	var aim := pp + vel * MORTAR_LEAD
+	for k in MORTAR_SHELLS:
+		var at := aim + Vector2(rng.randf_range(-MORTAR_SPREAD, MORTAR_SPREAD), rng.randf_range(-MORTAR_SPREAD, MORTAR_SPREAD))
+		var g := 0
+		while not on_screen(at) and g < 12:
+			at = pp + (at - pp) * 0.8
+			g += 1
+		if not on_screen(at): at = pp
+		add_tele(0, at, MORTAR_R, MORTAR_ARM, 0.0, sw.dmg[i] * MORTAR_K, true, false, -1, Color(Content.WARN, 0.55), MORTAR_TAG)
+	_threat_note("volley")
+
+## A Firebrand's charge (Swarm.step_move: ai_s 2) runs from where it began to where it ends; then it leaves its line.
+func _firebrand_step(i: int) -> void:
+	var u := sw.uid[i]
+	if sw.ai_s[i] == 2:
+		if not _fire_from.has(u): _fire_from[u] = sw.pos[i]
+	elif _fire_from.has(u):
+		_fire_line(_fire_from[u], sw.pos[i], sw.dmg[i])
+		_fire_from.erase(u)
+
+## A burning line along a charge from a to b: anchored at b, where the charge stopped, pointing back along the path; made only
+## when b and the end nearer the hero are on screen (R6). It burns a hero in it when it arms and each tick after, and blocks:
+## a hero on the ground is pushed back out of it (_tele_block).
+func _fire_line(a: Vector2, b: Vector2, dmg: float) -> Tele:
+	var ln := a.distance_to(b)
+	if ln < 24.0: return null
+	var near_end := a if a.distance_squared_to(pp) < b.distance_squared_to(pp) else b
+	if not on_screen(b) or not on_screen(near_end): return null
+	var z := add_tele(2, b, 0.0, FIRE_ARM, FIRE_LIFE, dmg, true, false, Content.El.FIRE, Color(el(Content.El.FIRE), 0.5), FIRE_TAG)
+	z.dir = (a - b) / ln
+	z.length = ln
+	z.width = FIRE_W
+	z.tk = z.tick                                     # the first burning tick comes a tick after the arming bite
+	z.block = true
+	_threat_note("line")
+	return z
+
+## The closing seal (the Director makes one every 45-60 s): a ring centred where the hero stands, harmless while it arms
+## (SEAL_ARM, drawn), then for SEAL_LIFE s it shrinks from SEAL_R0 to SEAL_R1, its SEAL_BAND-wide band burning SEAL_PCT of
+## max life a second (dmg per 0.5 s tick, unscaled), never inside its SEAL_GAP-wide gap, which faces a random way.
+func add_seal() -> Tele:
+	var z := add_tele(1, pp, SEAL_R0, SEAL_ARM, SEAL_LIFE, 0.0, true, false, -1, Color(Content.WARN, 0.5), SEAL_TAG)
+	z.r2 = SEAL_R0 - SEAL_BAND
+	z.tick = 0.5
+	z.tk = z.tick
+	z.dmg = max_hp * SEAL_PCT * z.tick
+	z.true_dmg = true
+	z.shrink = (SEAL_R0 - SEAL_R1) / SEAL_LIFE
+	z.gap_dir = Vector2.from_angle(rng.randf() * TAU)
+	z.gap_ang = SEAL_GAP
+	_threat_note("seal")
+	Sfx.play("tele_boss")
+	return z
+
+## Counts a threat in metrics.threats (the balance harness reads it); the first of each role in a run is named in a toast.
+func _threat_note(id: String) -> void:
+	var m: Dictionary = metrics.threats
+	m[id] = int(m.get(id, 0)) + 1
+	if int(m[id]) == 1 and THREAT_NOTE.has(id): toast.emit(THREAT_NOTE[id], Content.WARN)
 
 # ================================================================= foes
 var _shots_req: Array = []
@@ -1885,6 +2157,7 @@ func hit(i: int, dmg: float, em: int, kdir: Vector2, kb: float, depth: int) -> v
 	if bt > 0.0: dmg *= 1.0 + bt
 	if (f & (Swarm.F_BOSS | Swarm.F_RIFTG)) != 0 and bosses.exposed(sw.uid[i]):
 		dmg *= 1.3                                  # a tyrant recovering from a cleave or slam (Bosses)
+	dmg *= sw.ward_mul(i)                           # inside a Warden's ward: x Swarm.WARD_TAKEN (never a boss)
 	var absorbed := sw.take(i, dmg)
 	metrics.dmg_dealt += dmg
 	if kb > 0.0 and (f & (Swarm.F_BOSS | Swarm.F_HERALD | Swarm.F_RIFTG)) == 0:
@@ -2162,7 +2435,7 @@ func _step_dots(dt: float) -> void:
 			continue
 		if sw.bleed[i] > 0.0 and sw.kb[i].length() > 60.0:
 			dps += sw.bleed[i] * 1.1        # bleeding foes being thrown around bleed twice as hard
-		var d := dps * scale
+		var d := dps * scale * sw.ward_mul(i)
 		sw.take(i, d)
 		# tiny ticks (< 3 damage and < 2% of the foe's life) are pure noise on screen
 		if d >= 3.0 or d >= sw.mhp[i] * 0.02:
@@ -2364,7 +2637,11 @@ func add_tele(shape: int, at: Vector2, r: float, arm: float, life: float, dmg: f
 func tele_contains(z: Tele, p: Vector2, pad: float) -> bool:
 	match z.shape:
 		0: return p.distance_to(z.pos) < z.r + pad
-		1: var d := p.distance_to(z.pos); return d < z.r + pad and d > z.r2 - pad
+		1:
+			var v1 := p - z.pos
+			var d := v1.length()
+			if d >= z.r + pad or d <= z.r2 - pad: return false
+			return z.gap_ang <= 0.0 or d < 0.001 or absf(v1.angle_to(z.gap_dir)) >= z.gap_ang * 0.5    # no harm inside the gap
 		2:
 			var a := z.pos
 			var b := z.pos + z.dir * z.length
@@ -2388,12 +2665,17 @@ func _step_teles(dt: float) -> void:
 				_tele_bite(z)
 				if z.life <= 0.0: z.done = true
 		else:
+			if z.shrink != 0.0:
+				var sh := z.shrink * clampf(z.life, 0.0, dt)      # never past where its life ends
+				z.r -= sh
+				z.r2 = maxf(0.0, z.r2 - sh)
 			z.life -= dt
 			z.tk -= dt
 			if z.tk <= 0.0:
 				z.tk = z.tick
 				_tele_bite(z)
 			if z.life <= 0.0: z.done = true
+		if z.block and z.arm <= 0.0 and not z.done: _tele_block(z)
 		if z.done:
 			teles[k] = teles[teles.size() - 1]
 			teles.pop_back()
@@ -2402,7 +2684,7 @@ func _step_teles(dt: float) -> void:
 
 func _tele_bite(z: Tele) -> void:
 	if z.hostile and jump_t <= 0.0 and tele_contains(z, pp, 8.0):     # ground hazards miss a hero in the air
-		hurt_player(z.dmg, z.tag)
+		hurt_player(z.dmg, z.tag, not z.true_dmg)
 	if z.friendly:
 		var reach := z.r if z.shape != 2 else z.length
 		var c := grid.query(z.pos, reach, sw)
@@ -2411,9 +2693,27 @@ func _tele_bite(z: Tele) -> void:
 			var i := hl[q]
 			if i < sw.n and (sw.flags[i] & Swarm.F_ALLY) == 0 and tele_contains(z, sw.pos[i], sw.rad[i]):
 				hit(i, z.dmg, (1 << z.el) if z.el >= 0 else 0, (sw.pos[i] - z.pos).normalized(), 60.0, 0)
-	if z.arm_max > 0.05 and z.life <= 0.0:       # one-shot slams leave a mark
+	if z.arm_max > 0.05 and z.life <= 0.0 and z.gap_ang <= 0.0 and not z.block:     # one-shot slams leave a mark (a seal or flames just fade)
 		_burst(z.pos, z.col, 12, 220.0)
 		shake = minf(1.0, shake + 0.25)
+
+## A blocking line (a Firebrand's flames), once armed: a hero on the ground in it, body included, is put back out on the side
+## it stands on (the side it came from if it stands on the middle line), and keeps no walking speed into it.
+func _tele_block(z: Tele) -> void:
+	if jump_t > 0.0 or z.shape != 2:
+		return
+	var ab := z.dir * z.length
+	var c := z.pos + ab * clampf((pp - z.pos).dot(ab) / maxf(1.0, ab.length_squared()), 0.0, 1.0)
+	var v := pp - c
+	var need := z.width * 0.5 + HERO_R
+	var d := v.length()
+	if d >= need:
+		return
+	var out := v / d if d > 0.5 else (prev_pp - c).normalized()
+	if out == Vector2.ZERO: out = z.dir.orthogonal()
+	var q := c + out * (need + 0.5)
+	pp = terrain.move(pp, q, HERO_R) if terrain != null else q
+	if vel.dot(out) < 0.0: vel -= out * vel.dot(out)
 
 # ================================================================= pickups & gems
 func add_gem(at: Vector2, v: float) -> void:

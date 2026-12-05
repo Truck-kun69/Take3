@@ -2,7 +2,7 @@
 """report.py <dir>: summarise the jsonl rows tools/balance/run_matrix.sh wrote (build/balance/<tag>/s*.jsonl).
 
 Per profile x act x torment: wins/n, median death time, share of deaths after 300 s, median boss fight (won runs),
-median onscreen / cap, worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals. Plain stdlib.
+median onscreen / cap, median near / cap (foes within the view radius, sampled with onscreen), worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals. Plain stdlib.
 """
 import glob
 import json
@@ -26,11 +26,12 @@ def cell(rs):
     fights = [r["boss_fight"] for r in rs if r["won"] and r["boss_fight"] > 0]
     # median onscreen per run (samples from t >= 180), over the run's own foe cap; then the median over runs
     ratios = [S.median(r["onscreen"]) / r["foe_cap"] for r in rs if r.get("onscreen") and r.get("foe_cap")]
+    near = [S.median(r["near"]) / r["foe_cap"] for r in rs if r.get("near") and r.get("foe_cap")]
     low = [r["onscreen_low_s"] for r in rs if "onscreen_low_s" in r and r["t"] >= 240]   # never sampled below that
     return {
         "n": n, "wins": wins, "death_t": med(deaths),
         "late": (late / len(deaths)) if deaths else None,
-        "fight": med(fights), "ratio": med(ratios), "low": max(low) if low else None,
+        "fight": med(fights), "ratio": med(ratios), "near": med(near), "low": max(low) if low else None,
         "nd": len(deaths), "nf": len(fights),
         "kills": med([r["kills"] for r in rs if "kills" in r]),
         "blvl": med([r["boss_lvl"] for r in rs if r.get("boss_lvl", 0) > 0]),
@@ -38,10 +39,10 @@ def cell(rs):
 
 
 def line(label, c):
-    return "| %s | %d/%d | %s | %s | %s | %s | %s | %s | %s |" % (
+    return "| %s | %d/%d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
         label, c["wins"], c["n"], fmt(c["death_t"]),
         "-" if c["late"] is None else "%.0f%% (%d)" % (100 * c["late"], c["nd"]),
-        fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["low"]), fmt(c["kills"]), fmt(c["blvl"]))
+        fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["near"], "%.2f"), fmt(c["low"]), fmt(c["kills"]), fmt(c["blvl"]))
 
 
 def main():
@@ -57,8 +58,8 @@ def main():
         if not any(r["prof"] == prof for r in rows):
             continue
         print("\n### Profile: %s\n" % prof)
-        print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s | median kills | median boss lvl |")
-        print("|---|---|---|---|---|---|---|---|---|")
+        print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median near / cap | worst onscreen_low_s | median kills | median boss lvl |")
+        print("|---|---|---|---|---|---|---|---|---|---|")
         for act in range(5):
             for tm in range(3):
                 rs = [r for r in rows if r["prof"] == prof and r["act"] == act and r["torment"] == tm]

@@ -79,6 +79,7 @@ func _draw() -> void:
 	var w := view.w
 	var vs := get_viewport_rect().size
 	var on := Rect2(Vector2(-60, -60), vs + Vector2(120, 120))
+	if not w.role_uids.is_empty(): _wards(w)
 	# loot labels (PoE style). Only magic+ items and rare drops get plates, to keep the screen clean.
 	for e in _loot:
 		var pk: Dictionary = e[0]
@@ -131,6 +132,36 @@ func _draw() -> void:
 		col.a = 1.0 - maxf(0.0, k - 0.55) * 2.2
 		var pop := 1.0 + (0.45 * (1.0 - minf(1.0, k * 7.0)) if e.tier == 1 else 0.15 * (1.0 - minf(1.0, k * 8.0)))
 		_text(sp5, txt, col, int(size * pop), 6 if e.tier == 1 else 5, f_name if e.tier == 3 else font)
+
+## The Wardens' wards: a ring at the ward's reach around each Warden and a link to each foe it shields, in the
+## telegraphs' warning colour. Steady (no pulse), so it reads the same with reduced flashing.
+const WARD_SEG := 48
+var _ring := PackedVector2Array()
+func _wards(w: World) -> void:
+	var sw := w.sw
+	var reach := World.WARD_R + 900.0
+	var col := Color(Content.WARN, 0.85)
+	var link := Color(Content.WARN, 0.6)
+	_ring.resize(WARD_SEG + 1)
+	for u in w.role_uids:
+		var wi := sw.index_of(u)
+		if wi < 0 or wi >= sw.n or sw.uid[wi] != u or (sw.flags[wi] & Swarm.F_WARDEN) == 0: continue
+		var c := view.lerp_pos(sw.prev[wi], sw.pos[wi])
+		if c.distance_squared_to(w.pp) > reach * reach: continue
+		Diag.first("ward ring")
+		for k in WARD_SEG + 1:
+			var a := TAU * k / WARD_SEG
+			_ring[k] = view.to_screen(c + Vector2(cos(a), sin(a)) * World.WARD_R, 3.0)
+		draw_polyline(_ring, col, 2.5, true)
+		var cs := view.to_screen(c, sw.rad[wi] * 1.6)
+		var r2 := (World.WARD_R + 40.0) * (World.WARD_R + 40.0)
+		for j in sw.n:
+			if sw.ward_t[j] <= 0.0 or j == wi or (sw.flags[j] & Swarm.WARD_IMMUNE) != 0: continue
+			var q := view.lerp_pos(sw.prev[j], sw.pos[j])
+			if q.distance_squared_to(c) > r2: continue
+			var qs := view.to_screen(q, sw.rad[j] * 1.2)
+			draw_line(cs, qs, link, 1.5, true)
+			draw_circle(qs, 3.0, link)
 
 func _rebuild_plates() -> void:
 	var w := view.w

@@ -55,6 +55,8 @@ var decal_mat: ShaderMaterial
 var decal_top_mat: ShaderMaterial      # hostile zones: decal_top.gdshader, over bodies and props
 var decals: Array[MeshInstance3D] = []
 var _decal_used := 0
+var _decal_gap := PackedFloat32Array()      # per pool slot: the gap and calm uniforms last set (set only when they change)
+var _decal_calm := PackedFloat32Array()
 var marks_mm: MultiMeshInstance3D
 var _marks: Array = []          # [pos, rot, size, kind]
 var _mark_head := 0
@@ -178,6 +180,8 @@ void fragment() {
 		d.visible = false
 		add_child(d)
 		decals.append(d)
+	_decal_gap.resize(DECAL_POOL)
+	_decal_calm.resize(DECAL_POOL)
 	var mm_mat := ShaderMaterial.new()
 	var ms := Shader.new()
 	ms.code = """shader_type spatial;
@@ -381,7 +385,7 @@ func _consume_feed() -> void:
 				for i in 10:
 					_spark(Vector3(f.pos.x, g3 + 18.0, f.pos.y), Vector3(randf_range(-1, 1), randf_range(0.2, 1.2), randf_range(-1, 1)) * 300.0, f.col.lightened(0.3), randf_range(0.15, 0.3), randf_range(2.0, 3.5))
 	for z in w.teles:
-		if z.arm > 0.0 and z.arm <= 0.05 and z.col.a > 0.01 and z.hostile:
+		if z.arm > 0.0 and z.arm <= 0.05 and z.col.a > 0.01 and z.hostile and z.gap_ang <= 0.0:     # (not the seal: it lands nowhere)
 			_mark(z.pos, z.r * 0.8 if z.shape == 0 else 40.0, 2)
 			add_light(Vector3(z.pos.x, view.ground_y(z.pos) + 30.0, z.pos.y), z.col, 4.0, z.r * 2.5 + 60.0, 0.3)
 			for i in 10:
@@ -803,9 +807,12 @@ func _lightning() -> void:
 
 # ================================================================= ground decals
 ## top: a hostile zone, drawn over the bodies and props standing in it (decal_top_mat), not under them.
-func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, y: float = 0.6, top: bool = false) -> void:
+## gap: a ring's gap, half-angle in radians around the basis' x axis (0 none); calm: 1 holds its pulse steady.
+func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, y: float = 0.6, top: bool = false,
+		gap: float = 0.0, calm: float = 0.0) -> void:
 	if _decal_used >= DECAL_POOL: return
-	var d := decals[_decal_used]
+	var slot := _decal_used
+	var d := decals[slot]
 	_decal_used += 1
 	Diag.first("decal kind %d" % int(kind))
 	d.visible = true
@@ -817,6 +824,12 @@ func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: flo
 	d.set_instance_shader_parameter("prog", prog)
 	d.set_instance_shader_parameter("inner", inner)
 	d.set_instance_shader_parameter("hatch", 1.0 if hatch else 0.0)
+	if _decal_gap[slot] != gap:
+		_decal_gap[slot] = gap
+		d.set_instance_shader_parameter("gap", gap)
+	if _decal_calm[slot] != calm:
+		_decal_calm[slot] = calm
+		d.set_instance_shader_parameter("calm", calm)
 
 func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, top: bool = false) -> void:
 	_decal(pos, Basis().scaled(Vector3(r, 1, r)), kind, col, prog, inner, hatch, 0.6, top)
@@ -839,6 +852,7 @@ func _decals() -> void:
 		_circle(w.pp, HERO_RING_R, 1, Color(rc.r, rc.g, rc.b, 0.85), 1.0, 0.8, false, true)
 	if w.arena_r > 0.0:
 		_circle(Vector2.ZERO, w.arena_r + 20.0, 1, Color(0.75, 0.5, 1.0, 0.8), 1.0, w.arena_r / (w.arena_r + 20.0))
+	var calm := 1.0 if bool(Save.opt("reduce_flash")) else 0.0
 	for z in w.teles:
 		if z.col.a <= 0.01: continue
 		var prog := 1.0 - clampf(z.arm / z.arm_max, 0.0, 1.0) if z.arm > 0.0 else 1.0
@@ -851,7 +865,12 @@ func _decals() -> void:
 				else:                                          # your own consecrated / burning ground
 					_circle(z.pos, z.r, 5, Color(c.r, c.g, c.b, 0.22), 1.0)
 					_circle(z.pos, z.r, 1, Color(c.r, c.g, c.b, 0.5), 1.0, 0.97)
-			1: _circle(z.pos, z.r, 1, c, prog, z.r2 / z.r, false, z.hostile)
+			1:
+				if z.gap_ang > 0.0:                           # the closing seal: the quad turned so its x axis runs through the gap
+					var g3 := Vector3(z.gap_dir.x, 0, z.gap_dir.y)
+					_decal(z.pos, Basis(g3 * z.r, Vector3.UP, g3.cross(Vector3.UP) * z.r), 1, c, prog, z.r2 / z.r, false, 0.6, z.hostile, z.gap_ang * 0.5, calm)
+				else:
+					_circle(z.pos, z.r, 1, c, prog, z.r2 / z.r, false, z.hostile)
 			2:
 				var d := Vector3(z.dir.x, 0, z.dir.y)
 				var half := z.length * 0.5
