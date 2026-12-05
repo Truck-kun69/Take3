@@ -22,6 +22,11 @@ func _ready() -> void:
 	sv.path = "user://bal_%d.json" % OS.get_process_id()
 	sv.data = sv.defaults()
 	sv.data.options.sound = false
+	var prof_arg := 6 if String(a[1]) == "matrix" else 7 if String(a[1]) == "one" else -1
+	if prof_arg > 0 and a.size() > prof_arg and not FileAccess.file_exists(String(a[prof_arg])):
+		printerr("bal_sim: profile not found: ", a[prof_arg])
+		get_tree().quit(1)
+		return
 	match String(a[1]):
 		"matrix": _matrix(a)
 		"fresh1": _fresh1(a)
@@ -33,6 +38,9 @@ func _ready() -> void:
 
 static func load_prof(p: String) -> Dictionary:
 	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		printerr("bal_sim: cannot read profile ", p)
+		return {}
 	var d: Dictionary = str_to_var(f.get_as_text())
 	f.close()
 	return d
@@ -40,6 +48,10 @@ static func load_prof(p: String) -> Dictionary:
 func _emit(path: String, r: Dictionary) -> void:
 	var f := FileAccess.open(path, FileAccess.READ_WRITE) if FileAccess.file_exists(path) else FileAccess.open(path, FileAccess.WRITE)
 	f.seek_end()
+	if f.get_position() > 0:
+		f.seek(f.get_position() - 1)
+		var last := f.get_8()
+		if last != 10: f.store_8(10)      # end a half-written last line so this row starts on its own line
 	f.store_line(JSON.stringify(r))
 	f.close()
 	print("ROW ", JSON.stringify(r).left(400))
@@ -152,7 +164,9 @@ func _matrix(a: PackedStringArray) -> void:
 		while not fa.eof_reached():
 			var ln := fa.get_line()
 			if ln == "": continue
-			var o: Dictionary = JSON.parse_string(ln)
+			var js := JSON.new()
+			if js.parse(ln) != OK or not (js.data is Dictionary): continue      # a half-written last line from a killed shard
+			var o: Dictionary = js.data
 			done["%s|%d|%d|%d" % [o.prof, int(o.act), int(o.torment), int(o.mseed)]] = true
 		fa.close()
 	var todo: Array = []

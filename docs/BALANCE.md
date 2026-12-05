@@ -11,7 +11,7 @@ baseline is 45 mid and 27 fresh runs. Columns: `wins/n`; median time of the lost
 (count of deaths in brackets); median length of the Tyrant fight in won runs; median onscreen / cap, where onscreen is the
 live foes within `view_r` of the hero sampled once per sim second from t = 180 (a stand-in until `World.on_screen`
 exists) and cap is `World.foe_cap()`; worst `onscreen_low_s`, the longest run of consecutive seconds under 25 onscreen
-foes after t = 240. "-" means no such runs (no deaths, no won fights, or the run ended before t = 180).
+foes after t = 240. "-" means no such runs: no deaths (a run that hit the 900 s cap is not a death), no won fights, a run that ended before t = 180 (onscreen), or before t = 240 (onscreen_low_s: never sampled, not zero).
 
 72 runs (45 mid, 27 fresh)
 
@@ -41,18 +41,29 @@ foes after t = 240. "-" means no such runs (no deaths, no won fights, or the run
 | act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s |
 |---|---|---|---|---|---|---|
 | A1 T0 | 2/3 | 379 | 100% (1) | 29.8 | 0.19 | 40 |
-| A1 T1 | 0/3 | 98 | 0% (3) | - | - | 0 |
+| A1 T1 | 0/3 | 98 | 0% (3) | - | - | - |
 | A1 T2 | 0/3 | 170 | 33% (3) | - | 0.24 | 0 |
-| A2 T0 | 0/3 | 142 | 0% (3) | - | 0.80 | 0 |
-| A2 T1 | 0/3 | 36 | 0% (3) | - | - | 0 |
-| A2 T2 | 0/3 | 41 | 0% (3) | - | - | 0 |
-| A3 T0 | 0/1 | 91 | 0% (1) | - | - | 0 |
-| A3 T1 | 0/1 | 38 | 0% (1) | - | - | 0 |
-| A3 T2 | 0/1 | 55 | 0% (1) | - | - | 0 |
-| A4 T0 | 0/1 | 66 | 0% (1) | - | - | 0 |
-| A4 T1 | 0/1 | 26 | 0% (1) | - | - | 0 |
-| A4 T2 | 0/1 | 37 | 0% (1) | - | - | 0 |
-| A5 T0 | 0/1 | 62 | 0% (1) | - | - | 0 |
-| A5 T1 | 0/1 | 116 | 0% (1) | - | - | 0 |
-| A5 T2 | 0/1 | 31 | 0% (1) | - | - | 0 |
+| A2 T0 | 0/3 | 142 | 0% (3) | - | 0.80 | - |
+| A2 T1 | 0/3 | 36 | 0% (3) | - | - | - |
+| A2 T2 | 0/3 | 41 | 0% (3) | - | - | - |
+| A3 T0 | 0/1 | 91 | 0% (1) | - | - | - |
+| A3 T1 | 0/1 | 38 | 0% (1) | - | - | - |
+| A3 T2 | 0/1 | 55 | 0% (1) | - | - | - |
+| A4 T0 | 0/1 | 66 | 0% (1) | - | - | - |
+| A4 T1 | 0/1 | 26 | 0% (1) | - | - | - |
+| A4 T2 | 0/1 | 37 | 0% (1) | - | - | - |
+| A5 T0 | 0/1 | 62 | 0% (1) | - | - | - |
+| A5 T1 | 0/1 | 116 | 0% (1) | - | - | - |
+| A5 T2 | 0/1 | 31 | 0% (1) | - | - | - |
 | **total** | 2/27 | 62 | 8% (25) | 29.8 | 0.24 | 40 |
+
+### First run, 16 seeds (fresh1)
+
+A newcomer's first run: a fresh profile, Act I, Normal, seeds 0-15 (hero = seed % 4). Run
+`tools/balance/run_fresh1.sh fresh1 4 16` and `python3 tools/balance/report.py build/balance/fresh1`. This is the
+"new profile, Act I at Normal, within one win of 0.11.8" reference.
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s |
+|---|---|---|---|---|---|---|
+| A1 T0 | 9/16 | 408 | 71% (7) | 22.2 | 0.18 | 39 |
+| **total** | 9/16 | 408 | 71% (7) | 22.2 | 0.18 | 39 |

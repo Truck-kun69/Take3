@@ -21,12 +21,12 @@ def fmt(x, spec="%.0f"):
 def cell(rs):
     n = len(rs)
     wins = sum(1 for r in rs if r["won"])
-    deaths = [r["t"] for r in rs if not r["won"]]
+    deaths = [r["t"] for r in rs if not r["won"] and not r.get("timeout")]   # a run that hit the cap is neither
     late = sum(1 for t in deaths if t > 300)
     fights = [r["boss_fight"] for r in rs if r["won"] and r["boss_fight"] > 0]
     # median onscreen per run (samples from t >= 180), over the run's own foe cap; then the median over runs
     ratios = [S.median(r["onscreen"]) / r["foe_cap"] for r in rs if r.get("onscreen") and r.get("foe_cap")]
-    low = [r["onscreen_low_s"] for r in rs if "onscreen_low_s" in r]
+    low = [r["onscreen_low_s"] for r in rs if "onscreen_low_s" in r and r["t"] >= 240]   # never sampled below that
     return {
         "n": n, "wins": wins, "death_t": med(deaths),
         "late": (late / len(deaths)) if deaths else None,
@@ -43,9 +43,17 @@ def line(label, c):
 
 
 def main():
-    rows = [json.loads(l) for f in sorted(glob.glob(sys.argv[1] + "/s*.jsonl")) for l in open(f) if l.strip()]
+    rows = []
+    for f in sorted(glob.glob(sys.argv[1] + "/s*.jsonl")):
+        for l in open(f):
+            try:
+                rows.append(json.loads(l))
+            except ValueError:
+                pass      # a half-written line from a killed shard
     print("%d runs (%d mid, %d fresh)" % (len(rows), sum(r["prof"] == "mid" for r in rows), sum(r["prof"] == "fresh" for r in rows)))
     for prof in ("mid", "fresh"):
+        if not any(r["prof"] == prof for r in rows):
+            continue
         print("\n### Profile: %s\n" % prof)
         print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s |")
         print("|---|---|---|---|---|---|---|")
