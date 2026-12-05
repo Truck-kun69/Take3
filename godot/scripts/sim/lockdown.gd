@@ -93,7 +93,9 @@ func start(w: World) -> bool:
 func step(w: World, dt: float) -> void:
 	if w.boss_spawned:                                   # R35: the boss ends a running Lockdown (no chest) and its calm;
 		calm = 0.0                                       # R36: and drops any still to come
-		if active: _time_out(w)
+		if active:                                       # a timeout, but quietly: the boss's nameplate keeps the banner
+			timed_out += 1
+			stop(w, false)
 		if _next >= 0:
 			dropped += maxi(0, w.lockdown_times().size() - _next)
 			_next = -1

@@ -30,6 +30,11 @@ var _pending_drops: Array = []     # [time, pos, kind, data]
 var whisper_t := 60.0              # next Whisperer appearance (run time)
 var whispers := 0                  # appearances this run
 const WHISPER_MAX := 3
+# R37: while World.spawner_paused() (a Lockdown and its calm) no event, Rift Gate or Whisperer opens; each is held at least
+# this long after the last paused tick, so after it they come one at a time, 3 s apart (a banner shows 2.8 s, Hud.show_banner)
+const RESUME_EVENT := 3.0
+const RESUME_GATE := 6.0
+const RESUME_WHISPER := 9.0
 var gate_t := 55.0                 # next Rift Gate (bank-or-push)
 var seal_t := -1.0                 # the next closing seal may come at this run time (World.add_seal; < 0: not set yet)
 const SEAL_FIRST := Vector2(20.0, 40.0)   # the first comes this long after threat_t (R30)
@@ -77,6 +82,10 @@ func step(dt: float) -> void:
 			if phase_t > 10.0: _phase(Phase.RELAX)
 		Phase.RELAX:
 			if phase_t > 12.0: _phase(Phase.BUILD)
+	if w.spawner_paused():                  # R37: nothing opens outside the sealed ring; staggered after it
+		next_t = maxf(next_t, w.t + RESUME_EVENT)
+		gate_t = maxf(gate_t, w.t + RESUME_GATE)
+		whisper_t = maxf(whisper_t, w.t + RESUME_WHISPER)
 	if w.mode != "pinnacle":
 		if w.t >= next_t and active.size() < max_concurrent() and phase != Phase.PEAK:
 			var id := pick()

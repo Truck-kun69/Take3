@@ -4662,6 +4662,21 @@ func _lockdown_tests() -> void:
 		wb2._spawn(DT)
 	ok(wb2.boss_spawned and not wb2.lockdown.active and wb2.lockdown.timed_out == 1 and wb2.picks.filter(func(p): return p.k == "item").is_empty() and _tagged(wb2).is_empty(),
 		"R35: a Lockdown still running when the boss comes stops as a timeout, no chest")
+	# fix round 1: the boss ends a running Lockdown quietly: its nameplate stays the last banner (no "The seal fades" over it),
+	# whether the boss comes mid-Lockdown or on the very tick a Lockdown forced at 405 would run out (R36)
+	for t0 in [470.0, 405.0]:
+		var wbb := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 96}, t0)
+		wbb.terrain = null
+		var said: Array = []
+		wbb.banner.connect(func(tt: String, _s: String, _c: Color) -> void: said.append(tt))
+		wbb.lockdown.start(wbb)
+		while wbb.t < 482.0:
+			wbb.t += DT
+			wbb.lockdown.step(wbb, DT)
+			wbb._spawn(DT)
+		var boss_name := String(Story.act(1).boss_name)
+		ok(wbb.boss_spawned and not wbb.lockdown.active and wbb.lockdown.timed_out == 1 and not said.is_empty() and said[-1] == boss_name,
+			"the boss over a Lockdown started at %.0f: it ends as a timeout and the boss's nameplate is the last banner (%s)" % [t0, str(said.slice(maxi(0, said.size() - 2)))])
 
 	# ---- R33 / R36: postponed 10 s while a Rift Champion lives, a seal closes, or the Whisperer or a Rift Gate is open, never
 	# past STAGE_TIME - 75 (405): there a champion or a seal no longer stops it, an open Whisperer or Rift Gate drops it
@@ -4770,6 +4785,53 @@ func _lockdown_tests() -> void:
 		wwh.t += DT
 		wwh.lockdown.step(wwh, DT)
 	ok(held_whisper and wwh.lockdown.active, "the Whisperer waiting puts it off 10 s too (held at 275: %s, started by 281: %s)" % [str(held_whisper), str(wwh.lockdown.active)])
+
+	# ---- R37: no Director event, Rift Gate or Whisperer opens during a Lockdown or its calm (outside the sealed ring); after
+	# it they come back one at a time, each on its own tick and its banner clear of the last
+	var wev := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 97}, 300.0)
+	var ev_said: Array = []                                           # banner titles; their times are noted in the loop below
+	wev.banner.connect(func(tt: String, _s: String, _c: Color) -> void: ev_said.append(tt))
+	wev.lockdown.start(wev)
+	var D := wev.director
+	D.phase = Director.Phase.BUILD
+	D.next_t = 300.0                                                   # an event, a Rift Gate and the Whisperer all due now
+	D.gate_t = 300.0
+	D.whisper_t = 300.0
+	var opened_in := 0
+	for k in 600:                                                      # 10 s of the Lockdown, then it is broken
+		wev.t += DT
+		wev.lockdown.step(wev, DT)
+		D.phase_t = 0.0
+		D.step(DT)
+		opened_in += D.active.size() + D.objects.filter(func(o): return o.kind == "gate" or o.kind == "whisper").size()
+	for k in 3:
+		_kill_wave(wev)
+		wev.lockdown.step(wev, DT)
+	var t_resume := -1.0
+	var t_ev := -1.0
+	var t_gate := -1.0
+	var t_wh := -1.0
+	ev_said.clear()
+	var ban_t: Array = []
+	while wev.t < 340.0:
+		wev.t += DT
+		wev.lockdown.step(wev, DT)
+		D.phase_t = 0.0
+		var said_n := ev_said.size()
+		D.step(DT)
+		for k in ev_said.size() - said_n: ban_t.append(wev.t)
+		if t_resume < 0.0 and not wev.spawner_paused(): t_resume = wev.t
+		if wev.spawner_paused(): opened_in += D.active.size() + D.objects.filter(func(o): return o.kind == "gate" or o.kind == "whisper").size()
+		if t_ev < 0.0 and not D.active.is_empty(): t_ev = wev.t
+		if t_gate < 0.0 and D.objects.any(func(o): return o.kind == "gate"): t_gate = wev.t
+		if t_wh < 0.0 and D.objects.any(func(o): return o.kind == "whisper"): t_wh = wev.t
+	var ticks := [t_ev, t_gate, t_wh]
+	ticks.sort()
+	var ban_gap := 1.0e9
+	for k in range(1, ban_t.size()): ban_gap = minf(ban_gap, ban_t[k] - ban_t[k - 1])
+	ok(wev.lockdown.cleared == 1 and opened_in == 0 and t_resume > 0.0 and ticks[0] > t_resume and ticks[1] - ticks[0] >= 2.8 and ticks[2] - ticks[1] >= 2.8
+		and ban_t.size() >= 3 and ban_gap >= 2.8,
+		"R37: nothing opens during the Lockdown or its calm (%d); after it (%.1f) the event, Rift Gate and Whisperer come one at a time (%.2f, %.2f, %.2f), banners %.1f s apart or more" % [opened_in, t_resume, t_ev, t_gate, t_wh, ban_gap])
 
 	# ---- waves ignore foe_cap(): a screen at the cap still gets the whole wave (only a full swarm stops one)
 	var wf := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 89}, 300.0)
