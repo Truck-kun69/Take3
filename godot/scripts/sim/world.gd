@@ -919,13 +919,17 @@ const PACK_MIN := 6
 const PACK_MAX := 14
 const PACK_GAP := 1.5
 const AHEAD_SHARE := 0.3
-const PACK_SHARE := 0.8
+const PACK_SHARE := 0.8             # the share of the rate path's FOES that arrive in packs
+## The chance a rate-path unit is a pack, so that packs carry PACK_SHARE of the foes: s / (s + (1 - s) * mean pack size).
+const PACK_ROLL := PACK_SHARE / (PACK_SHARE + (1.0 - PACK_SHARE) * (PACK_MIN + PACK_MAX) * 0.5)
 const PACK_T := 120.0
 const KILL_TAU := 10.0
 const SUPPLY_MAX := 2.0             # the rate path never exceeds this x the clock rate (a perfect killer cannot run it away)
 var front_dir := Vector2.RIGHT      # where packs come from; turns 50-130 degrees every 20 s (seeded rng)
 var _front_t := PACK_T
 var _kill_rate := 0.0
+var supply_pack_foes := 0           # foes the rate path brought in as packs / as singles (the 80% share is tested on these)
+var supply_single_foes := 0
 var _pack_next := 0                 # pending rate-path unit: 0 none rolled, -1 a single foe, else a pack of that size
 var _floor_t := 0.0
 const STRAGGLE_SWEEP := 1.0         # a foe more than STRAGGLE_MARGIN outside the view at two sweeps in a row is moved ahead
@@ -958,7 +962,9 @@ func spawn_rate() -> float:
 	return r * Moon.spawn_mult(moon)
 
 func foe_cap() -> int:
-	return mini(mini(Swarm.CAP - 60, CAP_BASE + CAP_STEP * stage + (40 if mode == "rift" else 0)), Quality.foe_cap_limit())
+	var rift := 40 if mode == "rift" else 0
+	var c := (190 + stage * 25 + rift) if t < PACK_T else (CAP_BASE + CAP_STEP * stage + rift)      # before PACK_T: 0.11.8's cap
+	return mini(mini(Swarm.CAP - 60, c), Quality.foe_cap_limit())
 
 ## How many foes the screen should hold: nothing before PACK_T, then 40% of the cap rising to 85% over four minutes.
 func alive_target() -> int:
@@ -1029,16 +1035,16 @@ func _spawn(dt: float) -> void:
 	else:
 		_step_supply(dt)
 		_step_stragglers(dt)
-		# the rate path: PACK_SHARE of its supply arrives as packs, drawn from the accumulator, so the total
+		# the rate path: PACK_SHARE of its foes arrives as packs, drawn from the accumulator, so the total
 		# a second still equals spawn_rate()
 		while true:
 			if _pack_next == 0:
-				_pack_next = rng.randi_range(PACK_MIN, PACK_MAX) if rng.randf() < PACK_SHARE else -1
+				_pack_next = rng.randi_range(PACK_MIN, PACK_MAX) if rng.randf() < PACK_ROLL else -1
 			var need := float(maxi(_pack_next, 1))
 			if spawn_acc < need: break
 			spawn_acc -= need
-			if _pack_next > 0: spawn_pack(_pack_next, _roll_pack_dir())
-			elif sw.n < foe_cap(): spawn_foe(_pick_type())
+			if _pack_next > 0: supply_pack_foes += spawn_pack(_pack_next, _roll_pack_dir())
+			elif sw.n < foe_cap() and spawn_foe(_pick_type()) >= 0: supply_single_foes += 1
 			_pack_next = 0
 	if mode != "pinnacle" and not boss_spawned and t >= swarm_t:
 		swarm_t += 40.0

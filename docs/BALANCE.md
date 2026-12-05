@@ -59,12 +59,14 @@ foes after t = 240. "-" means no such runs: no deaths (a run that hit the 900 s 
 ## Task 3: kill-matched supply
 
 From t = 120 the spawn rate adds `kill_rate() * DEMAND_K` (before the phase multiplier), clamped to `SUPPLY_MAX` (2.0) x the
-clock rate; 80% of the rate path's supply arrives as packs of 6-14 from a front, an alive floor adds a pack every 1.5 s while
-under 40-85% of the cap, the cap is 240 + 40 per act (400 in Act V), and (R24) foes more than 160 outside the view at two
-sweeps a second apart are moved to a spot just past the edge ahead of the hero. Final run: `run_matrix.sh t3 4 3`, 72 runs.
+clock rate; packs of 6-14 carry 80% of the rate path's foes (a unit is a pack with probability 0.286, since a pack averages 10
+foes), an alive floor adds a pack every 1.5 s while under 40-85% of the cap, the cap is 240 + 40 per act (400 in Act V) from
+t = 120 (0.11.8's 190 + 25 per act before), and (R24) foes more than 160 outside the view at two sweeps a second apart are
+moved to a spot just past the edge ahead of the hero. Final run: `run_matrix.sh t3 4 3`, 72 runs.
 
 History (mid profile, median onscreen / cap, kills per run): the first attempt had no clamp and ran away (0.26, 7k to 1.5M kills,
-hero level 77-157, 70 of 72 rows); R23 clamped the rate (0.04, 9.3k kills, level 38); R24 added the straggler recycle (0.03, 9.4k kills, level 39).
+hero level 77-157, 70 of 72 rows); R23 clamped the rate (0.04, 9.3k kills, level 38); R24 added the straggler recycle (0.03, 9.4k
+kills, level 39); fix round 1 made packs carry 80% of the foes instead of 97.6% and kept the 0.11.8 cap before t = 120 (0.07, 9.5k kills, level 39).
 
 72 runs (45 mid, 27 fresh)
 
@@ -72,70 +74,68 @@ hero level 77-157, 70 of 72 rows); R23 clamped the rate (0.04, 9.3k kills, level
 
 | act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s | median kills | median boss lvl |
 |---|---|---|---|---|---|---|---|---|
-| A1 T0 | 3/3 | - | - | 7.5 | 0.03 | 71 | 9242 | 39 |
-| A1 T1 | 3/3 | - | - | 12.9 | 0.04 | 66 | 9038 | 38 |
-| A1 T2 | 3/3 | - | - | 9.4 | 0.07 | 62 | 8864 | 40 |
-| A2 T0 | 3/3 | - | - | 10.8 | 0.02 | 74 | 9419 | 41 |
-| A2 T1 | 3/3 | - | - | 28.5 | 0.02 | 85 | 9458 | 39 |
-| A2 T2 | 3/3 | - | - | 24.3 | 0.04 | 32 | 9625 | 39 |
-| A3 T0 | 3/3 | - | - | 8.8 | 0.03 | 130 | 8882 | 40 |
-| A3 T1 | 3/3 | - | - | 25.7 | 0.03 | 179 | 9786 | 39 |
-| A3 T2 | 3/3 | - | - | 22.5 | 0.04 | 49 | 9565 | 37 |
-| A4 T0 | 3/3 | - | - | 30.0 | 0.01 | 275 | 9385 | 38 |
-| A4 T1 | 3/3 | - | - | 15.9 | 0.10 | 76 | 9186 | 44 |
-| A4 T2 | 3/3 | - | - | 42.0 | 0.04 | 157 | 8965 | 35 |
-| A5 T0 | 3/3 | - | - | 13.3 | 0.03 | 169 | 9451 | 45 |
-| A5 T1 | 3/3 | - | - | 45.2 | 0.03 | 85 | 9676 | 37 |
-| A5 T2 | 2/3 | 208 | 0% (1) | 75.3 | 0.10 | 84 | 10017 | 40 |
-| **total** | 44/45 | 208 | 0% (1) | 18.0 | 0.03 | 275 | 9419 | 39 |
+| A1 T0 | 3/3 | - | - | 5.8 | 0.09 | 103 | 9459 | 44 |
+| A1 T1 | 3/3 | - | - | 11.9 | 0.06 | 101 | 9812 | 39 |
+| A1 T2 | 3/3 | - | - | 38.0 | 0.06 | 236 | 9430 | 39 |
+| A2 T0 | 2/3 | 336 | 100% (1) | 10.9 | 0.09 | 33 | 9622 | 44 |
+| A2 T1 | 3/3 | - | - | 16.5 | 0.06 | 256 | 9780 | 40 |
+| A2 T2 | 3/3 | - | - | 14.2 | 0.02 | 258 | 9224 | 38 |
+| A3 T0 | 3/3 | - | - | 9.5 | 0.05 | 49 | 9560 | 39 |
+| A3 T1 | 3/3 | - | - | 32.5 | 0.06 | 271 | 9551 | 41 |
+| A3 T2 | 3/3 | - | - | 35.5 | 0.07 | 254 | 9389 | 37 |
+| A4 T0 | 3/3 | - | - | 7.9 | 0.06 | 39 | 9655 | 38 |
+| A4 T1 | 3/3 | - | - | 29.5 | 0.26 | 62 | 8857 | 42 |
+| A4 T2 | 3/3 | - | - | 51.1 | 0.12 | 20 | 9983 | 36 |
+| A5 T0 | 3/3 | - | - | 27.4 | 0.07 | 71 | 9415 | 44 |
+| A5 T1 | 3/3 | - | - | 35.1 | 0.17 | 18 | 8955 | 39 |
+| A5 T2 | 3/3 | - | - | 26.3 | 0.09 | 128 | 9237 | 37 |
+| **total** | 44/45 | 336 | 100% (1) | 21.9 | 0.07 | 271 | 9459 | 39 |
 
 #### Profile: fresh
 
 | act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | worst onscreen_low_s | median kills | median boss lvl |
 |---|---|---|---|---|---|---|---|---|
-| A1 T0 | 0/3 | 357 | 67% (3) | - | 0.72 | 29 | 1524 | - |
-| A1 T1 | 1/3 | 247 | 50% (2) | 118.5 | 0.30 | 128 | 4223 | 23 |
-| A1 T2 | 0/3 | 190 | 0% (3) | - | 0.28 | - | 1239 | - |
-| A2 T0 | 1/3 | 55 | 0% (2) | 17.9 | 0.05 | 144 | 169 | 36 |
-| A2 T1 | 0/3 | 76 | 33% (3) | - | 0.00 | 104 | 158 | - |
+| A1 T0 | 2/3 | 382 | 100% (1) | 12.1 | 0.11 | 116 | 6707 | 36 |
+| A1 T1 | 0/3 | 397 | 67% (3) | - | 0.06 | 56 | 6485 | 35 |
+| A1 T2 | 1/3 | 193 | 50% (2) | 35.9 | 0.08 | 63 | 5448 | 41 |
+| A2 T0 | 1/3 | 55 | 0% (2) | 30.5 | 0.02 | 207 | 169 | 37 |
+| A2 T1 | 1/3 | 53 | 0% (2) | 25.4 | 0.02 | 197 | 158 | 42 |
 | A2 T2 | 0/3 | 36 | 0% (3) | - | - | - | 29 | - |
-| A3 T0 | 0/1 | 179 | 0% (1) | - | - | - | 862 | - |
+| A3 T0 | 0/1 | 203 | 0% (1) | - | 0.03 | - | 1367 | - |
 | A3 T1 | 0/1 | 42 | 0% (1) | - | - | - | 30 | - |
 | A3 T2 | 0/1 | 60 | 0% (1) | - | - | - | 48 | - |
-| A4 T0 | 0/1 | 294 | 0% (1) | - | 0.40 | 0 | 2237 | - |
+| A4 T0 | 1/1 | - | - | 55.5 | 0.38 | 4 | 8598 | 33 |
 | A4 T1 | 0/1 | 40 | 0% (1) | - | - | - | 31 | - |
 | A4 T2 | 0/1 | 37 | 0% (1) | - | - | - | 7 | - |
-| A5 T0 | 1/1 | - | - | 28.1 | 0.02 | 125 | 9682 | 35 |
+| A5 T0 | 0/1 | 146 | 0% (1) | - | - | - | 501 | - |
 | A5 T1 | 0/1 | 19 | 0% (1) | - | - | - | 2 | - |
 | A5 T2 | 0/1 | 20 | 0% (1) | - | - | - | 4 | - |
-| **total** | 3/27 | 66 | 17% (24) | 28.1 | 0.23 | 144 | 158 | 35 |
+| **total** | 6/27 | 43 | 19% (21) | 27.9 | 0.05 | 207 | 158 | 37 |
 
-Per act, mid profile, against the 0.11.8 baseline and the R23 run (onscreen / cap, worst onscreen_low_s, median kills, median
-boss level, wins, median boss fight):
+Per act, mid profile, against the 0.11.8 baseline and the previous run (onscreen / cap, worst onscreen_low_s, median kills,
+median boss level, wins, median boss fight):
 
-| act (mid, 3 torments x 3 seeds) | run | onscreen/cap | worst low s | kills | boss lvl | wins | boss fight s |
+| act | run | onscreen/cap | worst low s | kills | boss lvl | wins | boss fight s |
 |---|---|---|---|---|---|---|---|
 | A1 | 0.11.8 | 0.18 | 55 | 4406 | 31 | 9/9 | 12.7 |
-| A1 | R23 | 0.04 | 253 | 9281 | 40 | 9/9 | 13.6 |
 | A1 | R24 | 0.04 | 71 | 9038 | 39 | 9/9 | 9.4 |
+| A1 | fix 1 | 0.06 | 236 | 9459 | 40 | 9/9 | 11.9 |
 | A2 | 0.11.8 | 0.18 | 19 | 4235 | 30 | 8/9 | 25.5 |
-| A2 | R23 | 0.04 | 263 | 9443 | 38 | 9/9 | 18.5 |
 | A2 | R24 | 0.04 | 85 | 9458 | 39 | 9/9 | 18.6 |
+| A2 | fix 1 | 0.07 | 258 | 9622 | 39 | 8/9 | 15.3 |
 | A3 | 0.11.8 | 0.17 | 18 | 4513 | 30 | 8/9 | 38.1 |
-| A3 | R23 | 0.03 | 256 | 9352 | 38 | 9/9 | 18.9 |
 | A3 | R24 | 0.03 | 179 | 9359 | 39 | 9/9 | 18.6 |
+| A3 | fix 1 | 0.06 | 271 | 9551 | 38 | 9/9 | 29.0 |
 | A4 | 0.11.8 | 0.15 | 42 | 4349 | 30 | 8/9 | 32.5 |
-| A4 | R23 | 0.05 | 50 | 9269 | 38 | 8/9 | 33.8 |
 | A4 | R24 | 0.04 | 275 | 9186 | 37 | 9/9 | 23.8 |
+| A4 | fix 1 | 0.12 | 62 | 9655 | 37 | 9/9 | 29.5 |
 | A5 | 0.11.8 | 0.12 | 69 | 4341 | 29 | 8/9 | 45.9 |
-| A5 | R23 | 0.04 | 266 | 9352 | 37 | 9/9 | 27.6 |
 | A5 | R24 | 0.03 | 169 | 9662 | 40 | 8/9 | 37.0 |
+| A5 | fix 1 | 0.08 | 128 | 9237 | 39 | 9/9 | 33.2 |
 
-Summary: the supply no longer runs away (kills 2.1x the baseline, every act within 3x; level 39 against 30) but the 60%
-onscreen aim is not met: 0.03 against 0.17 at baseline. The straggler recycle did not move it. Probing a matrix run (Act V,
-seed 9052) showed few foes alive at all (13-135 of a 400 cap) with almost none beyond the margin: the bot kills them as fast as
-the clamped supply (about 2x the clock plus the floor packs) brings them in, so the cap and the stragglers do not bind.
-Constants were not tuned (R22).
+Summary: kills per run are 2.2x the baseline (every act within 3x) and the hero is level 39 at the Tyrant against 30. Median
+onscreen / cap is 0.07 against 0.17 at baseline: the 60% aim is not met. Few foes are alive at once (the bot kills them within a
+second or two of arriving, supply is about 2x the clock), so the cap does not bind. Constants were not tuned (R22).
 
 ### First run, 16 seeds (fresh1)
 

@@ -3775,14 +3775,20 @@ func _intensity_tests() -> void:
 	ok(max_burst <= 1 and wp.alive_target() == 0, "t < 120: foes arrive one at a time, no alive floor (max burst %d)" % max_burst)
 	# alive_target and the cap
 	var wc := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 23})
-	ok(wc.foe_cap() == 400, "Act V cap is 400 (%d)" % wc.foe_cap())
+	wc.t = 200.0
+	ok(wc.foe_cap() == 400, "Act V cap is 400 at t 200 (%d)" % wc.foe_cap())
 	wc.t = 60.0
+	ok(wc.foe_cap() == 290, "R28: Act V cap is the 0.11.8 290 at t 60 (%d)" % wc.foe_cap())
 	ok(wc.alive_target() == 0, "alive_target is 0 at t 60")
 	wc.t = 120.0
 	ok(wc.alive_target() == int(400 * 0.40), "alive_target is 40%% of the cap at t 120 (%d)" % wc.alive_target())
 	wc.t = 360.0
 	ok(wc.alive_target() == int(400 * 0.85), "alive_target is 85%% of the cap at t 360 (%d)" % wc.alive_target())
-	ok(_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 24}).foe_cap() == 240, "Act I cap is 240")
+	var w1 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 24})
+	w1.t = 200.0
+	ok(w1.foe_cap() == 240, "Act I cap is 240 at t 200")
+	w1.t = 60.0
+	ok(w1.foe_cap() == 190, "R28: Act I cap is the 0.11.8 190 at t 60 (%d)" % w1.foe_cap())
 	# spawn_pack: 10 foes around the point past the right edge, none on screen
 	var wq := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 25})
 	wq.terrain = null
@@ -3895,6 +3901,19 @@ func _intensity_tests() -> void:
 		for k in keep.size():
 			if wn.sw.pos[k] != keep[k]: moved_n += 1
 		ok(moved_n == 0, "stragglers: nothing moved in %s at t %.0f (%d moved)" % [cfg.mode, cfg.t, moved_n])
+	# R18: packs carry 80% of the rate path's supply (foes, not rolls)
+	var wm := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 34})
+	wm.terrain = null
+	wm.t = 400.0
+	wm.director.phase = Director.Phase.BUILD
+	wm.director.phase_t = 100.0
+	wm.boss_spawned = true
+	for k in 36000:                                               # 600 s: a 60 s window holds too few units for a +-0.05 share
+		wm.sw.n = 0
+		wm.director.phase_t = 100.0
+		wm._spawn(1.0 / 60.0)
+	var share := float(wm.supply_pack_foes) / float(maxi(1, wm.supply_pack_foes + wm.supply_single_foes))
+	ok(absf(share - 0.8) <= 0.05, "R18: packs carry %.3f of the foes over 600 s (%d pack, %d single), 0.80 +- 0.05" % [share, wm.supply_pack_foes, wm.supply_single_foes])
 	# the alive floor: below the target an extra pack every PACK_GAP s; none in Relax or once the boss is up
 	var wl := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 28})
 	wl.terrain = null
