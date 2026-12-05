@@ -51,6 +51,7 @@ func _ready() -> void:
 		await _fit_tests()
 		await _largest_scale_tests()
 		_intensity_tests()
+		await _lockdown_main_tests()
 		_perf_tests()
 		await _perf_view_tests()
 		await _stream_tests()
@@ -64,6 +65,7 @@ func _ready() -> void:
 		_look_art2_tests()
 	elif "intensity" in args:
 		_intensity_tests()
+		await _lockdown_main_tests()
 	elif "camp" in args:
 		_camp_tests()
 		_coach_tests()
@@ -3932,6 +3934,7 @@ func _intensity_tests() -> void:
 	wl._step_supply(0.01)
 	ok(n_build >= 6 and n_relax == 0 and wl.sw.n == 0, "alive floor: a pack in Build (%d), none in Relax (%d), none once the boss is up" % [n_build, n_relax])
 	_threat_tests()
+	_lockdown_tests()
 
 ## Foes alive carrying `flag`.
 func _flag_n(w: World, flag: int) -> int:
@@ -4342,6 +4345,7 @@ func _threat_tests() -> void:
 	wo.need = 1.0e12
 	wo.stats.set_source("test", [["invuln", "add", 1.0]])
 	wo.director.seal_t = 300.0                                              # a seal due at once (the first seal's delay is tested above)
+	wo.lockdown._next = 99                                                  # no Lockdown (it would hold the seal, R32)
 	for k in 7:
 		var a := TAU * k / 7.0
 		var oi := wo.spawn_foe(Content.E.SPITTER if k < 4 else Content.E.CHARGER, wo.pp + Vector2(cos(a), sin(a)) * (160.0 + 90.0 * k), 0)
@@ -4366,6 +4370,455 @@ func _threat_tests() -> void:
 			if not anchor_on: off_n += 1
 	ok(made[World.MORTAR_TAG] > 0 and made[World.FIRE_TAG] > 0 and made[World.SEAL_TAG] > 0 and off_n == 0,
 		"every role's telegraph is on screen when made: %d shells, %d burning lines, %d seals, %d off screen" % [made[World.MORTAR_TAG], made[World.FIRE_TAG], made[World.SEAL_TAG], off_n])
+
+## A world for a Lockdown test at run time t: both champions met, no event, Whisperer or Rift Gate to come, the schedule
+## spent (a test starts its own Lockdown), the hero invulnerable and never levelling.
+func _lock_world(cfg: Dictionary, t: float) -> World:
+	var w := _world(cfg)
+	w.t = t
+	w.champions_met = 2
+	w.director.next_t = 1.0e9
+	w.director.whisper_t = 1.0e9
+	w.director.gate_t = 1.0e9
+	w.lockdown._next = 99
+	w.need = 1.0e12
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	return w
+
+## Kills every foe of the current Lockdown wave (through hit and the reap, as a weapon would).
+func _kill_wave(w: World) -> int:
+	var n := 0
+	for i in w.sw.n:
+		if w.sw.tag[i] == Lockdown.FOE_TAG:
+			w.hit(i, 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
+			n += 1
+	w._reap()
+	return n
+
+func _tagged(w: World) -> Array[int]:
+	var out: Array[int] = []
+	for i in w.sw.n:
+		if w.sw.tag[i] == Lockdown.FOE_TAG and w.sw.hp[i] > 0.0: out.append(i)
+	return out
+
+## A walkable centre (body clear of props) with ground of terrain type `kind` where the ring's hold line (r - 10) and its
+## spawn circle (r - 30) fall in one direction: [centre, direction], or [] when the search finds none.
+func _lock_edge(w: World, rr: float, kind: int) -> Array:
+	var T := w.terrain
+	for ring in range(4, 30):
+		for k in ring * 6:
+			var c := Vector2.from_angle(TAU * k / (ring * 6)) * ring * 160.0
+			if not T.passable(c) or not T.props_clear(c, World.HERO_R): continue
+			for j in 24:
+				var d := Vector2.from_angle(TAU * j / 24.0)
+				var a := T.type_at(c + d * (rr - Lockdown.HOLD_IN))
+				var b := T.type_at(c + d * (rr - Lockdown.SPAWN_IN))
+				if a == kind and b == kind: return [c, d]
+	return []
+
+## Task 5 (spec C): Lockdowns, a ring sealed on the hero for three waves. The brief's checks, the one spawner switch (R32),
+## the calm (R14), the timer (R13), the schedule (R33, R35), walkable ground at a lake, lava, the void or a cliff (review
+## focus 3) and end_run's clean-up (review focus 1).
+func _lockdown_tests() -> void:
+	print("== mid-game intensity: Lockdowns")
+	const DT := 1.0 / 60.0
+	var titles: Array = []
+	# ---- when: Act I at 390, the other acts at 270 and 390; campaign (the Daily Rift too) and atlas only
+	var node := {"id": 0, "x": 0, "y": 0, "tier": 1, "biome": 1, "mods": [], "kind": "map", "done": false, "open": true}
+	var when := [[{"mode": "campaign", "stage": 1}, [270.0, 390.0]], [{"mode": "campaign", "stage": 4}, [270.0, 390.0]],
+		[{"mode": "campaign", "stage": 0}, [390.0]], [{"mode": "campaign", "stage": 0, "daily": true}, [390.0]],
+		[{"mode": "atlas", "node": node}, [270.0, 390.0]], [{"mode": "rift", "gr": 1}, []], [{"mode": "pinnacle", "stage": 4}, []]]
+	var when_bad := ""
+	for c in when:
+		var cfg: Dictionary = (c[0] as Dictionary).duplicate()
+		cfg["hero"] = 0
+		cfg["seed"] = 70
+		var wt := _world(cfg)
+		if wt.lockdown_times() != (c[1] as Array): when_bad += " %s/%d=%s" % [cfg.mode, wt.stage, str(wt.lockdown_times())]
+		if (c[1] as Array).is_empty():
+			wt.t = 300.0
+			if wt.lockdown.start(wt): when_bad += " %s started" % cfg.mode
+	ok(when_bad == "", "lockdown_times: Act II-V 270 and 390, Act I 390 (the daily too), atlas by its act, rift and pinnacle never and start() refuses there%s" % when_bad)
+	ok(Lockdown.ring_r(_poly(557.8, 313.8)) == 260.0 and Lockdown.ring_r(_poly(300, 650)) == 260.0 and absf(Lockdown.ring_r(_poly(520, 1100)) - 416.0) < 0.01
+		and absf(Lockdown.ring_r(PackedVector2Array([Vector2(-501, -330), Vector2(501, -330), Vector2(279, 227), Vector2(-279, 227)])) - 260.0) < 0.01,
+		"ring r: 0.8 x the polygon's short half extent, at least 260 (16:9 %.0f, portrait %.0f, wide 520 x 1100 %.0f)" % [Lockdown.ring_r(_poly(557.8, 313.8)), Lockdown.ring_r(_poly(300, 650)), Lockdown.ring_r(_poly(520, 1100))])
+	# the schedule runs inside World.step: Act II, a Lockdown at 270
+	var ws := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 71}, 269.5)
+	ws.lockdown._next = 0
+	ws.weapons.clear()
+	var start_t := -1.0
+	for k in 60:
+		ws.step(DT)
+		if start_t < 0.0 and ws.lockdown.active: start_t = ws.t
+	ok(ws.lockdown.active and absf(start_t - 270.0) < 0.05 and ws.lockdown.wave == 1 and ws.lockdown.center.distance_to(ws.pp) < 300.0,
+		"World.step starts Act II's first Lockdown at 270 (%.2f) on the hero, wave 1" % start_t)
+
+	# ---- R13: the timer counts sim time only
+	var wt2 := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 72}, 300.0)
+	wt2.weapons.clear()                                             # no kill, no hit-stop: every step is 1/60 s of sim time
+	ok(wt2.lockdown.start(wt2) and wt2.lockdown.left == 75.0, "start(): left starts at 75")
+	for k in 60: wt2.step(DT)
+	var left60 := wt2.lockdown.left
+	OS.delay_msec(300)                                              # a level-up screen open for 0.3 s: nothing steps the World
+	ok(absf(left60 - 74.0) <= 0.02 and wt2.lockdown.left == left60, "R13: 60 steps of 1/60 s take left 75 -> %.3f (74 +- 0.02); 0.3 s of real time without a step leave it at %.3f" % [left60, wt2.lockdown.left])
+
+	# ---- three waves, then a chest and full flasks; the calm (R14)
+	var wv := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 73}, 330.0)
+	wv.banner.connect(func(tt: String, _s: String, _c: Color) -> void: titles.append(tt))
+	wv.lockdown.start(wv)
+	var L := wv.lockdown
+	var on_circle := 0
+	for i in _tagged(wv):
+		if absf(wv.sw.pos[i].distance_to(L.center) - (L.r - 30.0)) < 1.0: on_circle += 1
+	var n1 := _tagged(wv).size()
+	ok(n1 == 18 and on_circle == 18, "wave 1: 18 foes tagged to it (%d), on the circle at r - 30 inside the ring (%d)" % [n1, on_circle])
+	_kill_wave(wv)
+	L.step(wv, DT)
+	var t2 := _tagged(wv)
+	var wardens := 0
+	for i in t2:
+		if (wv.sw.flags[i] & Swarm.F_WARDEN) != 0: wardens += 1
+	ok(L.wave == 2 and t2.size() == 23 and wardens >= 1, "wave 2 when wave 1 is dead: 22 + a Warden (%d tagged, %d Wardens)" % [t2.size(), wardens])
+	_kill_wave(wv)
+	L.step(wv, DT)
+	var t3 := _tagged(wv)
+	var mini := -1
+	for i in t3:
+		if wv.sw.kind[i] == Content.E.BRUTE and wv.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 29.9: mini = i
+	var want_hp := float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 5.0 * 6.0
+	ok(L.wave == 3 and t3.size() == 27 and mini >= 0 and (wv.sw.flags[mini] & Swarm.F_ELITE) != 0 and wv.sw.affix[mini] != 0
+		and absf(wv.sw.mhp[mini] - want_hp) < want_hp * 0.001 and not wv.champ_uids.has(wv.sw.uid[mini]),
+		"wave 3: 26 + a mini-champion, an elite brute with an affix and life x5 x6 (%d tagged, mhp %.0f vs %.0f), not a Rift Champion" % [t3.size(), wv.sw.mhp[mini] if mini >= 0 else -1.0, want_hp])
+	for fl in wv.flasks: fl.c = 0.0
+	var picks0 := wv.picks.size()
+	_kill_wave(wv)
+	L.step(wv, DT)
+	var chest := {}
+	for p in wv.picks.slice(picks0):
+		if p.k == "item": chest = p
+	var full := wv.flasks.all(func(fl): return float(fl.c) == float(fl.max))
+	ok(not L.active and L.cleared == 1 and not chest.is_empty() and (chest.pos as Vector2).distance_to(L.center) < 15.0 and int(chest.data.rarity) >= Content.Rarity.RARE
+		and full and titles.has("Lockdown broken"), "three waves cleared: inactive, a chest at the centre (rarity %s, %.1f off: add_pick scatters 10), every flask full (%s), \"Lockdown broken\"" % [str(chest.get("data", {}).get("rarity", -1)), (chest.get("pos", Vector2.INF) as Vector2).distance_to(L.center), str(full)])
+	var calm_on := wv.spawner_paused()
+	for k in 354: L.step(wv, DT)                                    # 5.9 s
+	var calm_59 := wv.spawner_paused()
+	for k in 12: L.step(wv, DT)
+	ok(calm_on and calm_59 and not wv.spawner_paused(), "R14: a cleared Lockdown keeps the spawner off 6 s more (%s at 5.9 s, %s at 6.1 s)" % [str(calm_59), str(wv.spawner_paused())])
+	# the chest: RARE in Acts I-II, LEGENDARY one time in four in Acts III-V
+	var leg := [0, 0]
+	for st in [1, 3]:
+		var wr := _world({"mode": "campaign", "stage": st, "hero": 0, "seed": 74 + st})
+		for k in 400:
+			if wr.lockdown.chest_rarity(wr) == Content.Rarity.LEGENDARY: leg[0 if st == 1 else 1] += 1
+	ok(leg[0] == 0 and absf(leg[1] / 400.0 - 0.25) < 0.06, "the chest: RARE in Act II (%d of 400 legendary), LEGENDARY 25%% in Act IV (%.2f)" % [leg[0], leg[1] / 400.0])
+
+	# ---- 75 s without clearing: the seal fades, no chest, no calm; the wave's foes stay as ordinary foes
+	var wo := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 76}, 300.0)
+	wo.terrain = null
+	titles.clear()
+	wo.banner.connect(func(tt: String, _s: String, _c: Color) -> void: titles.append(tt))
+	wo.lockdown.start(wo)
+	var n_alive := wo.sw.n
+	for k in 149: wo.lockdown.step(wo, 0.5)
+	var at_745 := wo.lockdown.active
+	wo.lockdown.step(wo, 0.5)
+	var items := wo.picks.filter(func(p): return p.k == "item").size()
+	ok(at_745 and not wo.lockdown.active and wo.lockdown.timed_out == 1 and wo.lockdown.cleared == 0 and items == 0 and titles.has("The seal fades")
+		and not wo.spawner_paused() and _tagged(wo).is_empty() and wo.sw.n == n_alive,
+		"75 s without clearing: inactive (active at 74.5 s: %s), no chest (%d items), \"The seal fades\", no calm, its %d foes alive and untagged" % [str(at_745), items, wo.sw.n])
+
+	# ---- the ring holds the hero: back to r - 10 toward the centre, a sting of 4% of max life at most once a 0.5 s
+	var wh := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 77}, 300.0)
+	wh.terrain = null
+	wh.stats.set_source("t", [])
+	wh.lockdown.start(wh)
+	var LH := wh.lockdown
+	var hp0 := wh.hp
+	wh.pp = LH.center + Vector2(LH.r + 40.0, 0)
+	wh.vel = Vector2(150, 0)
+	LH.step(wh, DT)
+	var put := wh.pp.distance_to(LH.center)
+	var lost1 := hp0 - wh.hp
+	ok(absf(put - (LH.r - 10.0)) < 0.01 and absf(lost1 - wh.max_hp * 0.04) < 0.001 and wh.vel.x <= 0.0 and LH.stings == 1,
+		"a hero past the ring is put back at r - 10 (%.2f of %.0f), keeps no speed outward, loses 4%% of max life (%.2f)" % [put, LH.r, lost1])
+	for k in 12:                                                     # 0.2 s: pushed out again each tick, no second sting yet
+		wh.pp = LH.center + Vector2(0, LH.r + 20.0)
+		LH.step(wh, DT)
+	var lost2 := hp0 - wh.hp
+	for k in 24:
+		wh.pp = LH.center + Vector2(0, LH.r + 20.0)
+		LH.step(wh, DT)
+	ok(absf(lost2 - lost1) < 0.001 and LH.stings == 2 and wh.lockdown.inside(wh.pp, 9.99), "the sting comes at most once a 0.5 s (%d stings over 0.6 s)" % LH.stings)
+	wh.roll_t = 0.2
+	var hp_r := wh.hp
+	for k in 40:
+		wh.pp = LH.center + Vector2(-LH.r - 30.0, 0)
+		LH.step(wh, DT)
+	ok(wh.hp == hp_r and wh.lockdown.inside(wh.pp, 9.99) and wh.metrics.perfect == 0, "a hero rolling into the ring is put back but not stung (no perfect dodge off the wall)")
+	wh.roll_t = 0.0
+	wh.pp = LH.center + Vector2(LH.r - 60.0, 0)
+	wh.jump_from = wh.pp
+	wh.jump_to = wh.pp + Vector2(200, 0)
+	wh.jump_t = World.JUMP_TIME
+	LH.step(wh, DT)
+	ok(wh.lockdown.inside(wh.jump_to, 9.99), "a jump across the ring comes down inside it (%.1f from the centre)" % wh.jump_to.distance_to(LH.center))
+
+	# ---- review focus 3: a lake, lava, the void, a cliff where the ring reaches: the waves on walkable ground inside the ring,
+	# the hero put back on walkable ground (the Mossglen seed has a lake inside the ring)
+	for cs in [[0, 81, Terrain.DEEP, "Mossglen Hollow: a lake"], [1, 82, Terrain.DEEP, "Act II: lava"], [3, 83, Terrain.DEEP, "Act IV: the void"], [1, 84, Terrain.CLIFF, "Act II: a cliff"]]:
+		var we := _lock_world({"mode": "campaign", "stage": cs[0], "hero": 0, "seed": cs[1]}, 300.0)
+		var found := _lock_edge(we, Lockdown.R_MIN, cs[2])
+		if found.is_empty():
+			ok(false, "%s: no centre found with that ground where the ring reaches" % cs[3])
+			continue
+		we.pp = found[0]
+		we.lockdown.start(we)
+		var LE := we.lockdown
+		var off := 0
+		var tg := _tagged(we)
+		for i in tg:
+			if not we.terrain.passable(we.sw.pos[i]) or not LE.inside(we.sw.pos[i], 29.99): off += 1
+		var holes := 0
+		for j in 48:
+			if not we.terrain.passable(found[0] + (found[1] as Vector2).rotated(TAU * j / 48.0) * (LE.r - 10.0)): holes += 1
+		var bad_push := 0
+		for j in 9:                                                  # the hero past the ring around that direction, even inside the hazard
+			we.pp = found[0] + (found[1] as Vector2).rotated(deg_to_rad(-40.0 + 10.0 * j)) * (LE.r + 30.0)
+			LE.step(we, DT)
+			if not we.terrain.passable(we.pp) or not LE.inside(we.pp, 9.99): bad_push += 1
+		ok(LE.active and tg.size() == 18 and off == 0 and holes > 0 and bad_push == 0,
+			"%s inside the ring (%d of 48 points on the hold line impassable): 18 wave foes, %d off walkable ground or outside; the hero put back on walkable ground inside, %d of 9 not" % [cs[3], holes, off, bad_push])
+
+	# ---- R32: one switch. While a Lockdown runs, _spawn only decays the kill rate: no rate path (spawn_acc frozen), no floor
+	# pack, no straggler move, no 40 s swarm, no champion; no Hunter pack; no new seal
+	var wp := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 78}, 330.0)
+	wp.terrain = null
+	wp.champions_met = 1                                            # champion 2 (320 s) is due
+	wp.lockdown.start(wp)
+	wp.swarm_t = wp.t - 75.0                                        # the 40 s swarm fell due long ago
+	wp._hunter_next = 0.0
+	wp.spawn_acc = 0.5
+	for k in 5: wp._note_kill()
+	var stray := wp.spawn_foe(Content.E.GRUNT, wp.pp + Vector2(-2000, 0), 0)
+	wp.sw.set_flags(stray, wp.sw.flags[stray] | Swarm.F_STRAY)       # moved at the next sweep, were the sweep running
+	var stray_u := wp.sw.uid[stray]
+	var stray_p := wp.sw.pos[stray]
+	var n0 := wp.sw.n
+	var kr0 := wp.kill_rate()
+	for k in 180:
+		wp.t += DT
+		wp.grid.build(wp.sw)
+		wp._spawn(DT)
+		wp._step_threats(DT)
+	ok(wp.sw.n == n0 and wp.spawn_acc == 0.5 and wp.champions_met == 1 and _flag_n(wp, Swarm.F_HUNTER) == 0 and wp.sw.pos[wp.sw.index_of(stray_u)] == stray_p and wp.kill_rate() < kr0,
+		"R32: 3 s of a Lockdown: no foe from the spawner (%d -> %d), spawn_acc held (%.2f), no champion, no Hunter pack, no straggler moved, the kill rate decays (%.2f -> %.2f)" % [n0, wp.sw.n, wp.spawn_acc, kr0, wp.kill_rate()])
+	wp.lockdown.stop(wp, false)
+	var runners0 := 0
+	for i in wp.sw.n:
+		if wp.sw.kind[i] == Content.E.RUNNER: runners0 += 1
+	wp._spawn(DT)
+	var runners1 := 0
+	for i in wp.sw.n:
+		if wp.sw.kind[i] == Content.E.RUNNER: runners1 += 1
+	var swarm_next := wp.swarm_t
+	wp.t += DT
+	wp._spawn(DT)
+	var runners2 := 0
+	for i in wp.sw.n:
+		if wp.sw.kind[i] == Content.E.RUNNER: runners2 += 1
+	ok(runners1 - runners0 >= 22 and runners2 - runners1 < 22 and absf(swarm_next - (wp.t - DT + 40.0)) < 0.01 and wp.champions_met == 2,
+		"R32 on resume: the overdue 40 s swarm comes once (+%d runners, then +%d), next due 40 s from now (%.1f), champion 2 comes" % [runners1 - runners0, runners2 - runners1, swarm_next - wp.t])
+	var wd := _lock_world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 79}, 340.0)
+	wd.terrain = null
+	wd.director.phase = Director.Phase.BUILD
+	wd.director.seal_t = 330.0
+	wd.lockdown.start(wd)
+	wd.director._step_seal()
+	var seals_in := wd.teles.filter(func(z): return z.tag == World.SEAL_TAG).size()
+	wd.lockdown.stop(wd, false)
+	wd.director._step_seal()
+	var seals_out := wd.teles.filter(func(z): return z.tag == World.SEAL_TAG).size()
+	ok(seals_in == 0 and seals_out == 1, "R32: no seal while a Lockdown runs (%d); the overdue one comes once it ends (%d)" % [seals_in, seals_out])
+	# R35: the boss is the one exception: it comes on time through the calm, and ends the calm
+	var wb := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 80}, 476.0)
+	wb.lockdown.start(wb)
+	for k in 3:
+		_kill_wave(wb)
+		wb.lockdown.step(wb, DT)
+	var calm_at := wb.lockdown.calm
+	var boss_t := -1.0
+	while wb.t < 481.0:
+		wb.t += DT
+		wb.lockdown.step(wb, DT)
+		wb._spawn(DT)
+		if boss_t < 0.0 and wb.boss_spawned: boss_t = wb.t
+	ok(wb.lockdown.cleared == 1 and calm_at > 5.9 and absf(boss_t - 480.0) < 0.05 and wb.lockdown.calm == 0.0 and not wb.spawner_paused(),
+		"R35: the boss comes at 480 (%.2f) through a calm (%.1f s left at 476), and ends it (calm %.1f, paused %s)" % [boss_t, calm_at, wb.lockdown.calm, str(wb.spawner_paused())])
+	var wb2 := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 85}, 470.0)
+	wb2.lockdown.start(wb2)
+	while wb2.t < 481.0:
+		wb2.t += DT
+		wb2.lockdown.step(wb2, DT)
+		wb2._spawn(DT)
+	ok(wb2.boss_spawned and not wb2.lockdown.active and wb2.lockdown.timed_out == 1 and wb2.picks.filter(func(p): return p.k == "item").is_empty() and _tagged(wb2).is_empty(),
+		"R35: a Lockdown still running when the boss comes stops as a timeout, no chest")
+
+	# ---- R33 / R35: postponed 10 s while a Rift Champion lives or a seal closes; dropped past STAGE_TIME - 75 (405)
+	for still_alive in [false, true]:
+		var wc := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 86}, 389.0)
+		wc.lockdown._next = 0
+		var ci := wc.spawn_foe(Content.E.BRUTE, wc.pp + Vector2(150, 0), 1, 0, 9.0)
+		wc.champ_uids.append(wc.sw.uid[ci])
+		var cu := wc.sw.uid[ci]
+		var t_start := -1.0
+		var t_drop := -1.0
+		while wc.t < 420.0:
+			wc.t += DT
+			if not still_alive and wc.t >= 395.0 and wc.sw.index_of(cu) >= 0:
+				wc.hit(wc.sw.index_of(cu), 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
+				wc._reap()
+			wc.lockdown.step(wc, DT)
+			if t_start < 0.0 and wc.lockdown.active: t_start = wc.t
+			if t_drop < 0.0 and wc.lockdown.dropped > 0: t_drop = wc.t
+		if not still_alive:
+			ok(t_start >= 400.0 and t_start < 400.1 and wc.champ_uids.is_empty(), "R33: a champion alive at 390 puts it off: it starts at 400 (%.2f) once the champion is dead" % t_start)
+		else:
+			ok(t_start < 0.0 and t_drop >= 410.0 and t_drop < 410.1, "R35: a champion still alive at 400: dropped at 410 (%.2f), past 405, never started" % t_drop)
+	var wsl := _lock_world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 87}, 269.0)
+	wsl.terrain = null
+	wsl.lockdown._next = 0
+	wsl.director.seal_t = 1.0e9
+	wsl.add_seal()                                                    # 8 s on the ground: until 277
+	var t_seal := -1.0
+	while wsl.t < 290.0:
+		wsl.t += DT
+		wsl._step_teles(DT)
+		wsl.lockdown.step(wsl, DT)
+		if t_seal < 0.0 and wsl.lockdown.active: t_seal = wsl.t
+	ok(t_seal >= 280.0 and t_seal < 280.1, "R33: a closing seal on the ground at 270 puts it off 10 s: it starts at %.2f" % t_seal)
+	var wwh := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 88}, 269.0)
+	wwh.terrain = null
+	wwh.lockdown._next = 0
+	wwh.director.objects.append({"pos": wwh.pp + Vector2(200, 0), "kind": "whisper", "id": "whisper", "life": 30.0})
+	while wwh.t < 275.0:
+		wwh.t += DT
+		wwh.lockdown.step(wwh, DT)
+	var held_whisper := not wwh.lockdown.active
+	wwh.director.objects.clear()
+	while wwh.t < 281.0:
+		wwh.t += DT
+		wwh.lockdown.step(wwh, DT)
+	ok(held_whisper and wwh.lockdown.active, "the Whisperer waiting puts it off 10 s too (held at 275: %s, started by 281: %s)" % [str(held_whisper), str(wwh.lockdown.active)])
+
+	# ---- waves ignore foe_cap(): a screen at the cap still gets the whole wave (only a full swarm stops one)
+	var wf := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 89}, 300.0)
+	wf.terrain = null
+	while wf.sw.n < wf.foe_cap(): wf.spawn_foe(Content.E.GRUNT, wf.pp + Vector2(3000, wf.sw.n), 0)
+	wf.lockdown.start(wf)
+	ok(_tagged(wf).size() == 18, "a wave at the foe cap (%d) still spawns all 18 (%d)" % [wf.foe_cap(), _tagged(wf).size()])
+	# a full swarm: the wave waits for room (an empty wave would count as beaten and hand out the chest)
+	var wq := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 91}, 300.0)
+	wq.terrain = null
+	while not wq.sw.full(): wq.spawn_foe(Content.E.GRUNT, wq.pp + Vector2(3000, wq.sw.n), 0)
+	wq.lockdown.start(wq)
+	for k in 3: wq.lockdown.step(wq, DT)
+	var waited := wq.lockdown.active and wq.lockdown.wave == 0 and wq.lockdown.cleared == 0
+	for k in 30: wq.sw.remove(wq.sw.n - 1)
+	wq.lockdown.step(wq, DT)
+	ok(waited and wq.lockdown.wave == 1 and _tagged(wq).size() == 18, "a full swarm: no wave and no clear (wave %d) until there is room, then wave 1 (%d tagged)" % [wq.lockdown.wave, _tagged(wq).size()])
+
+	# ---- review focus 1: a run that ends inside a Lockdown (death, win, leaving) leaves nothing of it behind
+	for how in ["death", "win", "quit"]:
+		var we := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 90}, 300.0)
+		we.lockdown.start(we)
+		_kill_wave(we)
+		we.lockdown.step(we, DT)                                      # wave 2: its Warden too
+		var had_tele := we.teles.any(func(z): return z.tag == Lockdown.TAG)
+		match how:
+			"death":
+				we.stats.set_source("t", [])
+				we.hurt_player(1.0e9, "test", false)
+			"win": we.end_run(true)
+			"quit": we.end_run(false, true)
+		var tele_left := we.teles.any(func(z): return z.tag == Lockdown.TAG)
+		ok(we.over and had_tele and not we.lockdown.active and not tele_left and _tagged(we).is_empty() and not we.spawner_paused() and we.lockdown.died == (1 if how == "death" else 0),
+			"end_run inside a Lockdown (%s): inactive, no \"lockdown\" telegraph, no foe tagged to it, no calm (deaths counted %d)" % [how, we.lockdown.died])
+
+## Review focus 1 and 4 in the app (main.tscn, headless): the HUD's wave line and the 3D view's crystal ring while a
+## Lockdown runs; a level-up or the pause menu never step the World (its timer holds), a level-up arriving in the first of
+## two ticks a frame stops the second; a death and a new run leave no line or crystal behind.
+func _lockdown_main_tests() -> void:
+	print("== mid-game intensity: Lockdowns in the app")
+	var sv: Node = get_node("/root/Save")
+	var keep: Dictionary = sv.data
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	sv.data.intro_seen = true
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	await get_tree().process_frame
+	mn.start({"mode": "campaign", "stage": 1})
+	var w: World = mn.world
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w.need = 1.0e12
+	w.weapons.clear()
+	w.t = 274.0
+	w.champions_met = 2
+	w.director.next_t = 1.0e9
+	w.lockdown._next = 99
+	ok(w.lockdown.start(w), "a Lockdown starts in the app's run")
+	for f in 3: await get_tree().process_frame
+	var hud: Hud = mn.hud
+	var V: WorldView3D = mn.view3d
+	var L := w.lockdown
+	var ring_ok := 0
+	for k in V._lock_mm.multimesh.instance_count:                     # (the dummy renderer keeps no instance transforms to read back)
+		var o := V.lock_xf(k).origin
+		if absf(Vector2(o.x, o.z).distance_to(L.center) - L.r) < 0.5: ring_ok += 1
+	ok(hud.lock_lbl.visible and hud.boss_box.visible and hud.lock_lbl.text.begins_with("Lockdown 1/3 · ") and hud.lock_lbl.text.ends_with(" s"),
+		"HUD: the wave line under the plate (\"%s\")" % hud.lock_lbl.text)
+	ok(V._lock_mm.visible and V._lock_mm.multimesh.mesh != null and V._lock_key == Vector3(L.center.x, L.center.y, L.r) and ring_ok == 24,
+		"3D view: 24 shard crystals placed on the ring (%d on it)" % ring_ok)
+	var t0 := w.t
+	for k in 3: mn._process(1.0 / 30.0)
+	ok(w.t > t0 + 0.09, "in play, main steps the World (%.3f s)" % (w.t - t0))
+	mn._on_level()
+	var t1 := w.t
+	var l1 := L.left
+	OS.delay_msec(300)
+	for k in 5: mn._process(1.0 / 30.0)
+	for f in 5: await get_tree().process_frame
+	ok(mn.state == "levelup" and w.t == t1 and L.left == l1, "level-up open: 0.3 s of real time and 10 frames step nothing (t %.3f, left %.3f)" % [w.t - t1, L.left - l1])
+	mn.screens.close()
+	mn.state = "play"
+	mn._pause()
+	var t2 := w.t
+	for k in 5: mn._process(1.0 / 30.0)
+	for f in 5: await get_tree().process_frame
+	ok(mn.state == "pause" and w.t == t2 and L.left == l1, "paused: nothing steps (t %.3f)" % (w.t - t2))
+	mn._resume()
+	w.hitstop = 0.0
+	w.pending = 1                                                    # the next tick raises a level-up
+	var t3 := w.t
+	mn._process(2.0 / 60.0)                                          # two ticks due this frame
+	ok(mn.state == "levelup" and absf(w.t - t3 - 1.0 / 60.0) < 1.0e-4, "a level-up raised in the first of two ticks: the second does not run (%.4f s stepped)" % (w.t - t3))
+	mn.screens.close()
+	mn.state = "play"
+	w.pending = 0
+	# death inside the Lockdown: the HUD line and the crystals go with it (main shows its end screen 0.8 s later)
+	w.stats.set_source("t", [])
+	w.hurt_player(1.0e9, "test", false)
+	await get_tree().create_timer(1.0).timeout
+	ok(mn.state == "end" and w.over and not L.active and not hud.lock_lbl.visible and not hud.boss_box.visible and not V._lock_mm.visible and _tagged(w).is_empty()
+		and not w.teles.any(func(z): return z.tag == Lockdown.TAG), "a death inside it: no wave line, no crystal, no ring telegraph, no foe tagged")
+	# a new run: nothing carried over
+	mn.start({"mode": "campaign", "stage": 1})
+	for f in 2: await get_tree().process_frame
+	ok(not mn.hud.lock_lbl.visible and not mn.view3d._lock_mm.visible and not mn.world.lockdown.active, "the next run starts with no wave line and no crystal")
+	mn._free_world()
+	mn.queue_free()
+	await get_tree().process_frame
+	sv.data = keep
 
 var _worlds: Array[World] = []
 func _world(cfg: Dictionary) -> World:

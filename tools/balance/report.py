@@ -2,7 +2,9 @@
 """report.py <dir>: summarise the jsonl rows tools/balance/run_matrix.sh wrote (build/balance/<tag>/s*.jsonl).
 
 Per profile x act x torment: wins/n, median death time, share of deaths after 300 s, median boss fight (won runs),
-median onscreen / cap, median near / cap (foes within the view radius, sampled with onscreen), worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals. Plain stdlib.
+median onscreen / cap, median near / cap (foes within the view radius, sampled with onscreen), worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals.
+Then, per profile and act (all tiers), the Lockdowns (rows with a `lockdown` record, Task 5): started, cleared, timed out,
+dropped (due too late to end before the boss), deaths while one ran, ring stings in all and the most in one run. Plain stdlib.
 """
 import glob
 import json
@@ -45,6 +47,31 @@ def line(label, c):
         fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["near"], "%.2f"), fmt(c["low"]), fmt(c["kills"]), fmt(c["blvl"]))
 
 
+LOCK_KEYS = ("started", "cleared", "timeout", "dropped", "died", "stings")
+
+
+def lock_line(label, rs):
+    ls = [r["lockdown"] for r in rs if "lockdown" in r]
+    tot = {k: sum(int(l.get(k, 0)) for l in ls) for k in LOCK_KEYS}
+    worst = max([int(l.get("stings", 0)) for l in ls], default=0)
+    return "| %s | %d | %d | %d | %d | %d | %d | %d | %d |" % (
+        label, len(ls), tot["started"], tot["cleared"], tot["timeout"], tot["dropped"], tot["died"], tot["stings"], worst)
+
+
+def lock_table(rows, prof):
+    rs = [r for r in rows if r["prof"] == prof and "lockdown" in r]
+    if not rs:
+        return
+    print("\nLockdowns (%s, all tiers)\n" % prof)
+    print("| act | runs | started | cleared | timed out | dropped | deaths in one | stings | most stings in a run |")
+    print("|---|---|---|---|---|---|---|---|---|")
+    for act in range(5):
+        ra = [r for r in rs if r["act"] == act]
+        if ra:
+            print(lock_line("A%d" % (act + 1), ra))
+    print(lock_line("**total**", rs))
+
+
 def main():
     rows = []
     for f in sorted(glob.glob(sys.argv[1] + "/s*.jsonl")):
@@ -68,6 +95,7 @@ def main():
         rs = [r for r in rows if r["prof"] == prof]
         if rs:
             print(line("**total**", cell(rs)))
+        lock_table(rows, prof)
 
 
 main()

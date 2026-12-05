@@ -127,12 +127,13 @@ func step(dt: float) -> void:
 		k -= 1
 
 ## The closing seal while the act has it open (World.threat_open: from threat_t, Act IV and V, never the pinnacle): the first
-## SEAL_FIRST s after threat_t, then one every SEAL_EVERY s; never in a Peak and none once the act boss is up (R30).
+## SEAL_FIRST s after threat_t, then one every SEAL_EVERY s; never in a Peak, none while World.spawner_paused() (a Lockdown
+## and its calm, R32: one that fell due comes once after) and none once the act boss is up (R30).
 func _step_seal() -> void:
 	if not w.threat_open("seal") or w.boss_spawned:
 		return
 	if seal_t < 0.0: seal_t = w.threat_t() + w.rng.randf_range(SEAL_FIRST.x, SEAL_FIRST.y)
-	if w.t < seal_t or phase == Phase.PEAK:
+	if w.t < seal_t or phase == Phase.PEAK or w.spawner_paused():
 		return
 	seal_t = w.t + w.rng.randf_range(SEAL_EVERY.x, SEAL_EVERY.y)
 	w.add_seal()

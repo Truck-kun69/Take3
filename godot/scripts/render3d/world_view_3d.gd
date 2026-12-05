@@ -305,6 +305,15 @@ void fragment() {
 	_blob_mm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_blob_mm)
 	_bb.resize(_blob_cap * 8)
+	# a Lockdown's ring: LOCK_CRYSTALS shard crystals (the act's crystal prop; the mesh is set at bind)
+	_lock_mm = MultiMeshInstance3D.new()
+	var lmm := MultiMesh.new()
+	lmm.transform_format = MultiMesh.TRANSFORM_3D
+	lmm.instance_count = LOCK_CRYSTALS
+	lmm.custom_aabb = AABB(Vector3(-1e6, -200, -1e6), Vector3(2e6, 600, 2e6))
+	_lock_mm.multimesh = lmm
+	_lock_mm.visible = false
+	add_child(_lock_mm)
 
 ## The ground is a grid of separate mesh tiles, not one mesh. The Mobile renderer lights per mesh: as a
 ## single 3000-unit plane, every ground pixel on screen evaluated every point light in the scene (the
@@ -412,6 +421,12 @@ func bind(world: World) -> void:
 	boss_rigs.clear()
 	for e in boss_dying: (e[0] as BossRig).queue_free()
 	boss_dying.clear()
+	if _lock_mm.multimesh.mesh == null:
+		var cm := Models.prop_mesh("crystal")
+		_lock_mm.multimesh.mesh = cm
+		if cm != null and not Models.has_pbr(cm): _lock_mm.material_override = prop_mat
+	_lock_mm.visible = false
+	_lock_key = Vector3.INF
 	for u in exile_rigs: exile_rigs[u].queue_free()
 	exile_rigs.clear()
 	corpses.clear()
@@ -498,6 +513,7 @@ func _process(dt: float) -> void:
 		_foes(); _prof_part("foes")
 		_hero(dt); _prof_part("hero")
 		_bosses(dt); _prof_part("bosses")
+		_lockdown(); _prof_part("lockdown")
 		env_fx.step(dt); _prof_part("env_fx")
 		if Quality.on("effects"): _surf_fx()
 		_prof_part("surf_fx")
@@ -510,6 +526,7 @@ func _process(dt: float) -> void:
 		_foes()
 		_hero(dt)
 		_bosses(dt)
+		_lockdown()
 		env_fx.step(dt)
 		if Quality.on("effects"): _surf_fx()
 		fx.step(dt)
@@ -1371,6 +1388,30 @@ func _foe_color(k: int) -> Color:
 		Content.E.GOBLIN: return Color(0.55, 0.7, 0.35)
 		Content.E.EXILE: return Color(0.35, 0.3, 0.32)
 	return base
+
+# ---------------------------------------------------------------- a Lockdown's ring of shard crystals
+const LOCK_CRYSTALS := 24
+var _lock_mm: MultiMeshInstance3D
+var _lock_key := Vector3.INF          # centre x, y and radius of the ring the crystals stand on
+## Shown while World.lockdown is active, hidden the frame it ends (cleared, timed out, or the run ended). The crystals are
+## placed once a Lockdown: evenly on its ring, never below a liquid's surface.
+func _lockdown() -> void:
+	var L := w.lockdown
+	if _lock_mm.visible != L.active: _lock_mm.visible = L.active
+	if not L.active: return
+	var key := Vector3(L.center.x, L.center.y, L.r)
+	if key == _lock_key: return
+	_lock_key = key
+	for k in LOCK_CRYSTALS: _lock_mm.multimesh.set_instance_transform(k, lock_xf(k))
+
+## Crystal k of the running Lockdown's ring: on the ring, sunk a little, never below a liquid's surface.
+func lock_xf(k: int) -> Transform3D:
+	var L := w.lockdown
+	var p := L.center + Vector2.from_angle(TAU * k / LOCK_CRYSTALS) * L.r
+	var y := ground_y(p) - 1.0
+	if w.terrain.liquid != "none": y = maxf(y, w.terrain.level)
+	var s := 1.4 if k % 2 == 0 else 1.05
+	return Transform3D(Basis(Vector3.UP, k * 2.39996).scaled(Vector3(s, s * 1.2, s)), Vector3(p.x, y, p.y))
 
 # ================================================================= hero and bosses
 func _hero(dt: float) -> void:

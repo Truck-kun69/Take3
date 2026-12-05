@@ -2,14 +2,15 @@ class_name Bot
 extends RefCounted
 ## Scripted player for headless balance runs. Deliberately mediocre: kites away from the swarm's
 ## pressure field, steps out of telegraphs, rolls through close projectiles, walks to events and
-## shrines, drinks below half life and fires its ultimate when ready. Level-up picks follow a
-## simple priority: evolutions > keystones > weapon levels > gems > perks.
+## shrines, drinks below half life and fires its ultimate when ready, and keeps inside a Lockdown's ring.
+## Level-up picks follow a simple priority: evolutions > keystones > weapon levels > gems > perks.
 
 var w: World
 var rng := RandomNumberGenerator.new()
 var greedy := true
 var skill := 1.0                 # 0..1: how reliably it dodges
 var bot_seed := 1
+const LOCK_PAD := 40.0           # how far inside a Lockdown's ring it keeps
 
 func _init(world: World, s: int = 1) -> void:
 	w = world
@@ -84,6 +85,10 @@ func think() -> void:
 		mv = (mv * 0.3 + (w.sw.pos[bf] - w.pp).normalized()).normalized()
 	if w.arena_r > 0.0 and w.pp.length() > w.arena_r - 80.0:
 		mv = (mv - w.pp.normalized()).normalized()
+	# a Lockdown: keep inside r - 40, off its ring (a player sees the wall; without this the t5 matrix's bot stung itself on
+	# it up to 98 times in a run, R34)
+	if w.lockdown.active and not w.lockdown.inside(w.pp, LOCK_PAD):
+		mv = (mv - (w.pp - w.lockdown.center).normalized() * 2.0).normalized()
 	w.in_move = mv
 	for q in w.eshots:
 		if q.pos.distance_to(w.pp) < 40.0 and rng.randf() < 0.3 * skill:

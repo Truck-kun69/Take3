@@ -375,8 +375,9 @@ var sim_us := 0.0                  # the last frame's simulation time (tests/ren
 func _sim(dt: float) -> void:
 	var n := _clock.advance(dt)
 	var t0 := Time.get_ticks_usec()
+	var st := state
 	for k in n:
-		if world == null or world.over: break
+		if world == null or world.over or state != st: break    # a level-up raised by the first tick stops the second
 		world.step(FixedStep.STEP)
 	sim_us = float(Time.get_ticks_usec() - t0)
 	if view3d != null: view3d.alpha = _clock.alpha()

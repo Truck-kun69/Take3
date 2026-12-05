@@ -118,6 +118,7 @@ var grid := SpatialGrid.new()
 var stats := Stats.new()
 var buffs: Buffs
 var director: Director
+var lockdown := Lockdown.new()     # a ring sealed on the hero for three waves (spec C): see Lockdown
 var bosses: Bosses
 var contagion: Contagion           # the Emberwitch's fire (inert for the other heroes)
 var hero_id := ""                  # Content.HEROES[hero].id
@@ -538,6 +539,7 @@ func _step(dt: float) -> void:
 		if combo_t <= 0.0: combo = 0
 	if prof: _pp("misc")
 	_step_player(dt)
+	lockdown.step(self, dt)
 	if prof: _pp("player")
 	_spawn(dt)
 	if prof: _pp("spawn")
@@ -1003,6 +1005,7 @@ func _roll_pack_dir() -> Vector2:
 func _step_supply(dt: float) -> void:
 	if t >= _front_t:
 		_front_t += 20.0
+		if _front_t <= t: _front_t = t + 20.0             # overdue after a pause: once, then from now (R32)
 		front_dir = front_dir.rotated(deg_to_rad(rng.randf_range(50.0, 130.0)) * (1.0 if rng.randf() < 0.5 else -1.0))
 	if mode != "pinnacle" and not boss_spawned and director.phase != Director.Phase.RELAX and sw.n < alive_target():
 		_floor_t -= dt
@@ -1036,8 +1039,28 @@ func _step_stragglers(dt: float) -> void:
 		sw.flags[i] = f & ~Swarm.F_STRAY
 		moved += 1
 
+## The one switch (R8, R32): a Lockdown running, or the calm after one was broken (R14). While it holds, the normal spawner
+## (the trickle, packs, singles, the alive floor, the straggler sweep, the 40 s swarm, champions), Hunter packs and new seals
+## wait, and the spawn accumulator does not fill; a schedule that fell due meanwhile fires once after, then runs from then.
+func spawner_paused() -> bool:
+	return lockdown.paused()
+
+## Lockdown start times on the run clock: Act I once, the other acts twice; campaign (the Daily Rift too) and atlas only.
+func lockdown_times() -> Array[float]:
+	var times: Array[float] = []
+	if mode == "campaign" or mode == "atlas":
+		if stage > 0: times.append(270.0)
+		times.append(390.0)
+	return times
+
+## The normal supply unless spawner_paused(); the act boss comes on time regardless (R35).
 func _spawn(dt: float) -> void:
 	_decay_kill_rate(dt)
+	if not spawner_paused(): _spawn_supply(dt)
+	if (mode == "campaign" or mode == "atlas") and not boss_spawned and t >= Content.STAGE_TIME:
+		bosses.spawn_stage_boss(has_mod("twinned"))
+
+func _spawn_supply(dt: float) -> void:
 	spawn_acc += spawn_rate() * dt
 	if t < PACK_T or mode == "pinnacle":
 		while spawn_acc >= 1.0:
@@ -1060,13 +1083,12 @@ func _spawn(dt: float) -> void:
 			_pack_next = 0
 	if mode != "pinnacle" and not boss_spawned and t >= swarm_t:
 		swarm_t += 40.0
+		if swarm_t <= t: swarm_t = t + 40.0               # overdue after a pause: once, then from now (R32)
 		for k in 22:
 			var a := TAU * k / 22.0
 			spawn_foe(Content.E.RUNNER, edge_point(Vector2(cos(a), sin(a)), 40.0))
 	if (mode == "campaign" or mode == "atlas") and not boss_spawned and champions_met < 2 and t >= Content.STAGE_TIME * (champions_met + 1) / 3.0:
 		_spawn_champion()
-	if (mode == "campaign" or mode == "atlas") and not boss_spawned and t >= Content.STAGE_TIME:
-		bosses.spawn_stage_boss(has_mod("twinned"))
 
 ## Rift Champions: a mid-boss at each third of an act. A giant twin-affix elite with an escort; it
 ## pays out a burst of experience, pulls every crystal in, and counts toward the unlock track.
@@ -1388,9 +1410,10 @@ func spawn_hunters() -> int:
 	return made
 
 ## Each tick, after the foes move: a Hunter pack when one is due, then the roles act: the Wardens' ward pulse, Mortar
-## volleys, Firebrand lines. Roles act whenever they exist (a Lockdown's Warden too); new roles and packs wait for threat_t.
+## volleys, Firebrand lines. Roles act whenever they exist (a Lockdown's Warden too); new roles and packs wait for threat_t,
+## and no pack comes while spawner_paused().
 func _step_threats(dt: float) -> void:
-	if t >= _hunter_next and threat_open("hunter"):
+	if t >= _hunter_next and threat_open("hunter") and not spawner_paused():
 		_hunter_next = t + HUNTER_EVERY
 		if spawn_hunters() > 0: _threat_note("hunter")
 	if role_uids.is_empty():
@@ -3288,6 +3311,7 @@ func apply_choice(c: Dictionary) -> void:
 func end_run(win: bool, quiet: bool = false) -> void:
 	if over:
 		return
+	lockdown.abort(self, not win and not quiet)          # no ring, wave tags or calm outlive the run
 	if win and hoard > 0.0 and mode != "pinnacle":
 		bank_hoard(pp, false)
 	elif not win:

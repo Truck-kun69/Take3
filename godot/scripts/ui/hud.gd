@@ -4,7 +4,7 @@ extends Control
 ##  bottom-left  liquid life globe (value in the num face), bottom-right ultimate globe
 ##  bottom-centre action bar: Roll / Flask 1 / Flask 2 / Ultimate slots with cooldown sweeps and key hints,
 ##                and a thin experience bar along the bottom edge
-##  top-centre   carved timer plate (or rift progress), level / kills / gold line, ornate boss bar
+##  top-centre   carved timer plate (or rift progress), level / kills / gold line, ornate boss bar (or a Lockdown's wave line)
 ##  top-left     buff tiles with remaining seconds; right side: active events and the combo counter
 ##  centre       event banners in Cinzel with an ornamental rule; toasts on the left
 ## On touch devices the action bar and ultimate globe give way to the touch buttons.
@@ -22,6 +22,7 @@ var info: Label
 var boss_box: VBoxContainer
 var boss_bar: ProgressBar
 var boss_name: Label
+var lock_lbl: Label                # a Lockdown's wave line ("Lockdown 2/3 · 41 s"), in the boss bar's place under the plate
 var buffs: BuffTray
 var events_lbl: Label
 var combo_lbl: Label
@@ -72,6 +73,11 @@ func _ready() -> void:
 	boss_bar = UIKit.bar(Color("a01820"), 26)
 	boss_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_box.add_child(boss_bar)
+	lock_lbl = UIKit.label("", 24, Content.WARN.lerp(Color("f6e7c8"), 0.35), false, "display")
+	lock_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lock_lbl.add_theme_constant_override("outline_size", 6)
+	lock_lbl.visible = false
+	boss_box.add_child(lock_lbl)
 	add_child(boss_box)
 	buffs = BuffTray.new()
 	add_child(buffs)
@@ -135,6 +141,7 @@ func bind(world: World) -> void:
 	_cache.clear()
 	_last_vs = Vector2(-1, -1); _last_hp = -1; _last_ult = -1; _last_clock = -1; _last_info = -1; _last_combo = -1; _last_up = "?"; _ev_t = 0.0
 	boss_box.visible = false
+	lock_lbl.visible = false
 	banner_time = 0.0
 	upgrade_lbl.text = ""
 	UIKit.clear(toasts)
@@ -294,9 +301,15 @@ func _process(dt: float) -> void:
 		_fit_top(vs)
 	var bf := w.bosses.boss_hp_frac()
 	var boss_on := bf >= 0.0
-	if boss_on != boss_box.visible:
-		boss_box.visible = boss_on
+	var lock_on := w.lockdown.active
+	if boss_on != boss_name.visible or lock_on != lock_lbl.visible:
+		boss_name.visible = boss_on
+		boss_bar.visible = boss_on
+		lock_lbl.visible = lock_on
+		boss_box.visible = boss_on or lock_on
 		plate_dirty = true
+	if lock_on:
+		_put("lock", lock_lbl, "Lockdown %d/3 · %d s" % [w.lockdown.wave, ceili(maxf(0.0, w.lockdown.left))])
 	if boss_on:
 		boss_bar.value = bf
 		var nm := "Rift Guardian" if w.mode == "rift" else ("The Shard Herald" + ("   ·   Enraged" if w.bosses.H.get("enraged", false) else "   ·   Phase %d" % w.bosses.herald_phase()) if w.mode == "pinnacle" else String(Story.act(w.stage).boss_name))
@@ -326,7 +339,7 @@ func _process(dt: float) -> void:
 		_put("combo", combo_lbl, ("Streak  +%d%% XP" % combo_i) if combo_i > 0 else "")
 	if ev_dirty:
 		combo_lbl.position = Vector2(vs.x - 216 - _safe.z, events_lbl.position.y + events_lbl.get_combined_minimum_size().y + 6)
-	if boss_on and (plate_dirty or ev_dirty or combo_moved):
+	if (boss_on or lock_on) and (plate_dirty or ev_dirty or combo_moved):
 		_place_boss(vs)
 	# banner and toasts
 	var a := 0.0
@@ -501,8 +514,9 @@ func _fit_top(vs: Vector2) -> void:
 	if lr.size.x > 0.0 and lr.end.x + 8.0 > ex: ey = maxf(ey, lr.end.y + 6.0)
 	events_lbl.position = Vector2(ex, ey)
 
-## The boss's name and bar: centred under the plate, and under the lantern, the event list or the streak where one of
-## them shares its columns (by more than a sliver: sideways the event list's box reaches 3 units into them).
+## The boss's name and bar (or a Lockdown's wave line): centred under the plate, and under the lantern, the event list or
+## the streak where one of them shares its columns (by more than a sliver: sideways the event list's box reaches 3 units
+## into them).
 func _place_boss(vs: Vector2) -> void:
 	var bwid := minf(vs.x * 0.5, 640.0)
 	var bx := (vs.x - bwid) * 0.5
