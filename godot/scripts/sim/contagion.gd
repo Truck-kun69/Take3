@@ -72,20 +72,29 @@ func _init(world: World) -> void:
 	for k in ["ember_ignitions", "ember_spreads", "ember_conflagrations", "ember_beacons"]:
 		w.metrics[k] = 0
 
-## The Emberwitch's cast (World._nova): Incineration on the densest cluster in range. False when no foe is near.
+## The Emberwitch's cast (World._nova): Incineration on the densest cluster in range, centred on a foe the player can see
+## (R51: World.on_screen with World.AIM_MARGIN, like every weapon's aim). False when no such foe is near.
 func cast(spell_power: float) -> bool:
-	var at := densest(w.pp, CAST_RANGE)
+	var at := densest(w.pp, CAST_RANGE, true)
 	if at == Vector2.INF: return false
 	cast_at(at, spell_power)
 	return true
 
 ## Centre of the densest pack within `rng` of `from`: of up to DENSE_SAMPLES foes in range, the one with the
-## most foes within ZONE_R (ties: the nearer). Vector2.INF when nothing is in range.
-func densest(from: Vector2, rng: float) -> Vector2:
+## most foes within ZONE_R (ties: the nearer); with `seen`, only a foe inside the visible area is a centre. Vector2.INF
+## when nothing is in range.
+func densest(from: Vector2, rng: float, seen: bool = false) -> Vector2:
 	var sw := w.sw
 	var c := w.grid.query(from, rng, sw)
 	if c == 0: return Vector2.INF
 	var cands := w.grid.results.slice(0, c)
+	if seen:                                     # filter before sampling, so a visible pack is never skipped
+		var vis := PackedInt32Array()
+		for i in cands:
+			if i < sw.n and w.on_screen(sw.pos[i], World.AIM_MARGIN): vis.append(i)
+		cands = vis
+		c = vis.size()
+		if c == 0: return Vector2.INF
 	var step := maxi(1, c / DENSE_SAMPLES)
 	var best := Vector2.INF
 	var best_n := -1

@@ -4030,6 +4030,7 @@ func _intensity_tests() -> void:
 	_threat_tests()
 	_lockdown_tests()
 	_fury_tests()
+	_aim_tests()
 
 ## Foes alive carrying `flag`.
 func _flag_n(w: World, flag: int) -> int:
@@ -5113,6 +5114,88 @@ func _fury_kill(w: World, n: int) -> void:
 		var i := w.spawn_foe(Content.E.GRUNT, w.pp + Vector2(260, 0), 0)
 		w.sw.hp[i] = 0.0
 		w._reap()
+
+## R51 (Task 8): a weapon aims only at a foe inside the visible area grown by World.AIM_MARGIN: the target pick (every aim
+## mode), the fire gate, a homing shot's re-aim (wisp, totem) and the Emberwitch's cast. A foe just past the short edge
+## and still in reach is not taken; the same foe on screen is.
+func _aim_tests() -> void:
+	print("== mid-game intensity: weapons aim at what the player sees (R51)")
+	const DT := 1.0 / 60.0
+	var wa := _world({"mode": "campaign", "stage": 0, "hero": 1, "seed": 120})
+	wa.terrain = null
+	wa.pp = Vector2.ZERO
+	wa.sw.n = 0
+	wa.projs.clear()
+	for id in ["bolt", "wisp", "totem"]:
+		if not wa.weapons.has(id): wa._take_weapon(id)
+	var down := Vector2(0.0, 1.0)
+	var edge := wa.edge_point(down, 0.0)                                   # where the short side's edge is, straight down
+	var fi := wa.spawn_foe(Content.E.BRUTE, Vector2(0.0, 400.0), 0)
+	wa.grid.build(wa.sw)
+	var off := not wa.on_screen(wa.sw.pos[fi], World.AIM_MARGIN) and wa.sw.pos[fi].length() < 460.0
+	var picks := []
+	for m in 3:
+		wa.aim_mode = m
+		picks.append(wa._target(460.0))
+	wa.aim_mode = 0
+	var n0 := wa.projs.size()
+	var fired := wa._bolt(wa._wstat("bolt"), 1.0)
+	ok(off and edge.y < 400.0 - World.AIM_MARGIN and picks == [-1, -1, -1] and wa.nearest_target(wa.pp, 460.0) == -1 and not fired and wa.projs.size() == n0,
+		"R51: a foe 400 below the hero, past the short edge (%.0f) and within the bolt's 460: no aim mode takes it (%s), the bolt does not fire (%s)" % [edge.y, str(picks), str(fired)])
+	var inside := {}
+	for at in [Vector2(0.0, 250.0), Vector2(400.0, 0.0), edge + down * (World.AIM_MARGIN - 4.0)]:
+		wa.sw.pos[fi] = at
+		wa.grid.build(wa.sw)
+		var got := []
+		for m in 3:
+			wa.aim_mode = m
+			wa.face = (at - wa.pp).normalized()
+			got.append(wa._target(460.0))
+		wa.aim_mode = 0
+		inside[at] = got == [fi, fi, fi]
+	wa.sw.pos[fi] = edge + down * (World.AIM_MARGIN + 4.0)
+	wa.grid.build(wa.sw)
+	var past := wa._target(460.0)
+	wa.sw.pos[fi] = Vector2(0.0, 250.0)
+	wa.grid.build(wa.sw)
+	var n1 := wa.projs.size()
+	var fired_in := wa._bolt(wa._wstat("bolt"), 1.0)
+	ok(not inside.values().has(false) and past == -1 and fired_in and wa.projs.size() > n1,
+		"R51: the same foe on screen is taken by every aim mode (250 below, 400 aside, %.0f inside the margin: %s), %.0f past it is not (%d); the bolt fires (%d shots)" % [World.AIM_MARGIN - 4.0, str(inside.values()), World.AIM_MARGIN + 4.0, past, wa.projs.size() - n1])
+	# a homing wisp re-aims only at a foe on screen; a totem shoots only at one
+	wa.projs.clear()
+	wa.sw.pos[fi] = Vector2(0.0, 400.0)
+	wa.grid.build(wa.sw)
+	var wisp := wa._shot("wisp", Vector2(0.0, 200.0), Vector2(230.0, 0.0), 10.0, 5.0, 2.6, 0, Color.WHITE, 3)
+	wisp.tick = 0.0
+	wa._step_special(wisp, DT)
+	var v_off := wisp.vel
+	var tot := wa._shot("totem", Vector2(0.0, 200.0), Vector2.ZERO, 10.0, 9.0, 5.0, 0, Color.WHITE, 4)
+	tot.aux = 0.5
+	tot.tick = 0.0
+	wa._step_special(tot, DT)
+	var shards_off := wa.projs.size() - 2
+	wa.sw.pos[fi] = Vector2(0.0, 280.0)
+	wa.grid.build(wa.sw)
+	wisp.tick = 0.0
+	wa._step_special(wisp, DT)
+	tot.tick = 0.0
+	wa._step_special(tot, DT)
+	var shards_on := wa.projs.size() - 2
+	ok(v_off == Vector2(230.0, 0.0) and shards_off == 0 and wisp.vel.y > 50.0 and shards_on == 1,
+		"R51: a wisp 200 from a foe past the edge flies on (%s) and a totem holds its fire (%d shards); on screen the wisp turns to it (vel.y %.0f) and the totem shoots (%d)" % [str(v_off), shards_off, wisp.vel.y, shards_on])
+	# the Emberwitch's Incineration lands only on a pack the player can see
+	var we := _world({"mode": "campaign", "stage": 0, "hero": 2, "seed": 121})          # keeps its terrain: a cast's hits read it
+	we.sw.n = 0
+	for k in 5:
+		we.spawn_foe(Content.E.GRUNT, we.pp, 0)
+		we.sw.pos[k] = we.pp + Vector2(-20.0 + 10.0 * k, 400.0)
+	we.grid.build(we.sw)
+	var cast_off := we.contagion.cast(10.0)
+	for k in 5: we.sw.pos[k] = we.pp + Vector2(-20.0 + 10.0 * k, 250.0)
+	we.grid.build(we.sw)
+	var cast_on := we.contagion.cast(10.0)
+	ok(we.contagion.on and not cast_off and cast_on, "R51: the Emberwitch does not cast at a pack 400 below, past the edge (%s), and does at it 250 below (%s)" % [str(cast_off), str(cast_on)])
 
 ## The brief's checks, the one boss mask (R39), every boss flag at 5% and shielded, warded and frozen elites (review
 ## focus 5), the R15 compare, every mode, a Lockdown's mini-champion, and end_run's clean-up (review focus 1, R5).

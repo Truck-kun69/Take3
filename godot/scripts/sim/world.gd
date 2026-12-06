@@ -1766,7 +1766,7 @@ func _lance(s: Dictionary, mul: float) -> bool:
 
 ## Ember Mines: dropped where you stand; a foe stepping near sets one off.
 func _mine(s: Dictionary, mul: float) -> bool:
-	if grid.nearest(pp, 520.0, sw) < 0: return false
+	if nearest_target(pp, 520.0) < 0: return false
 	var live := 0
 	for p in projs:
 		if p.kind == 1: live += 1
@@ -1795,7 +1795,7 @@ func _glaive(s: Dictionary, mul: float) -> bool:
 
 ## Grave Wisps: slow seekers that find their own targets.
 func _wisp(s: Dictionary, mul: float) -> bool:
-	if grid.nearest(pp, 480.0, sw) < 0: return false
+	if nearest_target(pp, 480.0) < 0: return false
 	var n := int(s.n) + int(stats.value("proj_count", 0.0, wlocal["wisp"]))
 	var a0 := rng.randf() * TAU
 	for k in n:
@@ -1862,7 +1862,7 @@ var _aura_fx_t := -9.0
 ## Reaper's Cleave: a wide sweep toward the nearest foe, with a hard shove.
 func _cleave(s: Dictionary, mul: float) -> bool:
 	var r := float(s.rad) * stats.value("area", 1.0, wlocal["cleave"])
-	var tg := grid.nearest(pp, r + 30.0, sw)
+	var tg := nearest_target(pp, r + 30.0)
 	if tg < 0: return false
 	var dir := (sw.pos[tg] - pp).normalized()
 	_cast(dir)
@@ -1916,7 +1916,7 @@ func _step_meteors() -> void:
 
 ## Rime Totem: stays where it was planted and shoots what comes near.
 func _totem(s: Dictionary, mul: float) -> bool:
-	if grid.nearest(pp, 520.0, sw) < 0: return false
+	if nearest_target(pp, 520.0) < 0: return false
 	var cap := int(s.n)
 	var live: Array = []
 	for p in projs:
@@ -1933,6 +1933,29 @@ func _totem(s: Dictionary, mul: float) -> bool:
 	Sfx.play("w_totem")
 	return true
 
+## R51 (Task 8): a weapon takes aim only at a foe inside the visible area grown by AIM_MARGIN (on_screen), so ranged kits
+## no longer kill foes the player never saw (reach 380-520 against the 16:9 view's short half-extent of 314). Every
+## weapon's target pick and fire gate goes through nearest_target or _target, and so does a homing shot's re-aim; a shot
+## already in flight still hits whatever it meets, and area blasts are unchanged.
+const AIM_MARGIN := 24.0
+
+## The nearest foe to p within max_d that a weapon may aim at: grid.nearest's query, its candidates filtered by
+## on_screen(pos, AIM_MARGIN) (tested only for a candidate nearer than the best so far). -1 if none.
+func nearest_target(p: Vector2, max_d: float) -> int:
+	var c := grid.query(p, max_d, sw)
+	var res := grid.results
+	var best := -1
+	var bd := INF
+	for q in c:
+		var i := res[q]
+		if (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		var d := p.distance_squared_to(sw.pos[i])
+		if d < bd and on_screen(sw.pos[i], AIM_MARGIN):
+			bd = d
+			best = i
+	return best
+
+## The hero's weapon target within max_d by the aim mode (nearest, strongest, facing); only foes on screen (R51).
 func _target(max_d: float) -> int:
 	match aim_mode:
 		1:  # strongest: highest current life in range
@@ -1942,7 +1965,7 @@ func _target(max_d: float) -> int:
 			var bh := -1.0
 			for q in c:
 				var i := res[q]
-				if (sw.flags[i] & Swarm.F_ALLY) == 0 and sw.hp[i] > bh:
+				if (sw.flags[i] & Swarm.F_ALLY) == 0 and sw.hp[i] > bh and on_screen(sw.pos[i], AIM_MARGIN):
 					bh = sw.hp[i]
 					best = i
 			return best
@@ -1955,11 +1978,11 @@ func _target(max_d: float) -> int:
 				var i := res2[q]
 				if (sw.flags[i] & Swarm.F_ALLY) != 0: continue
 				var dv := sw.pos[i] - pp
-				if dv.normalized().dot(face) > 0.57 and dv.length_squared() < bd:
+				if dv.normalized().dot(face) > 0.57 and dv.length_squared() < bd and on_screen(sw.pos[i], AIM_MARGIN):
 					bd = dv.length_squared()
 					best2 = i
 			if best2 >= 0: return best2
-	return grid.nearest(pp, max_d, sw)
+	return nearest_target(pp, max_d)
 
 func _cast(d: Vector2) -> void:
 	if t - cast_t > 0.12:
@@ -2001,7 +2024,7 @@ func _nova(s: Dictionary, mul: float) -> bool:
 		Sfx.play("fire", 1.0, 0.7)
 		return true
 	var r := float(s.rad) * stats.value("area", 1.0, wlocal["nova"])
-	if grid.nearest(pp, r + 40.0, sw) < 0:
+	if nearest_target(pp, r + 40.0) < 0:
 		return false
 	_cast(face)
 	nova_at(pp, r, float(s.dmg) * _dmg_scale("nova") * mul, elmask("nova"), Color("ff7b50"), 520.0 if weapons.nova.evo else 260.0)
@@ -2623,7 +2646,7 @@ func _step_special(p: Proj, dt: float) -> bool:
 			p.tick -= dt
 			if p.tick <= 0.0:
 				p.tick = 0.12
-				var j := grid.nearest(p.pos, 300.0, sw)
+				var j := nearest_target(p.pos, 300.0)
 				if j >= 0:
 					var want := (sw.pos[j] - p.pos).normalized() * 330.0
 					p.vel = p.vel.lerp(want, 0.45)
@@ -2635,7 +2658,7 @@ func _step_special(p: Proj, dt: float) -> bool:
 			p.tick -= dt
 			if p.tick <= 0.0:
 				p.tick = maxf(0.12, p.aux * stats.value("cooldown", 1.0, wlocal["totem"]))
-				var j := grid.nearest(p.pos, 300.0, sw)
+				var j := nearest_target(p.pos, 300.0)
 				if j >= 0:
 					var d := (sw.pos[j] - p.pos).normalized()
 					var sh := _shot("totem", p.pos, d * 460.0, p.dmg, 5.0, 0.8, int(stats.value("pierce", 0.0, wlocal["totem"])), Color("c8f6ff"))
