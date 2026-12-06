@@ -401,3 +401,155 @@ A newcomer's first run: a fresh profile, Act I, Normal, seeds 0-15 (hero = seed 
 |---|---|---|---|---|---|---|
 | A1 T0 | 9/16 | 408 | 71% (7) | 22.2 | 0.18 | 39 |
 | **total** | 9/16 | 408 | 71% (7) | 22.2 | 0.18 | 39 |
+
+## Task 8: tuning to the success measures
+
+Three rounds, one constant group at a time, each rerun on mid A1 T0, A3 T0, A5 T0, A5 T2 and fresh A1 T0 (4 seeds); the
+log with every before/after number is `.superpowers/sdd/2026-12-05-midgame-intensity/task-8-report.md`. Start:
+`run_matrix.sh t8 4 4` (93 runs; seeds 0-2 reproduce t6 exactly). End: `run_matrix.sh t8_final 4 4` and
+`run_fresh1.sh t8_finalf1 4 16`.
+
+Report column added: `median onscreen / cap from 120 s`. bal_sim's `foe_cap` is `w.foe_cap()` at t = 0, which World keeps
+at 0.11.8's 190 + 25 x act until PACK_T; R49's cap is the one from PACK_T on, 240 + 40 x act, now written as
+`foe_cap_late` (the first onscreen sample). The R49 measure reads the new column; the old one is kept for comparison.
+
+What changed (kept):
+
+| group | constant | before | after | why |
+|---|---|---|---|---|
+| XP (R25/R50) | `World.SUPPLY_XP` (new) | 1.0 | 0.4 | a foe of the supply from PACK_T (not the pinnacle) carries 0.4 of its experience: boss level 36 -> 31 (0.11.8: 30) |
+| supply | `World.PACK_GAP` | 1.5 | 0.75 | the alive floor rarely reached its target; `SUPPLY_MAX` 3 was tried and put back (kills 14k+, over R23's 3x) |
+| Fury (R46) | `World.FURY_REST` (new) | - | 30 s | no Fury for 30 s after a Berserk ends: Berserk 37.7% of mid time -> 17.7% |
+| Fury (R46) | Berserk's mods | x1.5 damage, 3% leech | x1.3 damage, 1% leech | mid damage taken A3 +75%, A5 +60% in its round; 10 s and x1.2 speed kept |
+| Lockdown | `Lockdown.WAVES` | 18 / 22 / 26 | 54 / 66 / 78 | each wave died in about 5 s, so the sealed arena was the emptiest stretch of the act |
+| Lockdown | `Lockdown.MINI_HP` | 6 | 2 | x6 gave the mini-champion up to 65k life in Act V, chewed alone for 15-60 s |
+| threats | `WARDEN_MAX` / `WARDEN_GAP` | 2 / 40 s | 3 / 25 s | Task 4's values left the bot unhurt |
+| threats | `MORTAR_MAX` / `MORTAR_GAP` | 4 / 4.5 s | 6 / 3 s | |
+| threats | `MORTAR_SHELLS` / `MORTAR_K` | 3 / x1.6 | 5 / x3 | A5 damage taken +40% in its round |
+| threats | `HUNTER_N` / `HUNTER_EVERY` | 7 / 35 s | 9 / 25 s | |
+| threats | `FIREBRAND_MAX`, `SEAL_PCT` | 3, 12%/s | 5, 18%/s | |
+| hp_mult | late clock term (long acts) | 1 + 2.2 (t/480)^2 | 1 + 10 (t/480)^3.5 | late foes and the Tyrant live longer: x1.08 at 2:00 (0.11.8: x1.14), equal at 3:00, x2.9 at 5:00 (x1.9), x11 at the boss (x3.2) |
+
+Tried and put back: `SUPPLY_MAX` 3 (kills over R23's bound, density barely moved), `STAGGER_FRAC` 0.1 (fewer
+executions, no measure moved). `DEMAND_K` was left: the rate path sits on the `SUPPLY_MAX` clamp nearly all the time after
+~200 s, so the demand term does not bind.
+
+### Final matrix: `run_matrix.sh t8_final 4 4` (93 runs: 60 mid, 33 fresh)
+
+#### Profile: mid
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A1 T0 | 4/4 | - | - | 30.1 | 0.08 | 0.07 | 0.17 | 76 | 10627 | 32 |
+| A1 T1 | 3/4 | 153 | 0% (1) | 52.6 | 0.09 | 0.07 | 0.17 | 51 | 10858 | 31 |
+| A1 T2 | 4/4 | - | - | 63.6 | 0.19 | 0.15 | 0.32 | 103 | 10278 | 32 |
+| A2 T0 | 4/4 | - | - | 45.9 | 0.07 | 0.06 | 0.13 | 118 | 10388 | 34 |
+| A2 T1 | 4/4 | - | - | 55.9 | 0.06 | 0.05 | 0.12 | 122 | 10298 | 32 |
+| A2 T2 | 4/4 | - | - | 128.1 | 0.18 | 0.13 | 0.28 | 80 | 9604 | 28 |
+| A3 T0 | 4/4 | - | - | 71.7 | 0.05 | 0.04 | 0.09 | 89 | 11097 | 34 |
+| A3 T1 | 4/4 | - | - | 125.7 | 0.07 | 0.05 | 0.12 | 77 | 11441 | 31 |
+| A3 T2 | 4/4 | - | - | 133.4 | 0.17 | 0.13 | 0.27 | 53 | 10839 | 30 |
+| A4 T0 | 4/4 | - | - | 84.0 | 0.07 | 0.05 | 0.13 | 165 | 10120 | 30 |
+| A4 T1 | 3/4 | 198 | 0% (1) | 144.5 | 0.07 | 0.05 | 0.12 | 79 | 10186 | 31 |
+| A4 T2 | 4/4 | - | - | 136.9 | 0.10 | 0.07 | 0.18 | 82 | 9356 | 29 |
+| A5 T0 | 4/4 | - | - | 126.9 | 0.08 | 0.06 | 0.14 | 130 | 10278 | 30 |
+| A5 T1 | 3/4 | 451 | 100% (1) | 141.7 | 0.07 | 0.05 | 0.11 | 76 | 9554 | 31 |
+| A5 T2 | 3/4 | 455 | 100% (1) | 205.0 | 0.11 | 0.08 | 0.18 | 57 | 8500 | 28 |
+| **total** | 56/60 | 324 | 50% (4) | 93.2 | 0.09 | 0.07 | 0.16 | 165 | 10381 | 31 |
+
+Lockdowns, mid (all tiers):
+
+| act | runs | started | cleared | timed out | dropped | Whisperer/Gate moved in (R38) | deaths in one | stings | most stings in a run |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | 12 | 11 | 9 | 2 | 0 | 0 | 0 | 1 | 1 |
+| A2 | 12 | 24 | 20 | 4 | 0 | 0 | 0 | 13 | 4 |
+| A3 | 12 | 22 | 15 | 7 | 2 | 1 | 0 | 8 | 4 |
+| A4 | 12 | 21 | 14 | 7 | 1 | 0 | 0 | 13 | 7 |
+| A5 | 12 | 24 | 12 | 10 | 0 | 2 | 2 | 22 | 9 |
+| **total** | 60 | 102 | 70 | 30 | 3 | 3 | 2 | 57 | 9 |
+
+Executions and Fury, mid (all tiers):
+
+| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | 12 | 96 | 5.5 | 92% | 112 | 10.0 | 100% | 1115 | 18.2% |
+| A2 | 12 | 123 | 9.0 | 92% | 122 | 10.0 | 100% | 1207 | 18.0% |
+| A3 | 12 | 186 | 14.5 | 100% | 132 | 11.0 | 100% | 1312 | 18.1% |
+| A4 | 12 | 135 | 7.0 | 100% | 117 | 10.5 | 100% | 1169 | 17.0% |
+| A5 | 12 | 207 | 12.0 | 100% | 126 | 10.5 | 100% | 1254 | 17.1% |
+| **total** | 60 | 747 | 9.0 | 97% | 609 | 10.0 | 100% | 6056 | 17.7% |
+
+#### Profile: fresh
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A1 T0 | 2/4 | 438 | 100% (2) | 46.1 | 0.18 | 0.14 | 0.28 | 59 | 9610 | 30 |
+| A1 T1 | 1/4 | 73 | 33% (3) | 123.1 | 0.12 | 0.09 | 0.23 | 64 | 3556 | 23 |
+| A1 T2 | 1/4 | 38 | 0% (3) | 156.6 | 0.33 | 0.26 | 0.47 | 62 | 94 | 31 |
+| A2 T0 | 1/4 | 94 | 33% (3) | 79.0 | 0.38 | 0.29 | 0.76 | 35 | 1018 | 28 |
+| A2 T1 | 0/4 | 61 | 25% (4) | - | 0.08 | 0.06 | 0.14 | 44 | 81 | 33 |
+| A2 T2 | 0/4 | 33 | 0% (4) | - | - | - | - | - | 16 | - |
+| A3 T0 | 0/1 | 463 | 100% (1) | - | 0.11 | 0.08 | 0.22 | 53 | 6997 | - |
+| A3 T1 | 0/1 | 46 | 0% (1) | - | - | - | - | - | 35 | - |
+| A3 T2 | 0/1 | 60 | 0% (1) | - | - | - | - | - | 39 | - |
+| A4 T0 | 0/1 | 68 | 0% (1) | - | - | - | - | - | 106 | - |
+| A4 T1 | 0/1 | 41 | 0% (1) | - | - | - | - | - | 32 | - |
+| A4 T2 | 0/1 | 37 | 0% (1) | - | - | - | - | - | 7 | - |
+| A5 T0 | 0/1 | 114 | 0% (1) | - | - | - | - | - | 267 | - |
+| A5 T1 | 0/1 | 19 | 0% (1) | - | - | - | - | - | 2 | - |
+| A5 T2 | 0/1 | 20 | 0% (1) | - | - | - | - | - | 4 | - |
+| **total** | 5/33 | 53 | 21% (28) | 79.0 | 0.15 | 0.11 | 0.26 | 64 | 108 | 30 |
+
+A newcomer's first run, `run_fresh1.sh t8_finalf1 4 16`:
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | worst onscreen_low_s |
+|---|---|---|---|---|---|---|---|
+| A1 T0 | 9/16 | 156 | 29% (7) | 54.0 | 0.09 | 0.07 | 88 |
+
+Deaths at 67, 70, 129, 156, 278, 336 and 453 s (0.11.8: 194-510 s, none before 2:00; Task 5's t5f1 also had two
+before 2:00).
+
+### Against the success measures
+
+| measure | target | t8 (start) | t8_final | met |
+|---|---|---|---|---|
+| on screen from minute 3, median / cap (R49: cap from 120 s) | >= 0.60 | 0.03 | 0.07 | no |
+| never under 25 for more than 3 s after minute 4 (worst onscreen_low_s) | <= 3 s | 262 s | 165 s | no |
+| mid Act I Normal wins | >= 85% | 4/4 | 4/4 (all tiers 11/12) | yes |
+| mid Act III Normal wins | ~70% | 4/4 | 4/4 (all tiers 12/12) | no |
+| mid Act V Normal wins | 50-65% | 4/4 | 4/4 (all tiers 10/12) | no |
+| mid Act V Torment II wins | <= 35% | 3/4 | 3/4 | no |
+| mid deaths after 5:00 | most | 83% of 6 | 50% of 4 | no (half) |
+| new profile Act I (fresh1) | 8-10 of 16 | - | 9/16 | yes |
+| boss fight median | >= 45 s | 20.3 s | 93.2 s | yes |
+| R23: kills per run within 3x the baseline (13.2k) | <= 13.2k | 7218 | 10381 | yes |
+| R50: hero level at the boss not above 0.11.8 (30) by supply | ~30 | 36 | 31 | yes |
+
+Why the rest are not met:
+
+- **On screen (0.07 against 0.60; worst gap 165 s against 3 s).** On screen = supply x how long a foe lives on screen, and
+  the bot kills a foe within about a second of its arrival (scratch time series: 20-25 supplied a second, about 20 on
+  screen). 60% of the cap is 168-240 foes against a median 19 now, about ten times the supply at that lifetime, and R23's
+  bound (13.2k kills a run, 3x 0.11.8) leaves room for about 1.3 times today's 10.4k. This task's changes doubled the
+  median count (9 -> 19 foes) and moved boss fights past their target, but the screen empties in every Lockdown's calm, every Relax and wave
+  3's mini-champion fight (spawner paused), and the ranged kits reach 460 against the visible area's short half-extent of
+  314, so foes from the short sides die before they are on screen. A full screen needs a mechanism the levers do not
+  have (foes that hold off the hero, or supply that is not killed on arrival); none was built.
+- **Mid win rates (A3, A5, A5 T2 near 100%).** Every lever moved damage taken (mid median 1330 -> 2547) but not wins: the
+  mid profile (items with life, regeneration and flask affixes, all 33 passives including the keystones) and the bot's
+  perfect telegraph dodging keep its lowest life over a run at a median 72% (lowest of any won run 28%). A scratch A5 T2
+  run sat at 97-100% life in every 5 s sample of 688 s. Wins would fall only with several times the damage, and foe
+  damage is not one of the levers (R25: only hp_mult's clock terms, never a foe-life term from player damage); the bot's
+  play is fixed (R47).
+- **Deaths after 5:00 (2 of 4).** The two early mid deaths (A1 T1 at 153 s, A4 T1 at 198 s) come after PACK_T's supply
+  starts and before the threats; four deaths are too few to tune on.
+
+R46, Fury: the mid bot spent 37.7% of its time in Berserk at the start (Task 6: 36.3%); with `FURY_REST` 30 s it is 17.7%
+(a median 10 Berserks a run, every run has one), and each is weaker (x1.3 damage, 1% leech).
+
+R48, Hunter packs: **kept as they are** (past `foe_cap` and the Quality cap, in Relax and in boss fights). A mid run sees
+a median 9 packs (at most 17, in the longest boss fights), 81 Hunters, 0.9% of its kills; no mid run died to a Skitterer
+and one fresh1 run did (453 s). The swarm is far under the cap almost always (median onscreen / cap 0.07; in a scratch
+A5 T2 run the alive count was at 90% of the cap or more in 12 of 104 five-second samples, at most 409 of 400), so a pack
+of 9 past it is small; in Relax and the boss fight (93 s median now) they are the pressure that comes from where the
+hero is heading. Task 9 sets the phone tiers: a low-tier cap may want Hunters counted.
