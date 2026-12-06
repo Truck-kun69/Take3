@@ -1,18 +1,49 @@
 extends Node
-## A late-run fight frozen in place, for A/B timing of what a frame costs.
+## The phone budget (docs/OPTIMIZATION.md O8): a late-run fight frozen in place, timed against the frame budget.
 ##   xvfb-run -a godot --path godot --rendering-method mobile --resolution 1280x720 res://tests/late_bench.tscn -- [gfx 1-3] [out.png]
-## Env LATE_OFF=feature,feature turns Quality features off; LATE_FOES / LATE_GEMS / LATE_SURF override the scene.
+## or headless (godot --headless --path godot res://tests/late_bench.tscn -- [gfx 1-3]): nothing is drawn, so the view's
+## time is its scripts' own, without the waits on lavapipe's rendering server.
+## The sample (R42, R59): Act V of a campaign at minute 7, the hero sealed in a Lockdown's third wave (78 + the
+## mini-champion) with Berserk held on, the act's cap of supply foes alive (World.foe_cap(): 240 + 40 x 4 = 400, at most
+## the tier's Quality.foe_cap_limit()) with three Wardens, six Mortars and five Firebrands among them, and a Hunter pack
+## (9). As in a run, the wave and the pack come on top of the cap (foe_cap() limits neither). Foes have x40 life and the
+## bench tops the supply back up each frame, so the sample holds. Seeded, so every run builds the same fight.
+## The sim is timed over the ticks of the last SIM_S s before minute 7 (World.profile: its parts' sum per tick); at
+## minute 7 the clock freezes, three frames settle, and the view is timed over FRAMES - 1 frames of the unchanging
+## scene (WorldView3D.profile: its parts' sum per frame). The budget (R57) is sim + view <= BUDGET_MS on this desktop
+## (an S22's 16.6 ms frame at a phone 4x slower; LINE_5X_MS at 5x). The wall-clock frame (lavapipe draws on the CPU)
+## is reported, not gated.
+## Env LATE_OFF=feature,feature turns Quality features off; LATE_FOES (the supply foes alive), LATE_LIFE (the foes' life
+## multiplier), LATE_GEMS, LATE_SURF override the scene; LATE_HIDE=part,... hides view parts; LATE_PARTS=1 also prints
+## the sim's and the view's costliest parts and times R58's suspects (nearest_target, the overlay's ward scan, view_r).
+const SEED := 4207
+const STAGE := 4                        # Act V
+const MINUTE_7 := 420.0
+const WARM_S := 2.0                     # live seconds before the sim is timed: the pack runs in, the Mortars' volleys land
+const SIM_S := 2.0                      # live seconds of ticks timed
+var life_m := float(OS.get_environment("LATE_LIFE")) if OS.get_environment("LATE_LIFE") != "" else 40.0
+const BUDGET_MS := 4.2
+const LINE_5X_MS := 3.3
+const FRAMES := 40
 var main: Node
 var t := 0.0
 var phase := 0
 var frames := 0
 var settle := 0
 var t0 := 0
-var sim_acc := 0.0
-var view_acc := 0.0
 var out := ""
+var rng := RandomNumberGenerator.new()
+var total := 0                          # foes the sample holds: the supply's cap + the wave + the pack
+var cap := 0
+var wave_n := 0
+var hunters_n := 0
+var sim_ms := 0.0
+var sim_ticks := 0
+var sim_parts := {}
+
 func _env(k: String, d: int) -> int:
 	return int(OS.get_environment(k)) if OS.get_environment(k) != "" else d
+
 func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	var sv := get_node("/root/Save")
@@ -21,29 +52,78 @@ func _ready() -> void:
 	sv.data.options.sound = false
 	sv.data.options.show_fps = true
 	sv.data.options.gfx = int(a[0]) if a.size() > 0 else 2
+	sv.data.hero = 2
 	if a.size() > 1: out = a[1]
 	if OS.get_environment("LATE_OFF") != "": sv.data.options.gfx_off = Array(OS.get_environment("LATE_OFF").split(","))
+	rng.seed = SEED
 	main = load("res://scenes/main.tscn").instantiate()
 	main.bot_drive = true
 	add_child(main)
+
+## A foe of the act's supply on screen around the hero, x life_m life.
+func _supply(w: World, k: int) -> int:
+	var i := w._supply_foe(k, w.pp + Vector2(rng.randf_range(-520, 520), rng.randf_range(-320, 320)))
+	if i >= 0: w.sw.scale_hp(i, life_m)
+	return i
+
+## One more foe of kind k until `flag`'s role count reaches n (the supply may have made some already).
+func _roles(w: World, k: int, flag: int, n: int, make: Callable) -> void:
+	var tries := 0
+	while w.role_count(flag) < n and tries < 4 * n:
+		tries += 1
+		var i := _supply(w, k)
+		if i >= 0 and (w.sw.flags[i] & flag) == 0: make.call(i)
+
+func _build(w: World) -> void:
+	w.stats.set_source("b", [["max_hp", "add", 1e6], ["regen", "add", 1e5]])
+	w.hp = 1e6
+	w.weapons.clear()
+	for id in ["aura", "wisp", "nova", "storm"]:
+		w.weapons[id] = {"lv": 5, "evo": true, "t": 0.0, "gems": []}
+		w.wlocal[id] = Stats.new()
+	w.lvl = 34
+	w.need = 1.0e12                     # no level-up screen stops the clock
+	w.t = MINUTE_7 - WARM_S - SIM_S
+	w.champions_met = 2                 # both of the act's Rift Champions came at 2:40 and 5:20
+	w.terrain.prefetch(w.pp, 4, 1 << 20)     # the ground around a hero who has stood here a while (a tick builds a third of a chunk)
+	for k in _env("LATE_SURF", 14):
+		w.terrain.pour(w.pp + Vector2(rng.randf_range(-420, 420), rng.randf_range(-260, 260)), rng.randf_range(40, 90), Terrain.Surf.BLOOD if k % 3 != 0 else Terrain.Surf.POISON, 60.0)
+	for k in _env("LATE_GEMS", 260):
+		w.add_gem(w.pp + Vector2(rng.randf_range(-520, 520), rng.randf_range(-320, 320)), 1.0)
+	# the Lockdown at its third wave: Act V's two are both this one, so the schedule starts no other; wave 1's foes
+	# stay as foes of the supply
+	var ld := w.lockdown
+	ld._next = w.lockdown_times().size()
+	ld.start(w)
+	for u in ld._uids:
+		var i := w.sw.index_of(u)
+		if i >= 0: w.sw.set_tag(i, 0)
+	ld._uids.clear()
+	ld.wave = 2
+	ld._next_wave(w)
+	wave_n = ld._uids.size()
+	for u in ld._uids: w.sw.scale_hp(w.sw.index_of(u), life_m)
+	for i in w.sw.n:
+		if w.sw.tag[i] == 0: w.sw.scale_hp(i, life_m)
+	var n0 := w.sw.n
+	hunters_n = w.spawn_hunters()
+	for i in range(n0, w.sw.n): w.sw.scale_hp(i, life_m)
+	_roles(w, Content.E.BRUTE, Swarm.F_WARDEN, World.WARDEN_MAX, w.make_warden)
+	_roles(w, Content.E.SPITTER, Swarm.F_MORTAR, World.MORTAR_MAX, w.make_mortar)
+	_roles(w, Content.E.CHARGER, Swarm.F_FIREBRAND, World.FIREBRAND_MAX, w.make_firebrand)
+	for u in w.role_uids:                # the Mortars' volleys spread over their gap, as in a fight that has run a while
+		var i := w.sw.index_of(u)
+		if i >= 0 and (w.sw.flags[i] & Swarm.F_MORTAR) != 0: w.sw.set_ai(i, w.sw.ai_s[i], rng.randf_range(0.2, World.MORTAR_GAP))
+	cap = _env("LATE_FOES", w.foe_cap())
+	total = cap + wave_n + hunters_n
+	w.buffs.add("berserk")
+
 func _process(dt: float) -> void:
 	t += dt
 	if phase == 0 and t > 0.8:
 		phase = 1; t = 0.0
-		main.start({"mode": "campaign", "stage": 3, "hero": 2})
-		var w: World = main.world
-		w.stats.set_source("b", [["max_hp", "add", 1e6], ["regen", "add", 1e5]])
-		w.hp = 1e6
-		w.weapons.clear()
-		for id in ["aura", "wisp", "nova", "storm"]:
-			w.weapons[id] = {"lv": 5, "evo": true, "t": 0.0, "gems": []}
-			w.wlocal[id] = Stats.new()
-		w.lvl = 34
-		w.t = 350.0
-		for k in _env("LATE_SURF", 14):
-			w.terrain.pour(w.pp + Vector2(randf_range(-420, 420), randf_range(-260, 260)), randf_range(40, 90), Terrain.Surf.BLOOD if k % 3 != 0 else Terrain.Surf.POISON, 60.0)
-		for k in _env("LATE_GEMS", 260):
-			w.add_gem(w.pp + Vector2(randf_range(-520, 520), randf_range(-320, 320)), 1.0)
+		main.start({"mode": "campaign", "stage": STAGE, "hero": 2, "seed": SEED, "moon": -1.0, "season": ""})
+		_build(main.world)
 	elif phase == 1:
 		var w: World = main.world
 		w.in_move = Vector2.ZERO
@@ -56,26 +136,86 @@ func _process(dt: float) -> void:
 				var sm := StandardMaterial3D.new(); sm.albedo_color = Color(0.2, 0.25, 0.3)
 				for c in v.ground.get_children(): c.material_override = sm
 			elif v.get(nm) != null: v.get(nm).visible = false
-		while w.sw.n < _env("LATE_FOES", 110): w.spawn_foe(Content.E.GRUNT + (w.sw.n % 5), w.pp + Vector2(randf_range(-520, 520), randf_range(-320, 320)), 0, 0, 40.0)
-		# freeze at the same game time in every build (frame rates differ, so wall time is no reference),
-		# let three frames settle, then time 40 frames of an identical, unchanging scene
-		if w.t >= 352.0 and Engine.time_scale > 0.0:
-			Engine.time_scale = 0.0
-			settle = 3
-		if Engine.time_scale > 0.0: return
+		if Engine.time_scale > 0.0:
+			while w.sw.n < total and not w.sw.full(): _supply(w, w._pick_type())
+			if not w.berserk(): w.buffs.add("berserk")
+			if not w.profile and w.t >= MINUTE_7 - SIM_S:
+				w.profile = true
+				w.prof_tick = {}
+			# freeze at the same game time in every build (frame rates differ, so wall time is no reference), let three
+			# frames settle, then time FRAMES frames of an identical, unchanging scene
+			if w.t >= MINUTE_7:
+				Engine.time_scale = 0.0
+				settle = 3
+			return
 		if settle > 0:
 			settle -= 1
+			if settle == 0:
+				w.profile = false
+				sim_ticks = roundi(float(w.prof_tick.get("ticks", 0.0)) / 1000.0)
+				sim_parts = w.prof_tick.duplicate()
+				sim_parts.erase("ticks")
+				var s := 0.0
+				for k in sim_parts: s += sim_parts[k]
+				sim_ms = s / 1000.0 / maxf(1.0, sim_ticks)
 			return
-		if frames == 0: t0 = Time.get_ticks_usec()
-		if true:
-			frames += 1
-			sim_acc += w.step_us; view_acc += Diag.view_us
-			if frames == 40:
-				phase = 2
-				var ms := (Time.get_ticks_usec() - t0) / 1000.0 / 39.0
-				print("LATE frame %.1f ms | sim %.1f view %.1f | foes %d projs %d gems %d picks %d fx %d texts %d | draws %d tris %dk" % [ms, sim_acc / 40000.0, view_acc / 40000.0, w.sw.n, w.projs.size(), w.gem_n, w.picks.size(), w.fx.size(), w.texts.size(),
-					int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0)])
-				if out != "":
-					await RenderingServer.frame_post_draw
-					get_viewport().get_texture().get_image().save_png(out)
-				get_tree().quit()
+		if frames == 0:                  # the view processes after this node: FRAMES - 1 of its frames are timed
+			t0 = Time.get_ticks_usec()
+			main.view3d.profile = true
+			main.view3d.prof_us = {}
+		frames += 1
+		if frames == FRAMES:
+			phase = 2
+			_report(w, (Time.get_ticks_usec() - t0) / 1000.0 / float(FRAMES - 1))
+			if out != "":
+				await RenderingServer.frame_post_draw
+				get_viewport().get_texture().get_image().save_png(out)
+			get_tree().quit()
+
+## The LATE line (and with LATE_PARTS the costliest parts).
+func _report(w: World, frame_ms: float) -> void:
+	var vp: Dictionary = main.view3d.prof_us
+	var view_us := 0.0
+	for k in vp:
+		if not String(k).begins_with("fx:"): view_us += vp[k]      # fx's own parts are inside "fx"
+	var view_ms := view_us / 1000.0 / float(FRAMES - 1)
+	var both := sim_ms + view_ms
+	var in_wave := 0
+	var hunters := 0
+	for i in w.sw.n:
+		if w.sw.tag[i] == Lockdown.FOE_TAG: in_wave += 1
+		if (w.sw.flags[i] & Swarm.F_HUNTER) != 0: hunters += 1
+	print("LATE frame %.1f ms | sim %.2f view %.2f = %.2f ms: %s %.1f, %s %.1f | %s, cap %d: foes %d (wave %d, hunters %d, wardens %d, mortars %d, firebrands %d) lockdown %d berserk %s | projs %d gems %d picks %d fx %d teles %d texts %d | draws %d tris %dk" % [
+		frame_ms, sim_ms, view_ms, both, "PASS" if both <= BUDGET_MS else "FAIL", BUDGET_MS, "under" if both <= LINE_5X_MS else "over", LINE_5X_MS,
+		Quality.NAMES[Quality.tier()], cap, w.sw.n, in_wave, hunters, w.role_count(Swarm.F_WARDEN), w.role_count(Swarm.F_MORTAR), w.role_count(Swarm.F_FIREBRAND),
+		w.lockdown.wave if w.lockdown.active else 0, "on" if w.berserk() else "off",
+		w.projs.size(), w.gem_n, w.picks.size(), w.fx.size(), w.teles.size(), w.texts.size(),
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0)])
+	if OS.get_environment("LATE_PARTS") != "":
+		print("LATE sim parts (ms a tick, %d ticks): %s" % [sim_ticks, _top(sim_parts, float(sim_ticks))])
+		print("LATE view parts (ms a frame): %s" % _top(vp, float(FRAMES - 1)))
+		var probe := _probe(w)
+		print("LATE probes: nearest_target(pp, 520) %.1f us, (pp, 300) %.1f us a call | the overlay's ward scan (no drawing) %.3f ms a frame: %d Wardens, %d links | view_r %d" % (probe + [int(w.view_r)]))
+
+## Best of 5 rounds: a call of World.nearest_target at two reaches, and the overlay's ward scan without its drawing
+## (Overlay3D.wardens_drawn and ward_links: _wards can only draw inside _draw).
+func _probe(w: World) -> Array:
+	var nt := [INF, INF]
+	var ws := INF
+	var ov: Overlay3D = main.overlay
+	for round in 5:
+		for r in 2:
+			var a := Time.get_ticks_usec()
+			for k in 200: w.nearest_target(w.pp, [520.0, 300.0][r])
+			nt[r] = minf(nt[r], (Time.get_ticks_usec() - a) / 200.0)
+		var b := Time.get_ticks_usec()
+		ov.ward_links(w, ov.wardens_drawn(w))
+		ws = minf(ws, (Time.get_ticks_usec() - b) / 1000.0)
+	return [nt[0], nt[1], ws, ov.wardens_drawn(w).size(), ov.ward_links(w, ov.wardens_drawn(w)).size() / 2]
+
+static func _top(parts: Dictionary, per: float) -> String:
+	var ks := parts.keys()
+	ks.sort_custom(func(a, b): return parts[a] > parts[b])
+	var s := PackedStringArray()
+	for k in ks.slice(0, 12): s.append("%s %.3f" % [k, parts[k] / 1000.0 / maxf(1.0, per)])
+	return ", ".join(s)
