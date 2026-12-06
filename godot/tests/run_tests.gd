@@ -5123,8 +5123,8 @@ func _fury_tests() -> void:
 	ok(World.EXEC_R == 60.0 and World.STAGGER_FRAC == 0.2 and is_equal_approx(World.FURY_PER_KILL, 100.0 / 150.0) and World.FURY_EXEC == 15.0
 		and World.FURY_DECAY == 10.0 and World.ORB_HEAL == 0.05 and String(bz.get("name", "")) == "Berserk" and float(bz.get("dur", 0.0)) == 10.0
 		and int(bz.get("policy", -1)) == Content.Stack.REFRESH and String(bz.get("col", "")) == "d01a1a"
-		and bz.get("mods", []) == [["damage", "more", 1.5], ["move_speed", "more", 1.2], ["leech", "add", 0.03]],
-		"the brief's numbers: reach 60 + rad, stagger under 20%, Fury 100/150 a kill and 15 an execution, decay 10/s, orbs 5%; Berserk 10 s, x1.5 damage, x1.2 speed, 3% leech, d01a1a")
+		and bz.get("mods", []) == [["damage", "more", 1.3], ["move_speed", "more", 1.2], ["leech", "add", 0.01]] and World.FURY_REST == 30.0,
+		"the brief's numbers: reach 60 + rad, stagger under 20%, Fury 100/150 a kill and 15 an execution, decay 10/s, orbs 5%; Berserk 10 s, x1.2 speed, d01a1a; Task 8 (R46): x1.3 damage, 1% leech, no Fury for 30 s after it")
 
 	# ---- the threshold: 19% staggers, 21% does not, with the shield full (it reads life, not the shield)
 	var w := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 101}, 200.0)
@@ -5238,7 +5238,7 @@ func _fury_tests() -> void:
 	ok(absf(h1 - wo.max_hp * 0.55) < 0.01 and absf(h2 - wo.max_hp * 0.55) < 0.01 and wo.hp == wo.max_hp and _orbs(wo) == 0,
 		"an orb heals 5%% of max life (%.1f of %.0f; walked into, %.1f), never past full" % [h1 - wo.max_hp * 0.5, wo.max_hp, h2 - wo.max_hp * 0.5])
 
-	# ---- 150 kills in a chain: Berserk (R15's compare), x1.5 damage on a hit, 3% leech, x1.2 speed, 10 s, no Fury in it
+	# ---- 150 kills in a chain: Berserk (R15's compare), x1.3 damage on a hit, 1% leech, x1.2 speed, 10 s, no Fury in it nor for FURY_REST s after
 	var wz := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 107}, 200.0)
 	wz.stats.set_source("nocrit", [["crit_chance", "more", 0.0]])
 	var dummy := wz.sw.add(Content.E.BRUTE, wz.pp + Vector2(120, 0), 5000.0, 0.0, 20.0, 0.0, 1.0, 0, 0)      # life is float32: small, so a hit reads exactly
@@ -5259,20 +5259,29 @@ func _fury_tests() -> void:
 	var hp1 := wz.sw.hp[di]
 	wz.hit(di, wz.weapon_damage_base(), 0, Vector2.RIGHT, 0.0, 0)
 	var dealt1 := hp1 - wz.sw.hp[wz.sw.index_of(dmu)]
-	ok(dealt0 > 0.0 and absf(dealt1 / dealt0 - 1.5) < 1e-3 and absf(wz.hp - (wz.max_hp * 0.5 + dealt1 * 0.03)) < 0.01 and absf(wz.stats.value("move_speed", 1.0) / ms0 - 1.2) < 1e-4,
-		"Berserk: a hit deals x%.3f (%.1f vs %.1f), leeches 3%% of it (%.2f life), moves x%.3f" % [dealt1 / dealt0, dealt1, dealt0, wz.hp - wz.max_hp * 0.5, wz.stats.value("move_speed", 1.0) / ms0])
+	ok(dealt0 > 0.0 and absf(dealt1 / dealt0 - 1.3) < 1e-3 and absf(wz.hp - (wz.max_hp * 0.5 + dealt1 * 0.01)) < 0.01 and absf(wz.stats.value("move_speed", 1.0) / ms0 - 1.2) < 1e-4,
+		"Berserk: a hit deals x%.3f (%.1f vs %.1f), leeches 1%% of it (%.2f life), moves x%.3f" % [dealt1 / dealt0, dealt1, dealt0, wz.hp - wz.max_hp * 0.5, wz.stats.value("move_speed", 1.0) / ms0])
 	_fury_kill(wz, 30)
 	var xj := _fury_elite(wz, wz.pp + Vector2(40, 0), 0.1, 0)
 	wz.sw.set_flags(xj, wz.sw.flags[xj] | Swarm.F_STAGGER)
 	wz.execute(xj)
 	wz._reap()
 	ok(wz.fury == 0.0 and wz.berserk() and int(wz.metrics.get("berserks", 0)) == 1, "no Fury gain during Berserk (30 kills and an execution: %.2f)" % wz.fury)
+	wz._step_fury(DT)                                                   # in Berserk: the rest after it is held at FURY_REST
 	wz.buffs.step(9.9)
 	var still := wz.berserk()
 	wz.buffs.step(0.2)
 	_fury_kill(wz, 3)
-	ok(still and not wz.berserk() and absf(wz.stats.value("move_speed", 1.0) / ms0 - 1.0) < 1e-6 and wz.stats.value("leech", 0.0) == 0.0 and absf(wz.fury - 2.0) < 1e-4,
-		"Berserk ends after 10 s, its modifiers with it, and kills fill Fury again (3 kills: %.3f)" % wz.fury)
+	ok(still and not wz.berserk() and absf(wz.stats.value("move_speed", 1.0) / ms0 - 1.0) < 1e-6 and wz.stats.value("leech", 0.0) == 0.0 and wz.fury == 0.0
+		and absf(wz.fury_rest - World.FURY_REST) < 1e-4,
+		"Berserk ends after 10 s, its modifiers with it; R46: no Fury right after it (3 kills: %.3f, rest %.1f s)" % [wz.fury, wz.fury_rest])
+	for k in int(round((World.FURY_REST - 0.5) / DT)): wz._step_fury(DT)
+	_fury_kill(wz, 3)
+	var f_rest := wz.fury
+	for k in 60: wz._step_fury(DT)
+	_fury_kill(wz, 3)
+	ok(f_rest == 0.0 and wz.fury_rest == 0.0 and absf(wz.fury - 2.0) < 1e-4,
+		"R46: still no Fury %.1f s after Berserk (%.3f); from FURY_REST s on, kills fill it again (3 kills: %.3f)" % [World.FURY_REST - 0.5, f_rest, wz.fury])
 
 	# ---- decay: none while the combo runs, 10 a second once it lapses, down to 0
 	var wdc := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 108}, 200.0)

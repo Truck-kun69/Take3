@@ -463,7 +463,7 @@ const BUFFS := {
 	"cyclone": {"name": "Blade Cyclone", "dur": 6.0, "policy": Stack.REFRESH, "col": "f0b94d", "mods": []},
 	"thunderdome": {"name": "Thunderdome", "dur": 4.0, "policy": Stack.REFRESH, "col": "b890ff", "mods": []},
 	# a full Fury meter (World._add_fury): the screen's red edge (FX3D) and the meter under the ultimate (Hud) take its colour
-	"berserk": {"name": "Berserk", "dur": 10.0, "policy": Stack.REFRESH, "col": "d01a1a", "mods": [["damage", "more", 1.5], ["move_speed", "more", 1.2], ["leech", "add", 0.03]]},
+	"berserk": {"name": "Berserk", "dur": 10.0, "policy": Stack.REFRESH, "col": "d01a1a", "mods": [["damage", "more", 1.3], ["move_speed", "more", 1.2], ["leech", "add", 0.01]]},
 }
 const PYLON_IDS := ["power", "conduit", "channel", "shield", "speed"]
 const SHRINE_IDS := ["fortune", "enlight", "frenzied", "empowered"]
