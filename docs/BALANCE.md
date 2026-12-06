@@ -407,7 +407,8 @@ A newcomer's first run: a fresh profile, Act I, Normal, seeds 0-15 (hero = seed 
 Three rounds, one constant group at a time, each rerun on mid A1 T0, A3 T0, A5 T0, A5 T2 and fresh A1 T0 (4 seeds); the
 log with every before/after number is `.superpowers/sdd/2026-12-05-midgame-intensity/task-8-report.md`. Start:
 `run_matrix.sh t8 4 4` (93 runs; seeds 0-2 reproduce t6 exactly). End: `run_matrix.sh t8_final 4 4` and
-`run_fresh1.sh t8_finalf1 4 16`.
+`run_fresh1.sh t8_finalf1 4 16`. Round 4 (R51, R52; at the end of this section) supersedes the final matrix and the
+measures table below.
 
 Report column added: `median onscreen / cap from 120 s`. bal_sim's `foe_cap` is `w.foe_cap()` at t = 0, which World keeps
 at 0.11.8's 190 + 25 x act until PACK_T; R49's cap is the one from PACK_T on, 240 + 40 x act, now written as
@@ -418,7 +419,7 @@ What changed (kept):
 | group | constant | before | after | why |
 |---|---|---|---|---|
 | XP (R25/R50) | `World.SUPPLY_XP` (new) | 1.0 | 0.4 | a foe of the supply from PACK_T (not the pinnacle) carries 0.4 of its experience: boss level 36 -> 31 (0.11.8: 30) |
-| supply | `World.PACK_GAP` | 1.5 | 0.75 | the alive floor rarely reached its target; `SUPPLY_MAX` 3 was tried and put back (kills 14k+, over R23's 3x) |
+| supply | `World.PACK_GAP` | 1.5 | 0.75 (round 4: 1.5 again) | the alive floor rarely reached its target; `SUPPLY_MAX` 3 was tried and put back (kills 14k+, over R23's 3x) |
 | Fury (R46) | `World.FURY_REST` (new) | - | 30 s | no Fury for 30 s after a Berserk ends: Berserk 37.7% of mid time -> 17.7% |
 | Fury (R46) | Berserk's mods | x1.5 damage, 3% leech | x1.3 damage, 1% leech | mid damage taken A3 +75%, A5 +60% in its round; 10 s and x1.2 speed kept |
 | Lockdown | `Lockdown.WAVES` | 18 / 22 / 26 | 54 / 66 / 78 | each wave died in about 5 s, so the sealed arena was the emptiest stretch of the act |
@@ -553,3 +554,93 @@ and one fresh1 run did (453 s). The swarm is far under the cap almost always (me
 A5 T2 run the alive count was at 90% of the cap or more in 12 of 104 five-second samples, at most 409 of 400), so a pack
 of 9 past it is small; in Relax and the boss fight (93 s median now) they are the pressure that comes from where the
 hero is heading. Task 9 sets the phone tiers: a low-tier cap may want Hunters counted.
+
+### Round 4: R51 (weapons aim at what the player sees) and R52 (foe damage's late clock term)
+
+| group | constant / code | before | after | why |
+|---|---|---|---|---|
+| aim (R51) | `World.AIM_MARGIN` (new), `nearest_target` | - | 24 | a weapon picks or fires only at a foe inside the visible area grown by 24: ranged kits reached 380-520 against the 16:9 view's short half-extent of 314, so foes died before the player saw them |
+| supply | `World.PACK_GAP` | 0.75 | 1.5 | with R51 a first run lost more (fresh1 9 -> 6 of 16); 1.5 gives 9/16 again |
+| foe damage (R52) | `DMG_LATE_T` / `_K` / `_P` (new), `dmg_late` in `dmg_mult` | - | 180 s / 3 / 1 | the mid win rates sat near 100% after every life and supply lever |
+
+**R51.** `World.nearest_target(p, max_d)` keeps grid.query's candidates that are not allies, and of those the nearest
+that passes `on_screen(pos, AIM_MARGIN)` (tested only for a candidate nearer than the best so far, so no swarm rescan).
+It is used by every weapon's target pick and fire gate: `_target`'s fallback and its strongest / facing modes (filtered
+the same way), the mine, wisp, totem and nova gates, cleave's target, and the homing re-aim of the wisp and the totem's
+shard. The Emberwitch's Incineration picks its spot from on-screen foes (`Contagion.densest(..., seen = true)`). A shot
+already in flight still hits whatever it meets (collisions, chains, ricochets, the arc's hops, a mine's trigger); area
+blasts, Thunderdome's random strikes and the Conduit pylon are unchanged; Storm and Meteor already picked on-screen foes.
+Effect: the Sparkcaller's median on screen rose (A3 7 -> 34, A5 T2 33 -> 56), the melee Warden and the Stormwright
+(already on-screen only) did not change, and on screen / cap barely moved (A3 0.04 -> 0.09, A5 0.06 -> 0.05): a foe still
+dies within about a second of arriving. A first run got harder for the ranged kits: fresh1 9/16 -> 6/16, and over seeds
+0-47 30/48 (62.5%) -> 25/48 (52%). PACK_GAP 1.5 brings it back to 9/16 (29/48, 60%).
+
+**R52.** `dmg_mult()` gains the factor `dmg_late()`:
+`1 + DMG_LATE_K x act / 4 x ((t - DMG_LATE_T) / (STAGE_TIME - DMG_LATE_T))^DMG_LATE_P`, held at its top from the boss's
+arrival. It reads the run clock, the mode and the act, never the hero's stats. It is exactly 1 before 3:00 and in all of
+Act I (act / 4 = 0), so Act I and a first run are bit-identical to before; it is campaign only (atlas keeps 1). At the
+boss: Act II x1.75, III x2.5, IV x3.25, V x4. Scaling by act gives the measures' slope (A1 >= 85%, A3 ~70%, A5 50-65%)
+with one constant. One value was tried: on 8 seeds A3 6/8, A5 5/8, A5 T2 1/8, every death after 300 s; on 16 seeds A3
+13/16 (81%) and A5 Normal 10/16 (62.5%). Mid damage taken median 2547 -> 3300, lowest life over a won run 0.72 -> 0.48.
+
+The Fury meter now shows the `FURY_REST` rest: dim, filling as the rest runs out, labelled SPENT.
+
+#### Final matrix: `run_matrix.sh t8_r4 4 4` (93 runs: 60 mid, 33 fresh), mid
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A1 T0 | 4/4 | - | - | 28.6 | 0.05 | 0.04 | 0.11 | 130 | 9108 | 33 |
+| A1 T1 | 3/4 | 153 | 0% (1) | 40.1 | 0.04 | 0.03 | 0.09 | 285 | 9303 | 32 |
+| A1 T2 | 3/4 | 460 | 100% (1) | 138.3 | 0.11 | 0.08 | 0.18 | 64 | 8771 | 28 |
+| A2 T0 | 3/4 | 453 | 100% (1) | 92.6 | 0.11 | 0.08 | 0.18 | 187 | 9364 | 36 |
+| A2 T1 | 4/4 | - | - | 55.7 | 0.06 | 0.05 | 0.11 | 73 | 8712 | 30 |
+| A2 T2 | 3/4 | 332 | 100% (1) | 87.5 | 0.07 | 0.06 | 0.12 | 134 | 7974 | 34 |
+| A3 T0 | 3/4 | 341 | 100% (1) | 68.5 | 0.06 | 0.05 | 0.10 | 66 | 7365 | 27 |
+| A3 T1 | 4/4 | - | - | 106.2 | 0.10 | 0.07 | 0.15 | 77 | 8720 | 30 |
+| A3 T2 | 2/4 | 382 | 100% (2) | 199.0 | 0.12 | 0.09 | 0.20 | 47 | 6640 | 28 |
+| A4 T0 | 3/4 | 289 | 0% (1) | 178.4 | 0.08 | 0.06 | 0.12 | 84 | 8409 | 27 |
+| A4 T1 | 1/4 | 468 | 67% (3) | 179.0 | 0.09 | 0.06 | 0.16 | 42 | 6981 | 29 |
+| A4 T2 | 1/4 | 452 | 100% (3) | 231.6 | 0.12 | 0.09 | 0.17 | 75 | 6734 | 26 |
+| A5 T0 | 4/4 | - | - | 122.8 | 0.06 | 0.04 | 0.10 | 129 | 8946 | 30 |
+| A5 T1 | 1/4 | 488 | 100% (3) | 246.7 | 0.05 | 0.03 | 0.09 | 57 | 7510 | 26 |
+| A5 T2 | 1/4 | 344 | 100% (3) | 278.6 | 0.08 | 0.06 | 0.14 | 72 | 4884 | 26 |
+| **total** | 40/60 | 446 | 85% (20) | 86.2 | 0.08 | 0.06 | 0.13 | 285 | 8086 | 30 |
+
+Fresh (all cells): 4/33 (t8_final 5/33); A1 T0 1/4. Lockdowns, mid: 97 started, 66 cleared, 20 timed out (t8_final 30
+of 102), 11 deaths in one (2). Berserk 17.4% of mid time. R48: a median 9 Hunter packs a mid run (max 16), 0.94% of
+kills, no mid death to a Skitterer. The A5 Normal cell's 4/4 is its seeds: seeds 4-15 won 6 of 12, and runs reproduce
+exactly across matrices.
+
+A newcomer's first run, `run_fresh1.sh t8_r4f1 4 16`:
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | worst onscreen_low_s |
+|---|---|---|---|---|---|---|---|
+| A1 T0 | 9/16 | 156 | 43% (7) | 57.0 | 0.06 | 0.05 | 128 |
+
+Deaths at 67, 129, 135, 156, 346, 472 and 486 s.
+
+#### Against the success measures (round 4)
+
+| measure | target | t8_final | t8_r4 | met |
+|---|---|---|---|---|
+| on screen from minute 3, median / cap (R49 column) | >= 0.60 | 0.07 | 0.06 | no |
+| never under 25 for more than 3 s after minute 4 (worst onscreen_low_s) | <= 3 s | 165 s | 285 s | no |
+| mid Act I Normal wins | >= 85% | 4/4 | 4/4 (all tiers 10/12) | yes |
+| mid Act III Normal wins | ~70% | 4/4 | 3/4; 16 seeds 13/16 (81%) | yes, near |
+| mid Act V Normal wins | 50-65% | 4/4 | 4/4; 16 seeds 10/16 (62.5%) | yes on 16 seeds |
+| mid Act V Torment II wins | <= 35% | 3/4 | 1/4; 8 seeds 1/8 | yes |
+| mid deaths after 5:00 | most | 50% of 4 | 85% of 20 | yes |
+| new profile Act I (fresh1) | 8-10 of 16 | 9/16 | 9/16 | yes |
+| boss fight median | >= 45 s | 93.2 s | 86.2 s | yes |
+| R23: kills per run within 3x the baseline (13.2k) | <= 13.2k | 10381 | 8086 | yes |
+| R50: hero level at the boss not above 0.11.8 (30) by supply | ~30 | 31 | 30 | yes |
+
+Not met: on screen and the gap. R51 stopped kills off screen, but a foe still lives about a second once it is on
+screen, so the median count stays near 19 against the 168-240 that 60% of the cap needs, and PACK_GAP's return to 1.5
+gave back round 3's small density gain. The worst gap (285 s) is an A1 T1 Sparkcaller run that kept the screen under 25
+from 4:00 to its win at 524 s (a median 2 on screen). A full screen
+needs foes that are not killed on arrival, which none of these levers gives under R23's kill bound.
+
+Watch: Act IV and Act V at Torment I/II are hard (A4 T1 1/4, A4 T2 1/4, A5 T1 1/4): R52 stacks with the Torment damage
+multiplier, and those cells have no measure. Lockdowns are deadlier (11 mid deaths in one). Hunters and Lockdown waves
+still skip `foe_cap` (Task 9's low tier).
