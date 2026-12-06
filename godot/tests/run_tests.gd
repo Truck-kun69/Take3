@@ -4027,6 +4027,29 @@ func _intensity_tests() -> void:
 	var xq_dir := wxq.sw.xp[wxq.spawn_foe(Content.E.RUNNER, Vector2(3040, 0), 0)]
 	ok(xp_direct > 0.0 and is_equal_approx(xp_early, xp_direct) and is_equal_approx(xp_late, xp_spawn * World.SUPPLY_XP) and is_equal_approx(xq_sup, xq_dir),
 		"R25: a supply foe's experience x%.1f from PACK_T (%.2f vs %.2f; before it %.2f vs %.2f; the pinnacle %.2f vs %.2f)" % [World.SUPPLY_XP, xp_late, xp_spawn, xp_early, xp_direct, xq_sup, xq_dir])
+	# R52 (Task 8): foe damage's late clock term: exactly 1 before 3:00 and in all of Act I; x(1 + K x act / 4) from the
+	# boss's arrival on, held there; the run clock and the act only (the hero's stats do not move it); in dmg_mult
+	var wd5 := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 31})
+	var wd3 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 32})
+	var wd1 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 33})
+	var early_ok := true
+	for tt in [0.0, 60.0, 179.0, World.DMG_LATE_T]:
+		for wq5 in [wd5, wd3, wd1]:
+			wq5.t = tt
+			if wq5.dmg_late() != 1.0: early_ok = false
+	wd1.t = 600.0
+	wd3.t = Content.STAGE_TIME
+	wd5.t = (World.DMG_LATE_T + Content.STAGE_TIME) * 0.5
+	var half5 := wd5.dmg_late()
+	wd5.t = Content.STAGE_TIME
+	var top5 := wd5.dmg_late()
+	var dm_ok := is_equal_approx(wd5.dmg_mult(), float(Content.STAGES[4].dmg) * (1.0 + wd5.rt() / 300.0) * top5 * float(Content.TORMENT[0].dmg) * (1.0 + 0.3 * wd5.engulfed()))
+	wd5.stats.set_source("t", [["damage", "more", 3.0], ["armor", "add", 500.0]])
+	var top5s := wd5.dmg_late()
+	wd5.t = 700.0
+	ok(early_ok and wd1.dmg_late() == 1.0 and is_equal_approx(top5, 1.0 + World.DMG_LATE_K) and is_equal_approx(wd3.dmg_late(), 1.0 + World.DMG_LATE_K * 0.5)
+		and is_equal_approx(half5, 1.0 + World.DMG_LATE_K * pow(0.5, World.DMG_LATE_P)) and top5s == top5 and wd5.dmg_late() == top5 and dm_ok,
+		"R52: foe damage x1 to 3:00 and in Act I (%.2f at 10:00); Act V x%.2f half way, x%.2f at the boss and after (%.2f at 11:40), the same with the hero's stats changed (%.2f); Act III x%.2f; in dmg_mult (%s)" % [wd1.dmg_late(), half5, top5, wd5.dmg_late(), top5s, wd3.dmg_late(), str(dm_ok)])
 	_threat_tests()
 	_lockdown_tests()
 	_fury_tests()

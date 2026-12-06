@@ -461,7 +461,21 @@ func dmg_mult() -> float:
 	if mode == "atlas": m = (1.0 + 0.12 * (int(node.tier) - 1)) * (1.0 + rt() / 300.0)
 	if mode == "rift": m *= Content.gr_dmg_mult(gr_level)
 	if has_mod("lethal"): m *= 1.3
-	return m * float(Content.TORMENT[torment].dmg) * stats.value("foe_dmg", 1.0) * (1.0 + 0.3 * engulfed())
+	return m * dmg_late() * float(Content.TORMENT[torment].dmg) * stats.value("foe_dmg", 1.0) * (1.0 + 0.3 * engulfed())
+
+## R52 (Task 8): foe damage's late clock term in a campaign act from Act II on:
+## x(1 + DMG_LATE_K x act / 4 x ((t - DMG_LATE_T) / (STAGE_TIME - DMG_LATE_T))^DMG_LATE_P), exactly 1 before DMG_LATE_T
+## (3:00) and in all of Act I (so a first run and Act I's opening are 0.11.8's), at its top from the boss's arrival on.
+## The run clock and the act only, never the hero's stats. Every lever before it raised the mid bot's damage taken but
+## left its lowest life at a median 72%: Act III and Act V were won every time.
+const DMG_LATE_T := 180.0
+const DMG_LATE_K := 3.0
+const DMG_LATE_P := 1.0
+
+func dmg_late() -> float:
+	if mode != "campaign" or stage == 0 or t <= DMG_LATE_T: return 1.0
+	var x := clampf((t - DMG_LATE_T) / (Content.STAGE_TIME - DMG_LATE_T), 0.0, 1.0)
+	return 1.0 + DMG_LATE_K * float(stage) / 4.0 * pow(x, DMG_LATE_P)
 
 func spd_mult() -> float:
 	return float(Content.STAGES[stage].spd) * (1.0 + minf(0.25, rt() / 600.0)) * (1.2 if has_mod("swift") else 1.0)
