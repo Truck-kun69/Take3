@@ -940,7 +940,7 @@ const CAP_STEP := 40
 const DEMAND_K := 1.1
 const PACK_MIN := 6
 const PACK_MAX := 14
-const PACK_GAP := 0.75              # Task 8: 1.5 brought a pack only every 1.5 s, far short of "near the target" (below)
+const PACK_GAP := 1.5               # Task 8: 0.75 tried (denser floor); back to 1.5 with R51, for the first run (BALANCE.md)
 const AHEAD_SHARE := 0.3
 const PACK_SHARE := 0.8             # the share of the rate path's FOES that arrive in packs
 ## The chance a rate-path unit is a pack, so that packs carry PACK_SHARE of the foes: s / (s + (1 - s) * mean pack size).
