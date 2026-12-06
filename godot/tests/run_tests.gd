@@ -5548,6 +5548,20 @@ func _fury_main_tests() -> void:
 	for f in 2: await get_tree().process_frame
 	ok(on2 and w2.over and not w2.berserk() and w2.fury == 0.0 and not mn.hud.visible and not mn.view3d.fx.berserk_edge.is_visible_in_tree() and not mn.overlay.visible,
 		"leaving to the title in Berserk: no buff, Fury 0; the HUD, the 3D view and the overlay are down")
+	# R46 (Task 8): while no Fury can come (FURY_REST after a Berserk) the meter stays up as SPENT, then goes
+	mn.start({"mode": "campaign", "stage": 1})
+	var w3: World = mn.world
+	w3.stats.set_source("t", [["invuln", "add", 1.0]])
+	w3.need = 1.0e12
+	w3.fury_rest = 12.0
+	for f in 2: await get_tree().process_frame
+	var rest_on: bool = mn.hud.fury_bar.visible and mn.hud.fury_bar.state == "rest"
+	w3.fury_rest = 0.0
+	for f in 2: await get_tree().process_frame
+	ok(rest_on and not mn.hud.fury_bar.visible and mn.hud.fury_bar.state == "",
+		"R46: after a Berserk the meter shows SPENT while kills cannot fill it (%s), and is gone once the rest is over" % str(rest_on))
+	mn._leave_run()
+	for f in 2: await get_tree().process_frame
 	mn._free_world()
 	mn.queue_free()
 	await get_tree().process_frame
