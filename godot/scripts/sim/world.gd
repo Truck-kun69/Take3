@@ -2776,6 +2776,9 @@ func _step_teles(dt: float) -> void:
 				z.tk = z.tick
 				_tele_bite(z)
 			if z.life <= 0.0: z.done = true
+		if k >= teles.size() or teles[k] != z:         # a bite changed the list: a death's end_run takes the Lockdown ring
+			k = teles.find(z)                          # out (remove_at: z moves down, those before it were stepped), a
+			if k < 0: return                           # boss's death clears every telegraph (z is gone)
 		if z.block and z.arm <= 0.0 and not z.done: _tele_block(z)
 		if z.done:
 			teles[k] = teles[teles.size() - 1]

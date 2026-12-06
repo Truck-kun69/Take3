@@ -1095,6 +1095,23 @@ func _music_tests() -> void:
 	ok(fury_was > 90.0 and wr.over and wr.fury == 0.0 and not wr.berserk() and not bool(MusicDirector.sense(wr).get("force", true))
 		and int(wr.metrics.get("executions", 0)) == 0 and ei >= 0 and wr.sw.hp[ei] > 0.0,
 		"R43: a death, then 150 kills reaped and an elite at 10%% in reach in the same tick: Fury %.1f, no Berserk, no music force, no execution" % wr.fury)
+	# a telegraph's bite that kills the hero inside a Lockdown: end_run's abort takes the ring out of the telegraph list
+	# while _step_teles walks it, and the walk stops there (it wrote past the list's end: a SCRIPT ERROR, Task 8 fix round 1)
+	var wk := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 125}, 300.0)
+	wk.lockdown.start(wk)
+	var bite := World.Tele.new()
+	bite.pos = wk.pp
+	bite.r = 80.0
+	bite.arm = 0.001
+	bite.dmg = 1.0e9
+	bite.true_dmg = true
+	wk.teles.append(bite)
+	var ring_before := wk.teles.filter(func(z): return z.tag == Lockdown.TAG).size()
+	wk.stats.set_source("t", [])
+	wk.inv_t = 0.0
+	wk._step_teles(1.0 / 60.0)
+	ok(ring_before == 1 and wk.over and not wk.lockdown.active and wk.teles.filter(func(z): return z.tag == Lockdown.TAG).is_empty() and not wk.teles.has(bite),
+		"a telegraph's bite kills the hero in a Lockdown: the run ends, the ring is gone from the telegraphs, and the spent bite is removed (the walk follows the shorter list)")
 	Save.data = keep_save
 	await get_tree().process_frame
 
