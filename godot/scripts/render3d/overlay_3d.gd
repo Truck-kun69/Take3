@@ -138,32 +138,70 @@ func _draw() -> void:
 ## The Wardens' wards: a ring at the ward's reach around each Warden and a link to each foe it shields, in the
 ## telegraphs' warning colour. Steady (no pulse), so it reads the same with reduced flashing.
 const WARD_SEG := 48
+const WARD_REACH := World.WARD_R + 900.0       # a Warden drawn farther than this from the hero gets no ring
+const WARD_LINK_R := World.WARD_R + 40.0       # a warded foe drawn within this of a Warden is linked to it
 var _ring := PackedVector2Array()
 func _wards(w: World) -> void:
 	var sw := w.sw
-	var reach := World.WARD_R + 900.0
 	var col := Color(Content.WARN, 0.85)
 	var link := Color(Content.WARN, 0.6)
 	_ring.resize(WARD_SEG + 1)
+	var ws := wardens_drawn(w)
+	var ln := ward_links(w, ws)
+	var k := 0
+	for wi in ws:
+		var c := view.lerp_pos(sw.prev[wi], sw.pos[wi])
+		Diag.first("ward ring")
+		for s in WARD_SEG + 1:
+			var a := TAU * s / WARD_SEG
+			_ring[s] = view.to_screen(c + Vector2(cos(a), sin(a)) * World.WARD_R, 3.0)
+		draw_polyline(_ring, col, 2.5, true)
+		var cs := view.to_screen(c, sw.rad[wi] * 1.6)
+		while k < ln.size() and ln[k] == wi:
+			var j := ln[k + 1]
+			var qs := view.to_screen(view.lerp_pos(sw.prev[j], sw.pos[j]), sw.rad[j] * 1.2)
+			draw_line(cs, qs, link, 1.5, true)
+			draw_circle(qs, 3.0, link)
+			k += 2
+
+## The Wardens whose wards are drawn this frame, as swarm indices in World.role_uids order: alive, a Warden, drawn within
+## WARD_REACH of the hero.
+func wardens_drawn(w: World) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var sw := w.sw
 	for u in w.role_uids:
 		var wi := sw.index_of(u)
 		if wi < 0 or wi >= sw.n or sw.uid[wi] != u or (sw.flags[wi] & Swarm.F_WARDEN) == 0: continue
-		var c := view.lerp_pos(sw.prev[wi], sw.pos[wi])
-		if c.distance_squared_to(w.pp) > reach * reach: continue
-		Diag.first("ward ring")
-		for k in WARD_SEG + 1:
-			var a := TAU * k / WARD_SEG
-			_ring[k] = view.to_screen(c + Vector2(cos(a), sin(a)) * World.WARD_R, 3.0)
-		draw_polyline(_ring, col, 2.5, true)
-		var cs := view.to_screen(c, sw.rad[wi] * 1.6)
-		var r2 := (World.WARD_R + 40.0) * (World.WARD_R + 40.0)
-		for j in sw.n:
-			if sw.ward_t[j] <= 0.0 or j == wi or (sw.flags[j] & Swarm.WARD_IMMUNE) != 0: continue
-			var q := view.lerp_pos(sw.prev[j], sw.pos[j])
-			if q.distance_squared_to(c) > r2: continue
-			var qs := view.to_screen(q, sw.rad[j] * 1.2)
-			draw_line(cs, qs, link, 1.5, true)
-			draw_circle(qs, 3.0, link)
+		if view.lerp_pos(sw.prev[wi], sw.pos[wi]).distance_squared_to(w.pp) > WARD_REACH * WARD_REACH: continue
+		out.append(wi)
+	return out
+
+## The ward links as pairs (Warden, foe) of swarm indices, Warden by Warden in the order given and each Warden's foes in
+## swarm order: every foe under a ward (Swarm.ward_t), not immune to wards, drawn within WARD_LINK_R of the Warden. The
+## warded foes are found in one pass over the swarm for all the Wardens, reading its arrays through locals (Task 9, R58:
+## with three Wardens among Act V's 489 foes, 0.09 ms a frame against 0.31 ms for a pass for each Warden).
+func ward_links(w: World, wardens: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if wardens.is_empty(): return out
+	var sw := w.sw
+	var WT := sw.ward_t
+	var FL := sw.flags
+	var PREV := sw.prev
+	var POS := sw.pos
+	var js := PackedInt32Array()
+	var qs := PackedVector2Array()
+	for j in sw.n:
+		if WT[j] > 0.0 and (FL[j] & Swarm.WARD_IMMUNE) == 0:
+			js.append(j)
+			qs.append(view.lerp_pos(PREV[j], POS[j]))
+	var r2 := WARD_LINK_R * WARD_LINK_R
+	for wi in wardens:
+		var c := view.lerp_pos(PREV[wi], POS[wi])
+		for k in js.size():
+			if js[k] != wi and qs[k].distance_squared_to(c) <= r2:
+				out.append(wi)
+				out.append(js[k])
+	return out
 
 ## A staggered elite or champion's mark, saying "walk into it": a ring at its feet, four arrowheads closing on it and a
 ## chevron over its plate, in Content.STAGGER on a dark stroke (a ring alone read as the elite aura's own dashed ring).

@@ -4071,6 +4071,74 @@ func _intensity_tests() -> void:
 	_lockdown_tests()
 	_fury_tests()
 	_aim_tests()
+	_budget_tests()
+
+## Task 9, the phone budget.
+func _budget_tests() -> void:
+	print("== mid-game intensity: the phone budget")
+	# R58: the overlay's ward links, found in one pass over the swarm for all the Wardens, are Task 4's links (a pass per
+	# Warden), pair for pair and in the same order, on Act V's crowd with moving foes drawn between ticks
+	var ww := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 92})
+	ww.terrain = null
+	ww.t = 400.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 93
+	for p in [Vector2(-200, 40), Vector2(150, -60), Vector2(260, 90), Vector2(1300, 0)]:     # the last one beyond WARD_REACH
+		ww.make_warden(ww.spawn_foe(Content.E.BRUTE, ww.pp + p, 0))
+	while ww.sw.n < 488:
+		ww.spawn_foe(Content.E.GRUNT + ww.sw.n % 5, ww.pp + Vector2(rng.randf_range(-520, 520), rng.randf_range(-320, 320)), 0)
+	var bi := ww.spawn_foe(Content.E.GRUNT, ww.pp + Vector2(-190, 40), 0)                  # in a ward, but a boss: immune
+	ww.sw.set_flags(bi, ww.sw.flags[bi] | Swarm.F_BOSS)
+	for i in ww.sw.n:                                     # a third of them moving: drawn between their last two ticks
+		ww.sw.prev[i] = ww.sw.pos[i] + (Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6)) if i % 3 == 0 else Vector2.ZERO)
+	ww.grid.build(ww.sw)
+	for u in ww.role_uids: ww._ward_pulse(ww.sw.index_of(u))
+	ww.sw.set_ward(bi, World.WARD_HOLD)
+	var vw := WorldView3D.new()
+	vw.alpha = 0.4
+	var ov := Overlay3D.new()
+	ov.view = vw
+	var ws := ov.wardens_drawn(ww)
+	var got := ov.ward_links(ww, ws)
+	var want := _ward_links_ref(ww, vw)
+	var has_boss := false
+	for k in range(1, got.size(), 2):
+		if got[k] == bi: has_boss = true
+	ok(ws.size() == 3 and got == want and got.size() > 40 and not has_boss,
+		"R58: the ward links in one pass are Task 4's per-Warden links (%d links, 3 of 4 Wardens drawn, the far one not, no boss linked; equal: %s)" % [got.size() / 2, str(got == want)])
+	if OS.get_environment("PERF_BENCH") != "":
+		var tb := INF
+		var tr := INF
+		for round in 7:
+			var t0 := Time.get_ticks_usec()
+			for k in 60: ov.ward_links(ww, ov.wardens_drawn(ww))
+			var t1 := Time.get_ticks_usec()
+			for k in 60: _ward_links_ref(ww, vw)
+			var t2 := Time.get_ticks_usec()
+			tb = minf(tb, (t1 - t0) / 60000.0)
+			tr = minf(tr, (t2 - t1) / 60000.0)
+		print("  PERF ward links, %d foes, 3 Wardens: %.3f ms a frame (Task 4's pass per Warden: %.3f ms)" % [ww.sw.n, tb, tr])
+	ov.free()
+	vw.free()
+
+## Task 4's ward links (Overlay3D._wards before Task 9): a pass over the swarm for each Warden drawn, as (Warden, foe) pairs.
+func _ward_links_ref(w: World, v: WorldView3D) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var sw := w.sw
+	var reach := World.WARD_R + 900.0
+	for u in w.role_uids:
+		var wi := sw.index_of(u)
+		if wi < 0 or wi >= sw.n or sw.uid[wi] != u or (sw.flags[wi] & Swarm.F_WARDEN) == 0: continue
+		var c := v.lerp_pos(sw.prev[wi], sw.pos[wi])
+		if c.distance_squared_to(w.pp) > reach * reach: continue
+		var r2 := (World.WARD_R + 40.0) * (World.WARD_R + 40.0)
+		for j in sw.n:
+			if sw.ward_t[j] <= 0.0 or j == wi or (sw.flags[j] & Swarm.WARD_IMMUNE) != 0: continue
+			var q := v.lerp_pos(sw.prev[j], sw.pos[j])
+			if q.distance_squared_to(c) > r2: continue
+			out.append(wi)
+			out.append(j)
+	return out
 
 ## Foes alive carrying `flag`.
 func _flag_n(w: World, flag: int) -> int:
