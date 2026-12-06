@@ -4010,6 +4010,23 @@ func _intensity_tests() -> void:
 	wl._floor_t = 0.0
 	wl._step_supply(0.01)
 	ok(n_build >= 6 and n_relax == 0 and wl.sw.n == 0, "alive floor: a pack in Build (%d), none in Relax (%d), none once the boss is up" % [n_build, n_relax])
+	# R25/R50 (Task 8): from PACK_T a supply foe carries SUPPLY_XP of its experience (before PACK_T, in the pinnacle and outside
+	# the supply, all of it), so more supply does not mean a stronger hero
+	var wxp := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 29})
+	wxp.terrain = null
+	wxp.t = World.PACK_T - 1.0
+	var xp_early := wxp.sw.xp[wxp._supply_foe(Content.E.RUNNER, Vector2(3000, 0))]
+	var xp_direct := wxp.sw.xp[wxp.spawn_foe(Content.E.RUNNER, Vector2(3040, 0), 0)]
+	wxp.t = World.PACK_T + 1.0
+	var xp_late := wxp.sw.xp[wxp._supply_foe(Content.E.RUNNER, Vector2(3080, 0))]
+	var xp_spawn := wxp.sw.xp[wxp.spawn_foe(Content.E.RUNNER, Vector2(3120, 0), 0)]
+	var wxq := _world({"mode": "pinnacle", "stage": 4, "hero": 0, "seed": 30})
+	wxq.terrain = null
+	wxq.t = World.PACK_T + 1.0
+	var xq_sup := wxq.sw.xp[wxq._supply_foe(Content.E.RUNNER, Vector2(3000, 0))]
+	var xq_dir := wxq.sw.xp[wxq.spawn_foe(Content.E.RUNNER, Vector2(3040, 0), 0)]
+	ok(xp_direct > 0.0 and is_equal_approx(xp_early, xp_direct) and is_equal_approx(xp_late, xp_spawn * World.SUPPLY_XP) and is_equal_approx(xq_sup, xq_dir),
+		"R25: a supply foe's experience x%.1f from PACK_T (%.2f vs %.2f; before it %.2f vs %.2f; the pinnacle %.2f vs %.2f)" % [World.SUPPLY_XP, xp_late, xp_spawn, xp_early, xp_direct, xq_sup, xq_dir])
 	_threat_tests()
 	_lockdown_tests()
 	_fury_tests()

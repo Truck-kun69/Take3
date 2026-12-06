@@ -940,6 +940,10 @@ const PACK_ROLL := PACK_SHARE / (PACK_SHARE + (1.0 - PACK_SHARE) * (PACK_MIN + P
 const PACK_T := 120.0
 const KILL_TAU := 10.0
 const SUPPLY_MAX := 2.0             # the rate path never exceeds this x the clock rate (a perfect killer cannot run it away)
+## R25/R50: from PACK_T a foe of the supply carries this share of its experience. The supply runs up to SUPPLY_MAX x the
+## clock plus the alive floor, so a full experience per kill made the hero stronger the more foes came (Task 6's bot reached
+## level 36 at the boss against 0.11.8's 30): more supply must not mean a stronger hero. A constant, not a kill-rate term.
+const SUPPLY_XP := 0.4
 var front_dir := Vector2.RIGHT      # where packs come from; turns 50-130 degrees every 20 s (seeded rng)
 var _front_t := PACK_T
 var _kill_rate := 0.0
@@ -1320,9 +1324,12 @@ func threats_open() -> Array[String]:
 		if threat_open(id): out.append(id)
 	return out
 
-## A foe of the normal supply (the trickle, the rate path's singles and its packs); from threat_t it may take a role.
+## A foe of the normal supply (the trickle, the rate path's singles and its packs, the alive floor, a Lockdown's waves);
+## from PACK_T (not in the pinnacle, which keeps 0.11.8's supply) it carries SUPPLY_XP of its experience, and from
+## threat_t it may take a role.
 func _supply_foe(k: int, at: Vector2 = Vector2.INF) -> int:
 	var i := spawn_foe(k, at)
+	if i >= 0 and t >= PACK_T and mode != "pinnacle": sw.xp[i] *= SUPPLY_XP
 	if i >= 0 and t >= threat_t(): _assign_role(i)
 	return i
 
