@@ -4073,7 +4073,7 @@ func _threat_tests() -> void:
 		if z.tag == World.SEAL_TAG: pin_seal += 1
 	ok(_flag_n(wpn, Swarm.F_WARDEN) == 0 and pin_seal == 0, "R27: no Warden (%d) and no seal (%d) in the pinnacle" % [_flag_n(wpn, Swarm.F_WARDEN), pin_seal])
 
-	# ---- roles through the supply: none before threat_t; caps (R26: Wardens 2 alive / one per 40 s, Mortars 4, Firebrands 3)
+	# ---- roles through the supply: none before threat_t; caps (R26; Task 8: Wardens 3 alive / one per 25 s, Mortars 6, Firebrands 5)
 	var ws := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 47})
 	ws.terrain = null
 	ws.t = 290.0
@@ -4089,16 +4089,20 @@ func _threat_tests() -> void:
 			ws._supply_foe(kind, Vector2(5000 + 30 * k, 200 * kind))
 	var n_w := _flag_n(ws, Swarm.F_WARDEN)
 	ok(n_w == 1 and _flag_n(ws, Swarm.F_MORTAR) == World.MORTAR_MAX and _flag_n(ws, Swarm.F_FIREBRAND) == World.FIREBRAND_MAX,
-		"R26 caps at t 310: Wardens %d (one per 40 s), Mortars %d / %d, Firebrands %d / %d" % [n_w, _flag_n(ws, Swarm.F_MORTAR), World.MORTAR_MAX, _flag_n(ws, Swarm.F_FIREBRAND), World.FIREBRAND_MAX])
-	ws.t = 349.0
+		"R26 caps at t 310: Wardens %d (one per 25 s), Mortars %d / %d, Firebrands %d / %d" % [n_w, _flag_n(ws, Swarm.F_MORTAR), World.MORTAR_MAX, _flag_n(ws, Swarm.F_FIREBRAND), World.FIREBRAND_MAX])
+	ws.t = 334.0
 	for k in 5: ws._supply_foe(Content.E.BRUTE, Vector2(7000 + 30 * k, 0))
-	var n_w49 := _flag_n(ws, Swarm.F_WARDEN)
-	ws.t = 351.0
+	var n_w34 := _flag_n(ws, Swarm.F_WARDEN)
+	ws.t = 336.0
 	for k in 5: ws._supply_foe(Content.E.BRUTE, Vector2(7400 + 30 * k, 0))
-	var n_w51 := _flag_n(ws, Swarm.F_WARDEN)
-	ws.t = 400.0
+	var n_w36 := _flag_n(ws, Swarm.F_WARDEN)
+	ws.t = 362.0
 	for k in 5: ws._supply_foe(Content.E.BRUTE, Vector2(7800 + 30 * k, 0))
-	ok(n_w49 == 1 and n_w51 == 2 and _flag_n(ws, Swarm.F_WARDEN) == 2, "Wardens: one per 40 s (t 349: %d, t 351: %d), at most 2 alive (t 400: %d)" % [n_w49, n_w51, _flag_n(ws, Swarm.F_WARDEN)])
+	var n_w62 := _flag_n(ws, Swarm.F_WARDEN)
+	ws.t = 400.0
+	for k in 5: ws._supply_foe(Content.E.BRUTE, Vector2(8200 + 30 * k, 0))
+	ok(n_w34 == 1 and n_w36 == 2 and n_w62 == 3 and _flag_n(ws, Swarm.F_WARDEN) == 3,
+		"Wardens: one per 25 s (t 334: %d, t 336: %d, t 362: %d), at most 3 alive (t 400: %d)" % [n_w34, n_w36, n_w62, _flag_n(ws, Swarm.F_WARDEN)])
 	var warden_i := -1
 	for i in ws.sw.n:
 		if (ws.sw.flags[i] & Swarm.F_WARDEN) != 0: warden_i = i
@@ -4156,7 +4160,7 @@ func _threat_tests() -> void:
 	ww.hit(ug, 100.0, 0, Vector2.RIGHT, 0.0, 1)
 	ok(absf(h1 - ww.sw.hp[ug] - 100.0) < 0.01, "0.7 s after the Warden dies its grunt takes 100%% again (%.2f)" % (h1 - ww.sw.hp[ug]))
 
-	# ---- the Mortar: never fires off screen (R12); a volley of 3 circles r 55 that bite at 1.2 s, none before; shells land on screen
+	# ---- the Mortar: never fires off screen (R12); a volley of 5 circles r 55 (Task 8: 3 before) that bite at 1.2 s, none before; shells land on screen
 	var wm := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 50})
 	wm.terrain = null
 	wm.t = 330.0
@@ -4177,7 +4181,7 @@ func _threat_tests() -> void:
 		if z.tag != World.MORTAR_TAG: continue
 		shells += 1
 		if z.shape != 0 or z.r != 55.0 or absf(z.arm_max - 1.2) > 0.05 or not wm.on_screen(z.pos) or z.pos.distance_to(wm.pp) > 40.0 * sqrt(2.0) + 0.01 or not z.hostile: shell_bad += 1
-	ok(shells == 3 and shell_bad == 0, "on screen, the Mortar fires a volley: %d circles r 55, arm 1.2, around pp + vel x 1.2 within 40 (%d bad)" % [shells, shell_bad])
+	ok(shells == 5 and shell_bad == 0, "on screen, the Mortar fires a volley: %d circles r 55, arm 1.2, around pp + vel x 1.2 within 40 (%d bad)" % [shells, shell_bad])
 	wm.hp = wm.max_hp
 	wm.inv_t = 0.0
 	var bite_t := -1.0
@@ -4192,7 +4196,7 @@ func _threat_tests() -> void:
 	var on_n := 0
 	for z in wm.teles:
 		if z.tag == World.MORTAR_TAG and wm.on_screen(z.pos): on_n += 1
-	ok(wm.teles.size() == 3 and on_n == 3, "a volley aimed off screen lands on screen (%d of %d)" % [on_n, wm.teles.size()])
+	ok(wm.teles.size() == 5 and on_n == 5, "a volley aimed off screen lands on screen (%d of %d)" % [on_n, wm.teles.size()])
 	var ms := []
 	wm.sw.ai_t[mi] = -1.0
 	wm.sw.step_move(DT, wm.pp, ms, 1.0, null)
@@ -4240,7 +4244,7 @@ func _threat_tests() -> void:
 		var tt2 := clampf((wf.pp - line.pos).dot(ab2) / ab2.length_squared(), 0.0, 1.0)
 		ok(wf.pp.distance_to(line.pos + ab2 * tt2) >= line.width * 0.5 and (wf.pp - (line.pos + ab2 * tt2)).dot(pos_out - (line.pos + ab2 * tt2)) > 0.0, "walking into the burning line: the hero stays on its own side")
 
-	# ---- the closing seal: arms harmlessly, then a band 40 wide shrinks 340 -> 80 over 6 s, 12% of max life a second, no harm in the gap
+	# ---- the closing seal: arms harmlessly, then a band 40 wide shrinks 340 -> 80 over 6 s, 18% of max life a second (Task 8), no harm in the gap
 	var wz := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 52})
 	wz.terrain = null
 	wz.t = 330.0
@@ -4270,8 +4274,8 @@ func _threat_tests() -> void:
 	lost = hp_a - wz.hp
 	var bite_bad := 0
 	for b in bites:
-		if absf(float(b) - wz.max_hp * 0.06) > 0.01: bite_bad += 1
-	ok(bites.size() == 4 and bite_bad == 0, "in the band: a bite of 6%% of max life every 0.5 s, 12%%/s (%d bites in 2.25 s, %.1f%% lost, %d off)" % [bites.size(), 100.0 * lost / wz.max_hp, bite_bad])
+		if absf(float(b) - wz.max_hp * 0.09) > 0.01: bite_bad += 1
+	ok(bites.size() == 4 and bite_bad == 0, "in the band: a bite of 9%% of max life every 0.5 s, 18%%/s (%d bites in 2.25 s, %.1f%% lost, %d off)" % [bites.size(), 100.0 * lost / wz.max_hp, bite_bad])
 	ok(absf(sz.r - (340.0 - 260.0 * 2.25 / 6.0)) < 1.0 and absf(sz.r - sz.r2 - 40.0) < 0.01, "the seal shrinks 340 -> 80 over 6 s (r %.1f after 2.25 s, band %.1f)" % [sz.r, sz.r - sz.r2])
 	# R31: a seal bite gives no i-frames, so a contact or a Mortar's shell in the same second still lands
 	var b31 := false
@@ -4385,7 +4389,7 @@ func _threat_tests() -> void:
 	wd3.director._step_seal()
 	ok(seals.call(wd3) == 0, "no seal in Act III")
 
-	# ---- Hunters: 7 runners in a V past the edge ahead, first to pp + move_dir x 200, then homing; one pack per 35 s
+	# ---- Hunters: 9 runners in a V past the edge ahead, first to pp + move_dir x 200, then homing; one pack per 25 s (Task 8: 7 per 35 s before)
 	var wh := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 55})
 	wh.terrain = null
 	wh.pp = Vector2.ZERO
@@ -4406,9 +4410,9 @@ func _threat_tests() -> void:
 		hunters.append(wh.sw.uid[i])
 		if wh.sw.pos[i].x > wh.pp.x: h_ahead += 1
 		if wh.on_screen(wh.sw.pos[i]): h_on += 1
-		if wh.sw.dir[i].distance_to(goal) > 120.0: wp_far += 1
-	ok(h_before == 0 and hunters.size() == 7 and h_ahead == 7 and h_on == 0 and wp_far == 0 and wh.sw.kind[wh.sw.index_of(hunters[0])] == Content.E.RUNNER,
-		"Hunters: none before threat_t (%d); 7 runners (%d) past the edge ahead (%d ahead, %d on screen), heading near pp + move_dir x 200 (%d far)" % [h_before, hunters.size(), h_ahead, h_on, wp_far])
+		if wh.sw.dir[i].distance_to(goal) > 150.0: wp_far += 1      # its place in the V: 34 x rank from the point (rank 4 of 9: 136)
+	ok(h_before == 0 and hunters.size() == 9 and h_ahead == 9 and h_on == 0 and wp_far == 0 and wh.sw.kind[wh.sw.index_of(hunters[0])] == Content.E.RUNNER,
+		"Hunters: none before threat_t (%d); 9 runners (%d) past the edge ahead (%d ahead, %d on screen), heading near pp + move_dir x 200 (%d far)" % [h_before, hunters.size(), h_ahead, h_on, wp_far])
 	var d0 := {}
 	for u in hunters:
 		var i := wh.sw.index_of(u)
@@ -4423,13 +4427,13 @@ func _threat_tests() -> void:
 	var homing := 0
 	for u in hunters:
 		if wh.sw.ai_s[wh.sw.index_of(u)] == 1: homing += 1
-	ok(closer == 7 and homing == 7, "Hunters run to their waypoint first (%d of 7 closer after 0.5 s), then home (%d of 7)" % [closer, homing])
-	wh.t = 340.0
+	ok(closer == 9 and homing == 9, "Hunters run to their waypoint first (%d of 9 closer after 0.5 s), then home (%d of 9)" % [closer, homing])
+	wh.t = 345.0
 	wh._step_threats(DT)
-	var h_340 := _flag_n(wh, Swarm.F_HUNTER)
-	wh.t = 357.0
+	var h_345 := _flag_n(wh, Swarm.F_HUNTER)
+	wh.t = 347.0
 	wh._step_threats(DT)
-	ok(h_340 == 7 and _flag_n(wh, Swarm.F_HUNTER) == 14, "one Hunter pack per 35 s (%d at t 340, %d at t 357)" % [h_340, _flag_n(wh, Swarm.F_HUNTER)])
+	ok(h_345 == 9 and _flag_n(wh, Swarm.F_HUNTER) == 18, "one Hunter pack per 25 s (%d at t 345, %d at t 347)" % [h_345, _flag_n(wh, Swarm.F_HUNTER)])
 
 	# ---- every role's telegraph is on screen when it is made (R6): a portrait screen, 40 s of a real Act V run at t 300
 	var wo := _world({"mode": "campaign", "stage": 4, "hero": 1, "seed": 56})

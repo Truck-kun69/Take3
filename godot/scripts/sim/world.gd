@@ -1262,28 +1262,32 @@ func _roll_affix() -> int:
 ##  - the closing seal (Director): a ring on the hero that arms, shrinks, then slams its whole disc, with a gap to step out through.
 ## Newly supplied foes take a role (_supply_foe); Hunter packs come on their own clock. Bosses and champions never take a
 ## role and are never warded; the pinnacle (the Herald's arena) has no Warden and no seal (R27).
+## Task 8: more of each (Task 4's values left the bot unhurt: it killed most role foes as they arrived, and the mid bot won
+## 58 of 60 runs): Wardens 3 alive, one per 25 s (2, 40); Mortars 6 (4), a volley of 5 shells (3) every 3 s (4.5), each
+## shell x3 the Mortar's damage (x1.6); Hunter packs of 9 (7) every 25 s (35); Firebrands 5 (3); the seal's band 18% of max
+## life a second (12%).
 const THREAT_T := 300.0
 const THREAT_T_ACT1 := 320.0
 const WARD_R := 120.0
 const WARD_PULSE := 0.5
 const WARD_HOLD := 0.6
-const WARDEN_MAX := 2
-const WARDEN_GAP := 40.0            # at most one new Warden per WARDEN_GAP s
-const MORTAR_MAX := 4
-const MORTAR_GAP := 4.5             # seconds between a Mortar's volleys (its ai_t)
-const MORTAR_SHELLS := 3
+const WARDEN_MAX := 3
+const WARDEN_GAP := 25.0            # at most one new Warden per WARDEN_GAP s
+const MORTAR_MAX := 6
+const MORTAR_GAP := 3.0             # seconds between a Mortar's volleys (its ai_t)
+const MORTAR_SHELLS := 5
 const MORTAR_R := 55.0
 const MORTAR_ARM := 1.2
 const MORTAR_LEAD := 1.2            # aimed at pp + vel * MORTAR_LEAD ...
 const MORTAR_SPREAD := 40.0         # ... +- this on each axis
-const MORTAR_K := 1.6               # a shell's damage, x the Mortar's own
-const HUNTER_N := 7
-const HUNTER_EVERY := 35.0
+const MORTAR_K := 3.0               # a shell's damage, x the Mortar's own
+const HUNTER_N := 9
+const HUNTER_EVERY := 25.0
 const HUNTER_AHEAD := 200.0
 const HUNTER_SPACE := 34.0          # between ranks of the V
 const HUNTER_HALF := deg_to_rad(35.0)     # the V's half-angle
 const HUNT_T := 5.0                 # a Hunter homes after this long even if it never reached its waypoint
-const FIREBRAND_MAX := 3
+const FIREBRAND_MAX := 5
 const FIRE_W := 36.0
 const FIRE_LIFE := 4.0
 const FIRE_ARM := 0.3
@@ -1296,7 +1300,7 @@ const SEAL_SLAM := 1.0              # then the whole disc inside SEAL_R1 bites f
 const SEAL_GAP := deg_to_rad(50.0)  # the gap's full width
 const GAP_CORE := 20.0              # a ring's gap is clear only this far out of its centre and beyond (R29)
 const FIRE_COL := Color(1.0, 0.62, 0.12)  # the Firebrand's line: amber, apart from the seal's warning red
-const SEAL_PCT := 0.12              # of max life a second in the band (a share of the hero's life: unscaled)
+const SEAL_PCT := 0.18              # of max life a second in the band (a share of the hero's life: unscaled)
 const MORTAR_TAG := "a Mortar's shell"
 const FIRE_TAG := "a Firebrand's flames"
 const SEAL_TAG := "the closing seal"
