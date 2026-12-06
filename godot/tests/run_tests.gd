@@ -20,6 +20,7 @@ func _ready() -> void:
 	save.path = "user://test_profile.json"
 	save.data = save.defaults()
 	save.data.options.sound = false
+	Quality.cap_pin = Quality.CAP_LIMIT[2]       # R10: no outcome here depends on this machine's graphics tier
 	if "unit" in args:
 		_unit()
 		_terrain_tests()
@@ -4073,9 +4074,30 @@ func _intensity_tests() -> void:
 	_aim_tests()
 	_budget_tests()
 
-## Task 9, the phone budget.
+## Task 9, the phone budget (docs/OPTIMIZATION.md O8): the foe cap limit per tier, the one tier setting the simulation sees.
 func _budget_tests() -> void:
 	print("== mid-game intensity: the phone budget")
+	var L := Quality.CAP_LIMIT
+	ok(L[1] == L[2] and L[0] <= L[1] and L.min() >= 290, "R10: High and Medium share one foe cap limit (%d), Low's (%d) is no higher, and none is under 0.11.8's Act V cap of 290" % [L[2], L[0]])
+	var pin := Quality.cap_pin
+	var gfx0: int = int(Save.data.options.gfx)
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 91})
+	w.t = 200.0
+	var per_tier: Array = []
+	var pinned: Array = []
+	for g in [1, 2, 3]:
+		Save.data.options.gfx = g
+		Quality.cap_pin = 0
+		per_tier.append([Quality.foe_cap_limit(), w.foe_cap()])
+		Quality.cap_pin = pin
+		pinned.append([Quality.foe_cap_limit(), w.foe_cap()])
+	Save.data.options.gfx = gfx0
+	var follows := true
+	for k in 3:
+		if per_tier[k][0] != L[k] or per_tier[k][1] != mini(400, L[k]): follows = false
+	ok(follows, "unpinned, the limit follows the tier and Act V's cap stops at it (Low, Medium, High: %s)" % str(per_tier))
+	ok(pin == L[2] and pinned.all(func(x): return x == [L[2], mini(400, L[2])]),
+		"R10: the tests pin the High and Medium limit (%d), so Act V's cap is %d on every tier (%s)" % [pin, mini(400, L[2]), str(pinned)])
 	# R58: the overlay's ward links, found in one pass over the swarm for all the Wardens, are Task 4's links (a pass per
 	# Warden), pair for pair and in the same order, on Act V's crowd with moving foes drawn between ticks
 	var ww := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 92})

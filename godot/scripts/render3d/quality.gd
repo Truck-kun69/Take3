@@ -1,6 +1,9 @@
 class_name Quality
 extends RefCounted
-## Graphics tiers. Visual only: the simulation, spawns and balance are identical on every tier.
+## Graphics tiers. Visual only: the simulation, spawns and balance are identical on every tier, with one exception (R10):
+## foe_cap_limit(), the most foes a run may hold at once, is the one tier setting the simulation sees. High and Medium
+## share one limit; Low may hold fewer. The unit tests and the balance harness pin it (cap_pin), so their results never
+## depend on the machine's tier.
 ##   0 Low     budget phones: no sun shadows, fewer props and particles, no anti-aliasing
 ##   1 Medium  mid-range phones: one-cascade sun shadow (1024 atlas on phones), FXAA
 ##   2 High    flagship phones: native resolution, FXAA, 2048 shadow atlas, no torch shadow.
@@ -19,9 +22,14 @@ const FEATURE_NAMES := {"props": "Trees, rocks and ruins", "terrain": "Hills (te
 	"sun_shadow": "Sun shadows", "torch_shadow": "Hero torch shadow", "msaa": "Anti-aliasing", "high_detail": "High-detail props and ground"}
 static var off := {}            # feature -> true while switched off (self-test pass or saved gfx_off)
 
-## The most foes a run may hold at once on this device (the sim's foe_cap() never exceeds it).
+## The most foes a run may hold at once on this device (World.foe_cap() never exceeds it), by tier: Low, Medium, High.
+## Low keeps 0.11.8's Act V cap; High and Medium hold Act V's own (240 + 40 x 4). tests/late_bench.tscn times them
+## (docs/OPTIMIZATION.md O8).
+const CAP_LIMIT := [290, 400, 400]
+## > 0: foe_cap_limit() returns this on every tier. The unit tests and the balance harness set it (R10).
+static var cap_pin := 0
 static func foe_cap_limit() -> int:
-	return 1000
+	return cap_pin if cap_pin > 0 else CAP_LIMIT[tier()]
 
 static func on(f: String) -> bool:
 	return not off.has(f)

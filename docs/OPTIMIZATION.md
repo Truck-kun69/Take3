@@ -214,3 +214,61 @@ before it comes; a new run lets the old run's models go; a pinnacle run loads th
 exile's three possible models load from 30 s and only its own is kept once it comes; chunks built in three
 prefetch slices equal chunks built at once (25 a terrain, all five acts). Group "0.10.4 performance": the level-up
 deals one card on its first frame and is complete four frames later; closed mid-deal, it builds nothing more.
+
+## O8. The phone budget: Act V at minute 7 (mid-game intensity, Task 9)
+
+Tasks 1-8 of the mid-game intensity plan raised Act V's cap to 240 + 40 x act = 400 foes (0.11.8: 290) and put
+Lockdown waves (up to 78 + a mini-champion) and Hunter packs (9) on top of it, with Wardens, Mortars, Firebrands
+and Fury's Berserk. `tests/late_bench.tscn` times the densest frame that makes, frozen: Act V at 7:00, the hero
+sealed in a Lockdown's third wave with Berserk held on, the cap's supply foes alive (three Wardens, six Mortars,
+five Firebrands among them) and a Hunter pack: 488 foes at the 400 cap. The simulation is timed over 2 s of ticks
+before 7:00 (`World.profile`), the view over 39 frames of the frozen scene (`WorldView3D.profile`). `LATE_PARTS=1`
+adds the costliest parts and the probes below; `LATE_FOES` sets the supply's count. Under xvfb (lavapipe, 1280x720)
+the view's parts also hold its waits on the rendering server (the light pool's part is 0.7-3.2 ms there, under
+0.1 ms headless), so the bench also runs headless, where the view is its scripts' own time.
+
+The budget, from the introduction's 3-5x: sim + view <= 4.2 ms a frame here (a phone 4x slower fills its 16.6 ms
+frame), and a 3.3 ms line (5x). Lavapipe's wall-clock frame (it rasterises on this CPU) is reported, not gated.
+Three runs a row, the median run by sim + view (the range of sim + view in brackets):
+
+| Tree | Tier | Foes (cap) | sim ms | view ms | sim + view | frame ms | draws |
+|---|---|---|---|---|---|---|---|
+| Before: Task 8, cap 400 | High | 488 (400) | 7.39 | 9.23 | 16.62 (15.94-17.70) | 889 | 1671 |
+| | Medium | 488 (400) | 6.40 | 7.68 | 14.08 (12.94-15.85) | 772 | 813 |
+| | Low | 488 (400) | 6.32 | 5.74 | 12.06 (11.41-15.24) | 538 | 750 |
+| After: each tier's limit | High | 488 (400) | 7.61 | 6.68 | 14.30 (14.03-14.76) | 1060 | 739 |
+| | Medium | 488 (400) | 6.77 | 7.50 | 14.27 (13.57-16.69) | 732 | 952 |
+| | Low | 378 (290) | 5.40 | 6.87 | 12.27 (11.31-12.28) | 530 | 1034 |
+| Task 8 at 0.11.8's cap | High | 378 (290) | 5.31 | 6.64 | 11.96 (11.67-13.64) | 925 | 753 |
+| | Medium | 378 (290) | 5.29 | 7.36 | 12.65 (11.90-13.48) | 675 | 965 |
+| | Low | 378 (290) | 5.14 | 6.06 | 11.20 (11.18-12.57) | 494 | 832 |
+| 0.11.8 (its cap, none of Tasks 1-8) | High | 284 (290) | 4.31 | 4.50 | 8.81 (8.67-8.94) | 842 | 498 |
+| | Medium | 285 (290) | 4.41 | 4.47 | 8.87 (8.68-9.14) | 605 | 511 |
+| | Low | 285 (290) | 4.25 | 4.37 | 8.62 (8.23-8.79) | 415 | 447 |
+
+Headless, sim + view (High, Medium, Low): 9.64, 10.59, 9.22 ms at 400; 9.04, 9.31, 8.03 ms at 290; 0.11.8 at
+its 290: 5.74, 5.93, 5.98 ms. One run with the supply cut to 110 (198 foes with the wave and the pack): 6.51 ms.
+
+No row holds 4.2 ms, nor the 3.3 ms line, on any tier: not 0.11.8 at its own cap, and not this tree at a cap far
+under 290. This CPU is not slower than the one the introduction's lines came from (`-- perf`'s `foe_move`: 2.32-2.42
+us a move here, O1's 2.51-2.59). The frame grew with the crowd: headless at 400 against 0.11.8 at 290, separation
+1.4-1.6 ms a tick (0.45-0.47: the wave's ring packs 79 foes at the hero), elemental reactions 1.1-1.5 (0.5-0.57),
+contagion 0.7 (0.26), the view's effects 1.4-1.9 ms (1.15-1.37).
+
+The suspects in this plan's new code (R58), timed by the bench's probes:
+
+| Suspect | Before | Change | After |
+|---|---|---|---|
+| The overlay's ward scan (it draws in the HUD's canvas, outside sim + view) | 0.21-0.43 ms a frame: a pass over the swarm for each Warden | `Overlay3D.ward_links`: the warded foes in one pass, through locals, for all the Wardens | 0.08-0.15 ms (xvfb), 0.10-0.17 headless; on the unit test's crowd 0.091 ms against 0.307 |
+| `World.nearest_target` | 96-210 us a call (the visibility filter runs only on a nearer candidate), about one call in six ticks with the bench's weapons: ~0.03 ms a tick | None | - |
+| `view_r` at 1400 when a corner ray misses the ground | 681 at 16:9, 782 at an S22's 2340x1080: no corner misses | None | - |
+
+The limits (`Quality.CAP_LIMIT`, Low, Medium, High): 290, 400, 400. Low keeps 0.11.8's Act V cap; High and Medium
+share Act V's own 400, where Task 8's balance was measured. No cap from 290 up meets 4.2 ms, so the budget does not
+choose between them. The unit tests and the balance harness pin the High and Medium limit (`Quality.cap_pin`), so
+no result depends on the machine's tier.
+
+Tests (unit group "mid-game intensity: the phone budget"): High and Medium share one limit, Low's is no higher and
+none is under 290; unpinned, the limit follows the tier and Act V's cap stops at it; pinned, every tier gets the
+High and Medium limit. The ward links in one pass equal the per-Warden links pair for pair on Act V's crowd, with a
+Warden out of reach and a warded boss never linked.

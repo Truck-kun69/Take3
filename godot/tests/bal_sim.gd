@@ -30,6 +30,7 @@ func _ready() -> void:
 	sv.path = "user://bal_%d.json" % OS.get_process_id()
 	sv.data = sv.defaults()
 	sv.data.options.sound = false
+	Quality.cap_pin = Quality.CAP_LIMIT[2]       # R10: the High and Medium limit, whatever this machine's tier
 	var prof_arg := 6 if String(a[1]) == "matrix" else 7 if String(a[1]) == "one" else -1
 	if prof_arg > 0 and a.size() > prof_arg and not FileAccess.file_exists(String(a[prof_arg])):
 		printerr("bal_sim: profile not found: ", a[prof_arg])
