@@ -436,6 +436,14 @@ func rt() -> float:
 	return t * pace
 
 # ================================================================= difficulty
+## hp_mult's late clock term in long acts (campaign, atlas): x(1 + HP_LATE_K * (t / STAGE_TIME)^HP_LATE_P), on the run clock
+## only (never on the player's damage), the Tyrant included (its life is read as it comes, at STAGE_TIME). Task 8: 2.2 and a
+## square before. The steeper curve keeps the first two minutes under 0.11.8 (x1.08 at 2:00 against x1.14, equal at 3:00)
+## while the last third carries more (x2.9 at 5:00 against x1.9, x11 at the boss against x3.2): the bot killed foes within
+## about a second of arriving, so none stayed on screen, and Tyrant fights lasted a median 20 s.
+const HP_LATE_K := 10.0
+const HP_LATE_P := 3.5
+
 func hp_mult() -> float:
 	var s: Dictionary = Content.STAGES[stage]
 	var m := float(s.hp) * (1.0 + rt() / 110.0)
@@ -443,7 +451,7 @@ func hp_mult() -> float:
 		# cycle 3: full tier pressure ramps in over ~60 s so a fresh level-1 hero can draft first
 		m = (1.0 + 0.35 * (int(node.tier) - 1) * minf(1.0, 0.4 + rt() / 100.0)) * (1.0 + rt() / 110.0)
 	if mode == "rift": m = 1.5 * float(s.hp) * Content.gr_hp_mult(gr_level) * (1.0 + t / 240.0)
-	if pace < 1.0: m *= 1.0 + 2.2 * pow(clampf(t / Content.STAGE_TIME, 0.0, 1.0), 2.0)     # long acts: builds grow further, so do foes
+	if pace < 1.0: m *= 1.0 + HP_LATE_K * pow(clampf(t / Content.STAGE_TIME, 0.0, 1.0), HP_LATE_P)     # long acts: builds grow further, so do foes
 	if has_mod("hardened"): m *= 1.4
 	return m * float(Content.TORMENT[torment].hp) * stats.value("foe_hp", 1.0)
 
