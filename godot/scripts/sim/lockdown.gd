@@ -21,8 +21,12 @@ const SPAWN_IN := 30.0              # waves arrive on a circle at r - SPAWN_IN
 const STING := 0.04                 # of max life, unscaled, at most once a STING_GAP s, never during a dodge roll
 const STING_GAP := 0.5
 const STING_SRC := "the Lockdown's seal"
-const WAVES := [18, 22, 26]         # each wave's pack; wave 2 adds a Warden, wave 3 a mini-champion
-const MINI_HP := 6.0
+## Each wave's pack; wave 2 adds a Warden, wave 3 a mini-champion. Task 8: three times Task 5's 18/22/26 (the bot cleared each
+## in about 5 s, so the sealed arena was the emptiest stretch of the act's last third), and the mini-champion at x2 instead of x6
+## (with x6 it had up to 65k life in Act V, about two thirds of the Tyrant: wave 3 was one foe chewed for 15-60 s, and 13 of 24
+## Act V Lockdowns timed out with nothing else on screen).
+const WAVES := [54, 66, 78]
+const MINI_HP := 2.0
 const LEGENDARY_CHANCE := 0.25      # Acts III-V: the chest's item is LEGENDARY this often, else RARE
 const POSTPONE := 10.0              # due while a champion lives, a seal closes, or the Whisperer or a Rift Gate is open
 const LATEST := Content.STAGE_TIME - TIME     # R35: the last start time, so a timeout ends before the boss comes

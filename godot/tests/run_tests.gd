@@ -4580,24 +4580,24 @@ func _lockdown_tests() -> void:
 	for i in _tagged(wv):
 		if absf(wv.sw.pos[i].distance_to(L.center) - (L.r - 30.0)) < 1.0: on_circle += 1
 	var n1 := _tagged(wv).size()
-	ok(n1 == 18 and on_circle == 18, "wave 1: 18 foes tagged to it (%d), on the circle at r - 30 inside the ring (%d)" % [n1, on_circle])
+	ok(n1 == 54 and on_circle == 54, "wave 1: 54 foes tagged to it (%d), on the circle at r - 30 inside the ring (%d)" % [n1, on_circle])
 	_kill_wave(wv)
 	L.step(wv, DT)
 	var t2 := _tagged(wv)
 	var wardens := 0
 	for i in t2:
 		if (wv.sw.flags[i] & Swarm.F_WARDEN) != 0: wardens += 1
-	ok(L.wave == 2 and t2.size() == 23 and wardens >= 1, "wave 2 when wave 1 is dead: 22 + a Warden (%d tagged, %d Wardens)" % [t2.size(), wardens])
+	ok(L.wave == 2 and t2.size() == 67 and wardens >= 1, "wave 2 when wave 1 is dead: 66 + a Warden (%d tagged, %d Wardens)" % [t2.size(), wardens])
 	_kill_wave(wv)
 	L.step(wv, DT)
 	var t3 := _tagged(wv)
 	var mini := -1
 	for i in t3:
-		if wv.sw.kind[i] == Content.E.BRUTE and wv.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 29.9: mini = i
-	var want_hp := float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 5.0 * 6.0
-	ok(L.wave == 3 and t3.size() == 27 and mini >= 0 and (wv.sw.flags[mini] & Swarm.F_ELITE) != 0 and wv.sw.affix[mini] != 0
+		if wv.sw.kind[i] == Content.E.BRUTE and wv.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 9.9: mini = i
+	var want_hp := float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 5.0 * 2.0
+	ok(L.wave == 3 and t3.size() == 79 and mini >= 0 and (wv.sw.flags[mini] & Swarm.F_ELITE) != 0 and wv.sw.affix[mini] != 0
 		and absf(wv.sw.mhp[mini] - want_hp) < want_hp * 0.001 and not wv.champ_uids.has(wv.sw.uid[mini]),
-		"wave 3: 26 + a mini-champion, an elite brute with an affix and life x5 x6 (%d tagged, mhp %.0f vs %.0f), not a Rift Champion" % [t3.size(), wv.sw.mhp[mini] if mini >= 0 else -1.0, want_hp])
+		"wave 3: 78 + a mini-champion, an elite brute with an affix and life x5 x2 (%d tagged, mhp %.0f vs %.0f), not a Rift Champion" % [t3.size(), wv.sw.mhp[mini] if mini >= 0 else -1.0, want_hp])
 	for fl in wv.flasks: fl.c = 0.0
 	var picks0 := wv.picks.size()
 	_kill_wave(wv)
@@ -4695,8 +4695,8 @@ func _lockdown_tests() -> void:
 			we.pp = found[0] + (found[1] as Vector2).rotated(deg_to_rad(-40.0 + 10.0 * j)) * (LE.r + 30.0)
 			LE.step(we, DT)
 			if not we.terrain.passable(we.pp) or not LE.inside(we.pp, 9.99): bad_push += 1
-		ok(LE.active and tg.size() == 18 and off == 0 and holes > 0 and bad_push == 0,
-			"%s inside the ring (%d of 48 points on the hold line impassable): 18 wave foes, %d off walkable ground or outside; the hero put back on walkable ground inside, %d of 9 not" % [cs[3], holes, off, bad_push])
+		ok(LE.active and tg.size() == 54 and off == 0 and holes > 0 and bad_push == 0,
+			"%s inside the ring (%d of 48 points on the hold line impassable): 54 wave foes, %d off walkable ground or outside; the hero put back on walkable ground inside, %d of 9 not" % [cs[3], holes, off, bad_push])
 
 	# ---- R32: one switch. While a Lockdown runs, _spawn only decays the kill rate: no rate path (spawn_acc frozen), no floor
 	# pack, no straggler move, no 40 s swarm, no champion; no Hunter pack; no new seal
@@ -4977,7 +4977,7 @@ func _lockdown_tests() -> void:
 	wf.terrain = null
 	while wf.sw.n < wf.foe_cap(): wf.spawn_foe(Content.E.GRUNT, wf.pp + Vector2(3000, wf.sw.n), 0)
 	wf.lockdown.start(wf)
-	ok(_tagged(wf).size() == 18, "a wave at the foe cap (%d) still spawns all 18 (%d)" % [wf.foe_cap(), _tagged(wf).size()])
+	ok(_tagged(wf).size() == 54, "a wave at the foe cap (%d) still spawns all 54 (%d)" % [wf.foe_cap(), _tagged(wf).size()])
 	# a full swarm: the wave waits for room (an empty wave would count as beaten and hand out the chest)
 	var wq := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 91}, 300.0)
 	wq.terrain = null
@@ -4985,9 +4985,9 @@ func _lockdown_tests() -> void:
 	wq.lockdown.start(wq)
 	for k in 3: wq.lockdown.step(wq, DT)
 	var waited := wq.lockdown.active and wq.lockdown.wave == 0 and wq.lockdown.cleared == 0
-	for k in 30: wq.sw.remove(wq.sw.n - 1)
+	for k in 60: wq.sw.remove(wq.sw.n - 1)
 	wq.lockdown.step(wq, DT)
-	ok(waited and wq.lockdown.wave == 1 and _tagged(wq).size() == 18, "a full swarm: no wave and no clear (wave %d) until there is room, then wave 1 (%d tagged)" % [wq.lockdown.wave, _tagged(wq).size()])
+	ok(waited and wq.lockdown.wave == 1 and _tagged(wq).size() == 54, "a full swarm: no wave and no clear (wave %d) until there is room, then wave 1 (%d tagged)" % [wq.lockdown.wave, _tagged(wq).size()])
 
 	# ---- review focus 1: a run that ends inside a Lockdown (death, win, leaving) leaves nothing of it behind
 	for how in ["death", "win", "quit"]:
@@ -5321,7 +5321,7 @@ func _fury_tests() -> void:
 	wl.lockdown.step(wl, DT)
 	var mini_u := -1
 	for i in _tagged(wl):
-		if wl.sw.kind[i] == Content.E.BRUTE and wl.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wl.hp_mult() * 29.9: mini_u = wl.sw.uid[i]
+		if wl.sw.kind[i] == Content.E.BRUTE and wl.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wl.hp_mult() * 9.9: mini_u = wl.sw.uid[i]
 	for i in _tagged(wl):
 		if wl.sw.uid[i] != mini_u: wl.hit(i, 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
 	wl._reap()
