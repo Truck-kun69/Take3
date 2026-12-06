@@ -7,7 +7,8 @@ extends Node
 ##       a first run, many seeds: fresh profile, Act I, Normal
 ##   godot ... -- res://tests/bal_sim.gd one <out.jsonl> <act> <torment> <hero> <seed> [profile.var]
 ## Rows carry `onscreen` (live foes inside the visible area, one sample per sim second from t >= 180), `onscreen_low_s`
-## (longest run of consecutive samples under ONSCREEN_LOW foes after t >= 240) and `foe_cap` (w.foe_cap(), constant per run).
+## (longest run of consecutive samples under ONSCREEN_LOW foes after t >= 240) and `foe_cap` (w.foe_cap() at t = 0: 0.11.8's
+## cap, which World keeps until PACK_T); `foe_cap_late` is w.foe_cap() at the first onscreen sample (the cap from PACK_T on).
 ## `near` (live foes within w.view_r of the hero) is sampled beside `onscreen`, at the same moments; `threats` is
 ## World.metrics.threats: roles given (warden, mortar, firebrand), Hunter packs (hunter), Mortar volleys (volley),
 ## burning lines (line) and seals (seal). `lockdown` is the run's Lockdowns (World.lockdown, R34): started, cleared,
@@ -118,6 +119,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 		if w.t >= next_sample:
 			next_sample += 1.0
 			var on := count_onscreen(w)
+			if not _r.has("foe_cap_late"): _r.foe_cap_late = w.foe_cap()
 			(_r.onscreen as Array).append(on)
 			(_r.near as Array).append(count_near(w))
 			if w.t >= ONSCREEN_LOW_FROM:

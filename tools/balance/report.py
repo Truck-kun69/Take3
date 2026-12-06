@@ -2,7 +2,8 @@
 """report.py <dir>: summarise the jsonl rows tools/balance/run_matrix.sh wrote (build/balance/<tag>/s*.jsonl).
 
 Per profile x act x torment: wins/n, median death time, share of deaths after 300 s, median boss fight (won runs),
-median onscreen / cap, median near / cap (foes within the view radius, sampled with onscreen), worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals.
+median onscreen / cap, the same over the cap from 120 s (`foe_cap_late`; `foe_cap` is the cap at t = 0), median near / cap
+(foes within the view radius, sampled with onscreen), worst onscreen_low_s, median kills per run, median hero level at the boss (boss_lvl); then per-profile totals.
 Then, per profile and act (all tiers), the Lockdowns (rows with a `lockdown` record, Task 5): started, cleared, timed out,
 dropped (never started), of them for an open Whisperer or Rift Gate at 405 s (R36), deaths while one ran, ring stings in all
 and the most in one run. Then, per profile and act (all tiers), executions and Fury (rows with `executions`, Task 6):
@@ -27,16 +28,18 @@ def cell(rs):
     n = len(rs)
     wins = sum(1 for r in rs if r["won"])
     deaths = [r["t"] for r in rs if not r["won"] and not r.get("timeout")]   # a run that hit the cap is neither
-    late = sum(1 for t in deaths if t > 300)
+    late_n = sum(1 for t in deaths if t > 300)
     fights = [r["boss_fight"] for r in rs if r["won"] and r["boss_fight"] > 0]
     # median onscreen per run (samples from t >= 180), over the run's own foe cap; then the median over runs
     ratios = [S.median(r["onscreen"]) / r["foe_cap"] for r in rs if r.get("onscreen") and r.get("foe_cap")]
     near = [S.median(r["near"]) / r["foe_cap"] for r in rs if r.get("near") and r.get("foe_cap")]
+    # the same over the cap from PACK_T on (240 + 40 x act in bal_sim; `foe_cap` is the t = 0 cap, 190 + 25 x act)
+    late = [S.median(r["onscreen"]) / r["foe_cap_late"] for r in rs if r.get("onscreen") and r.get("foe_cap_late")]
     low = [r["onscreen_low_s"] for r in rs if "onscreen_low_s" in r and r["t"] >= 240]   # never sampled below that
     return {
         "n": n, "wins": wins, "death_t": med(deaths),
-        "late": (late / len(deaths)) if deaths else None,
-        "fight": med(fights), "ratio": med(ratios), "near": med(near), "low": max(low) if low else None,
+        "late_d": (late_n / len(deaths)) if deaths else None,
+        "fight": med(fights), "ratio": med(ratios), "late": med(late), "near": med(near), "low": max(low) if low else None,
         "nd": len(deaths), "nf": len(fights),
         "kills": med([r["kills"] for r in rs if "kills" in r]),
         "blvl": med([r["boss_lvl"] for r in rs if r.get("boss_lvl", 0) > 0]),
@@ -44,10 +47,10 @@ def cell(rs):
 
 
 def line(label, c):
-    return "| %s | %d/%d | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+    return "| %s | %d/%d | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
         label, c["wins"], c["n"], fmt(c["death_t"]),
-        "-" if c["late"] is None else "%.0f%% (%d)" % (100 * c["late"], c["nd"]),
-        fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["near"], "%.2f"), fmt(c["low"]), fmt(c["kills"]), fmt(c["blvl"]))
+        "-" if c["late_d"] is None else "%.0f%% (%d)" % (100 * c["late_d"], c["nd"]),
+        fmt(c["fight"], "%.1f"), fmt(c["ratio"], "%.2f"), fmt(c["late"], "%.2f"), fmt(c["near"], "%.2f"), fmt(c["low"]), fmt(c["kills"]), fmt(c["blvl"]))
 
 
 LOCK_KEYS = ("started", "cleared", "timeout", "dropped", "moved", "died", "stings")
@@ -112,8 +115,8 @@ def main():
         if not any(r["prof"] == prof for r in rows):
             continue
         print("\n### Profile: %s\n" % prof)
-        print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median near / cap | worst onscreen_low_s | median kills | median boss lvl |")
-        print("|---|---|---|---|---|---|---|---|---|---|")
+        print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |")
+        print("|---|---|---|---|---|---|---|---|---|---|---|")
         for act in range(5):
             for tm in range(3):
                 rs = [r for r in rows if r["prof"] == prof and r["act"] == act and r["torment"] == tm]
