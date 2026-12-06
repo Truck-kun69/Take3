@@ -73,9 +73,9 @@ func _init(world: World) -> void:
 		w.metrics[k] = 0
 
 ## The Emberwitch's cast (World._nova): Incineration on the densest cluster in range, centred on a foe the player can see
-## (R51: World.on_screen with World.AIM_MARGIN, like every weapon's aim). False when no such foe is near.
+## (R51: World.on_screen with World.AIM_MARGIN, like every weapon's aim; from PACK_T, R54). False when no such foe is near.
 func cast(spell_power: float) -> bool:
-	var at := densest(w.pp, CAST_RANGE, true)
+	var at := densest(w.pp, CAST_RANGE, w.aim_seen())
 	if at == Vector2.INF: return false
 	cast_at(at, spell_power)
 	return true

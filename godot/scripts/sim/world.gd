@@ -1950,12 +1950,19 @@ func _totem(s: Dictionary, mul: float) -> bool:
 ## R51 (Task 8): a weapon takes aim only at a foe inside the visible area grown by AIM_MARGIN (on_screen), so ranged kits
 ## no longer kill foes the player never saw (reach 380-520 against the 16:9 view's short half-extent of 314). Every
 ## weapon's target pick and fire gate goes through nearest_target or _target, and so does a homing shot's re-aim; a shot
-## already in flight still hits whatever it meets, and area blasts are unchanged.
+## already in flight still hits whatever it meets, and area blasts are unchanged. R54: the filter starts at PACK_T, like
+## everything else that changes an act (R17); before it a weapon aims as in 0.11.8, at any foe in reach, through the same
+## code with the filter off. R55: Thunderdome's strike pick goes through nearest_target too.
 const AIM_MARGIN := 24.0
 
+## True when a weapon may aim only at foes on screen (R51): from PACK_T on (R54).
+func aim_seen() -> bool:
+	return t >= PACK_T
+
 ## The nearest foe to p within max_d that a weapon may aim at: grid.nearest's query, its candidates filtered by
-## on_screen(pos, AIM_MARGIN) (tested only for a candidate nearer than the best so far). -1 if none.
+## on_screen(pos, AIM_MARGIN) from PACK_T (tested only for a candidate nearer than the best so far). -1 if none.
 func nearest_target(p: Vector2, max_d: float) -> int:
+	var seen := aim_seen()
 	var c := grid.query(p, max_d, sw)
 	var res := grid.results
 	var best := -1
@@ -1964,13 +1971,15 @@ func nearest_target(p: Vector2, max_d: float) -> int:
 		var i := res[q]
 		if (sw.flags[i] & Swarm.F_ALLY) != 0: continue
 		var d := p.distance_squared_to(sw.pos[i])
-		if d < bd and on_screen(sw.pos[i], AIM_MARGIN):
+		if d < bd and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
 			bd = d
 			best = i
 	return best
 
-## The hero's weapon target within max_d by the aim mode (nearest, strongest, facing); only foes on screen (R51).
+## The hero's weapon target within max_d by the aim mode (nearest, strongest, facing); from PACK_T only foes on screen
+## (R51, R54).
 func _target(max_d: float) -> int:
+	var seen := aim_seen()
 	match aim_mode:
 		1:  # strongest: highest current life in range
 			var c := grid.query(pp, max_d, sw)
@@ -1979,7 +1988,7 @@ func _target(max_d: float) -> int:
 			var bh := -1.0
 			for q in c:
 				var i := res[q]
-				if (sw.flags[i] & Swarm.F_ALLY) == 0 and sw.hp[i] > bh and on_screen(sw.pos[i], AIM_MARGIN):
+				if (sw.flags[i] & Swarm.F_ALLY) == 0 and sw.hp[i] > bh and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
 					bh = sw.hp[i]
 					best = i
 			return best
@@ -1992,7 +2001,7 @@ func _target(max_d: float) -> int:
 				var i := res2[q]
 				if (sw.flags[i] & Swarm.F_ALLY) != 0: continue
 				var dv := sw.pos[i] - pp
-				if dv.normalized().dot(face) > 0.57 and dv.length_squared() < bd and on_screen(sw.pos[i], AIM_MARGIN):
+				if dv.normalized().dot(face) > 0.57 and dv.length_squared() < bd and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
 					bd = dv.length_squared()
 					best2 = i
 			if best2 >= 0: return best2
@@ -2210,7 +2219,7 @@ func _thunderdome(dt: float) -> void:
 	_dome_t -= dt
 	if _dome_t <= 0.0:
 		_dome_t += 0.1
-		var j := grid.nearest(pp + Vector2(randf_range(-260, 260), randf_range(-200, 200)), 200.0, sw)
+		var j := nearest_target(pp + Vector2(randf_range(-260, 260), randf_range(-200, 200)), 200.0)      # R55: on screen from PACK_T
 		if j >= 0: strike_at(sw.pos[j], 48.0, weapon_damage_base() * 2.5, 1 << Content.El.LIGHT)
 
 # ================================================================= damage pipeline

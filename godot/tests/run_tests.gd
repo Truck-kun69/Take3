@@ -5156,6 +5156,19 @@ func _aim_tests() -> void:
 	var fi := wa.spawn_foe(Content.E.BRUTE, Vector2(0.0, 400.0), 0)
 	wa.grid.build(wa.sw)
 	var off := not wa.on_screen(wa.sw.pos[fi], World.AIM_MARGIN) and wa.sw.pos[fi].length() < 460.0
+	# R54: before PACK_T a weapon aims as in 0.11.8, at the same foe past the edge
+	wa.t = World.PACK_T - 0.5
+	var early := []
+	for m in 3:
+		wa.aim_mode = m
+		early.append(wa._target(460.0))
+	wa.aim_mode = 0
+	var ne := wa.projs.size()
+	var fired_early := wa._bolt(wa._wstat("bolt"), 1.0)
+	ok(off and not wa.aim_seen() and early == [fi, fi, fi] and wa.nearest_target(wa.pp, 460.0) == fi and fired_early and wa.projs.size() > ne,
+		"R54: at t %.1f (before PACK_T) the foe 400 below, past the edge, is taken by every aim mode (%s) and the bolt fires at it (%d shots)" % [wa.t, str(early), wa.projs.size() - ne])
+	wa.projs.clear()
+	wa.t = World.PACK_T                                                    # from PACK_T on: R51's on-screen aim
 	var picks := []
 	for m in 3:
 		wa.aim_mode = m
@@ -5214,11 +5227,30 @@ func _aim_tests() -> void:
 		we.spawn_foe(Content.E.GRUNT, we.pp, 0)
 		we.sw.pos[k] = we.pp + Vector2(-20.0 + 10.0 * k, 400.0)
 	we.grid.build(we.sw)
+	var cast_early := we.contagion.cast(10.0)                              # t 0: before PACK_T (R54)
+	for k in 5: we.sw.pos[k] = we.pp + Vector2(-20.0 + 10.0 * k, 400.0)
+	we.grid.build(we.sw)
+	we.t = World.PACK_T
 	var cast_off := we.contagion.cast(10.0)
 	for k in 5: we.sw.pos[k] = we.pp + Vector2(-20.0 + 10.0 * k, 250.0)
 	we.grid.build(we.sw)
 	var cast_on := we.contagion.cast(10.0)
-	ok(we.contagion.on and not cast_off and cast_on, "R51: the Emberwitch does not cast at a pack 400 below, past the edge (%s), and does at it 250 below (%s)" % [str(cast_off), str(cast_on)])
+	ok(we.contagion.on and cast_early and not cast_off and cast_on, "R51/R54: the Emberwitch casts at a pack 400 below before PACK_T (%s); from PACK_T not past the edge (%s), and at it 250 below (%s)" % [str(cast_early), str(cast_off), str(cast_on)])
+	# R55: Thunderdome's strikes pick a foe the player can see from PACK_T, any foe before it
+	var wt := _world({"mode": "campaign", "stage": 0, "hero": 3, "seed": 122})
+	wt.sw.n = 0
+	var ft := wt.spawn_foe(Content.E.BRUTE, wt.pp, 0)
+	var zaps := {}
+	for when in [World.PACK_T, World.PACK_T - 1.0]:
+		wt.t = when
+		wt.sw.pos[ft] = wt.pp + Vector2(0.0, 345.0)                           # past the short edge + AIM_MARGIN (338)
+		wt.sw.hp[ft] = 1e9
+		wt.grid.build(wt.sw)
+		wt.fx.clear()
+		for k in 300: wt._thunderdome(0.1)
+		zaps[when] = wt.fx.filter(func(e): return e.k == "zap").size()
+	ok(not wt.on_screen(wt.sw.pos[ft], World.AIM_MARGIN) and zaps[World.PACK_T] == 0 and zaps[World.PACK_T - 1.0] > 0,
+		"R55: 300 Thunderdome strikes with one foe 345 below, past the edge: none from PACK_T (%d), some before it (%d)" % [zaps[World.PACK_T], zaps[World.PACK_T - 1.0]])
 
 ## The brief's checks, the one boss mask (R39), every boss flag at 5% and shielded, warded and frozen elites (review
 ## focus 5), the R15 compare, every mode, a Lockdown's mini-champion, and end_run's clean-up (review focus 1, R5).
