@@ -6,11 +6,11 @@ extends RefCounted
 
 const NOTES := {
 	"0.12.0": [
-		["A full fight", "From the third minute the screen stays full: foes come in packs from the side you face, and every kill is answered."],
-		["Real threats", "Late in each act, Wardens, Mortars, Hunter packs and Firebrands, and a slamming seal, make you move. All are telegraphed."],
-		["Lockdowns", "Twice an act a ring seals you in for three waves and a mini-champion. Win it and the ring opens."],
-		["Fury", "Kill fast and close to build Fury. Walk into a staggered elite to execute it; a full meter starts Berserk."],
-		["A heavier score", "The runs now play fast industrial metal that climbs with the fight. The title and Camp keep their somber bed."],
+		["More foes reach you", "From 2:00 they come in packs, many of them ahead of you, supply follows your kills, and weapons aim at what you can see."],
+		["Real threats", "Late in each act Wardens and Hunter packs make you move; Mortars join in Act II, Firebrands in III and a slamming seal in IV."],
+		["Lockdowns", "Twice an act (once in Act I) a ring seals you in for three waves and a mini-champion. Win it and the ring opens."],
+		["Fury", "Kill in a chain to build Fury. Walk into a staggered elite to execute it; a full meter starts Berserk."],
+		["A heavier score", "The runs now play fast industrial metal, about 140 to 170 BPM, that climbs with the fight. The title and Camp keep their somber bed."],
 	],
 	"0.11.8": [
 		["A sharper title screen", "Menu frames and the crest are drawn at phone resolution, and your exile stands whole and lit."],
