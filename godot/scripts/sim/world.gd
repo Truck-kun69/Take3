@@ -82,7 +82,8 @@ var rng := RandomNumberGenerator.new()
 var headless := false         # tests: no profile writes beyond the in-memory dict
 var view_r := VIEW_R_DEFAULT
 ## The visible ground, four points relative to pp in screen order TL, TR, BR, BL (WorldView3D sets it every frame from
-## the camera's corner rays). view_r stays the culling / separation / despawn radius: the polygon's farthest corner.
+## the camera's corner rays, the Classic 2D WorldView from its camera's rectangle). view_r stays the culling / separation /
+## despawn radius: the polygon's farthest corner.
 var view_poly := PackedVector2Array()
 var _view_n := PackedVector2Array()     # outward unit normal of edge i (view_poly[i] -> view_poly[i + 1])
 var terrain: Terrain = null      # set by setup(); heights, water and passability
@@ -2964,7 +2965,7 @@ func collect(p: Dictionary) -> void:
 		"aegis": buffs.add("aegis"); toast.emit("Aegis", Color("ffd24a")); Sfx.play("pick_power")
 		"vital": buffs.add("vital"); toast.emit("Vital Surge", Color("5dff6b")); Sfx.play("pick_power")
 		"nuke":
-			nova_at(pp, view_r, weapon_damage_base() * 9.0, (1 << Content.El.FIRE) | (1 << Content.El.PHYS), Color("e9fbff"), 380.0)
+			nova_at(pp, view_r, weapon_damage_base() * 9.0, (1 << Content.El.FIRE) | (1 << Content.El.PHYS), Color("e9fbff"), 380.0, true)     # on screen only (R51)
 			eshots.clear()
 			flash = 0.3; shake = 1.0
 			toast.emit("Shard Nova", Color("9fefff"))

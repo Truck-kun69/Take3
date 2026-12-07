@@ -52,6 +52,7 @@ func _ready() -> void:
 		await _fit_tests()
 		await _largest_scale_tests()
 		_intensity_tests()
+		await _classic_view_tests()
 		await _lockdown_main_tests()
 		await _fury_main_tests()
 		_perf_tests()
@@ -67,6 +68,7 @@ func _ready() -> void:
 		_look_art2_tests()
 	elif "intensity" in args:
 		_intensity_tests()
+		await _classic_view_tests()
 		await _lockdown_main_tests()
 		await _fury_main_tests()
 	elif "camp" in args:
@@ -3897,6 +3899,14 @@ func _intensity_tests() -> void:
 	for m in ws.meteors:
 		if (m[1] as Vector2).distance_to(Vector2(600, 0)) < 5.0: m_off += 1
 	ok(ws.meteors.size() > 0 and m_off == 0, "Meteor: %d marks over 50 casts, none on the off-screen foe (%d)" % [ws.meteors.size(), m_off])
+	# the Shard Nova pickup likewise (final review, Minor 5): its blast reaches view_r, but only foes on screen, as the
+	# Absolute Zero and Cataclysm ults do
+	var nk_off := float(ws.sw.hp[off_i])
+	var nk_near := float(ws.sw.hp[near_i])
+	ws.grid.build(ws.sw)
+	ws.collect({"k": "nuke", "pos": ws.pp})
+	ok(ws.sw.pos[off_i].distance_to(ws.pp) < ws.view_r and float(ws.sw.hp[off_i]) == nk_off and float(ws.sw.hp[near_i]) < nk_near,
+		"Shard Nova pickup: spares the foe off screen inside its reach (off hp unchanged %s, on-screen foe hit %s)" % [str(float(ws.sw.hp[off_i]) == nk_off), str(float(ws.sw.hp[near_i]) < nk_near)])
 
 	# ---- supply follows kills, packs from a front, the cap
 	print("== mid-game intensity: kill-matched supply")
@@ -4137,6 +4147,117 @@ func _intensity_tests() -> void:
 	_budget_tests()
 	_r60_tests()
 
+## The final review's Important 1: the Classic 2D view (WorldView) gives the sim its own camera's rectangle as the visible
+## area, as WorldView3D gives its corner rays, and draws the closing seal with its gap, the Wardens' wards and the stagger
+## mark, as the 3D view and its overlay do.
+func _classic_view_tests() -> void:
+	print("== mid-game intensity: the Classic 2D view")
+	# the camera's rectangle: 1280 x 720 shows 474 x 267 units each way at zoom 1.35; a 19.5:9 phone's canvas (1560 x 720
+	# on the 1280 x 720 base) 578 x 267; corners in WorldView3D's order TL, TR, BR, BL, moved with the camera's shake
+	var z16 := WorldView.view_zoom(Vector2(1280, 720))
+	var r16 := WorldView.view_rect(Vector2(1280, 720), z16, Vector2.ZERO)
+	var zph := WorldView.view_zoom(Vector2(1560, 720))
+	var rph := WorldView.view_rect(Vector2(1560, 720), zph, Vector2(5, -3))
+	var hx := 640.0 / 1.35
+	var hy := 360.0 / 1.35
+	var px := 780.0 / 1.35
+	ok(z16 == 1.35 and zph == 1.35 and r16.size() == 4 and r16[0].is_equal_approx(Vector2(-hx, -hy)) and r16[1].is_equal_approx(Vector2(hx, -hy))
+		and r16[2].is_equal_approx(Vector2(hx, hy)) and r16[3].is_equal_approx(Vector2(-hx, hy))
+		and rph[0].is_equal_approx(Vector2(5 - px, -3 - hy)) and rph[2].is_equal_approx(Vector2(5 + px, -3 + hy)),
+		"2D view: the camera's rectangle, 474 x 267 each way on 1280 x 720, 578 x 267 on a 19.5:9 phone, shifted by the shake (%s, %s)" % [str(r16), str(rph)])
+	ok(WorldView.view_zoom(Vector2(640, 360)) == 0.8 and WorldView.view_rect(Vector2(640, 360), 0.8, Vector2.ZERO)[2].is_equal_approx(Vector2(400, 225)),
+		"2D view: a small canvas zooms out to 0.8 and sees 400 x 225 each way")
+	# given to the sim, on_screen is that rectangle and not the default 16:9 polygon (557.8 x 313.8): a foe 290 below the
+	# hero or 600 to its side is off a phone's 2D screen
+	var wr := _world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 61})
+	wr.terrain = null
+	wr.pp = Vector2(100, -50)
+	var was_on := wr.on_screen(wr.pp + Vector2(0, 290))
+	wr.set_view(WorldView.view_rect(Vector2(1560, 720), zph, Vector2.ZERO))
+	ok(was_on and wr.on_screen(wr.pp + Vector2(570, 260)) and wr.on_screen(wr.pp + Vector2(-570, -260)) and not wr.on_screen(wr.pp + Vector2(0, 290))
+		and not wr.on_screen(wr.pp + Vector2(600, 0)) and not wr.on_screen(wr.pp + Vector2(-600, 0)),
+		"2D view: on_screen is the camera's rectangle (a foe 290 below the hero was on the default polygon: %s)" % str(was_on))
+	# the seal is drawn over exactly the angles where it bites: 720 directions through its band
+	var seal := wr.add_seal()
+	var span := WorldView.ring_span(seal.gap_dir, seal.gap_ang)
+	var mid := (seal.r + seal.r2) * 0.5
+	var mism := 0
+	var gap_n := 0
+	for k in 720:
+		var a := TAU * (k + 0.5) / 720.0
+		var rel := fposmod(a - span.x, TAU)
+		if absf(rel) < 1.0e-4 or absf(rel - (span.y - span.x)) < 1.0e-4: continue     # on the gap's edge
+		var drawn := rel <= span.y - span.x
+		if not drawn: gap_n += 1
+		if drawn != wr.tele_contains(seal, seal.pos + Vector2.from_angle(a) * mid, 0.0): mism += 1
+	var full := WorldView.ring_span(Vector2.RIGHT, 0.0)
+	ok(mism == 0 and absf((span.y - span.x) - (TAU - World.SEAL_GAP)) < 1.0e-5 and absi(gap_n - 100) <= 1 and full == Vector2(0.0, TAU),
+		"2D view: the seal's arcs leave out exactly its %.0f-degree gap, drawn where it bites in 720 directions (%d differ, %d in the gap); a ring without a gap goes all the way round" % [rad_to_deg(World.SEAL_GAP), mism, gap_n])
+	# the wards and the stagger mark: the same Wardens, links and staggered foes as the 3D overlay marks (foes standing still,
+	# so the 3D view draws them where they stand)
+	wr.t = 400.0
+	var near_w := wr.spawn_foe(Content.E.BRUTE, wr.pp + Vector2(200, 40), 0)
+	var far_w := wr.spawn_foe(Content.E.BRUTE, wr.pp + Vector2(1300, 0), 0)          # beyond the ward ring's reach
+	wr.make_warden(near_w)
+	wr.make_warden(far_w)
+	var g_in := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(240, 80), 0)
+	var g_out := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(560, 40), 0)
+	var g_boss := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(180, 0), 0, Swarm.F_BOSS)
+	var st_in := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(-120, 30), 1)          # elite, staggered, near: marked
+	var st_far := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(-520, 0), 1)          # too far
+	var st_plain := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(-90, -60), 0)       # not an elite
+	var st_dead := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(-60, 90), 1)         # no life left
+	for i in [st_in, st_far, st_plain, st_dead]: wr.sw.set_flags(i, wr.sw.flags[i] | Swarm.F_STAGGER)
+	wr.sw.hp[st_dead] = 0.0
+	for i in wr.sw.n: wr.sw.prev[i] = wr.sw.pos[i]
+	wr.grid.build(wr.sw)
+	for u in wr.role_uids: wr._ward_pulse(wr.sw.index_of(u))
+	wr.sw.set_ward(g_boss, World.WARD_HOLD)
+	var vw := WorldView3D.new()
+	vw.alpha = 0.4
+	var ov := Overlay3D.new()
+	ov.view = vw
+	vw.w = wr
+	var ws2 := WorldView.wardens_shown(wr)
+	var ln2 := WorldView.ward_links(wr, ws2)
+	var ln3 := ov.ward_links(wr, ov.wardens_drawn(wr))
+	ok(ws2 == PackedInt32Array([near_w]) and ws2 == ov.wardens_drawn(wr) and ln2 == ln3 and ln2.has(g_in) and not ln2.has(g_out) and not ln2.has(g_boss),
+		"2D view: the ward rings and links are the 3D overlay's (Wardens %s, links %s; the far Warden, the grunt out of reach and the boss left out)" % [str(ws2), str(ln2)])
+	ov._rebuild_plates()
+	var st2 := WorldView.staggered_shown(wr)
+	var st_uids: Array = []
+	for i in st2: st_uids.append(wr.sw.uid[i])
+	ok(st2 == PackedInt32Array([st_in]) and st_uids == ov._stag, "2D view: the stagger mark is on the 3D overlay's foes (%s, overlay %s)" % [str(st_uids), str(ov._stag)])
+	wr.over = true
+	ok(WorldView.staggered_shown(wr).is_empty(), "2D view: no stagger mark once the run is over")
+	wr.over = false
+	ov.free()
+	vw.free()
+	# the live view: on a 1560 x 720 canvas, each frame the sim's polygon is the camera's rectangle, and every layer draws
+	# (the seal, the wards and the mark included) without an error
+	wr.set_view(_poly(300, 650))                       # any polygon but the camera's: the view must replace it
+	var sv := SubViewport.new()
+	sv.size = Vector2i(1560, 720)
+	sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(sv)
+	var wv := WorldView.new()
+	sv.add_child(wv)
+	wv.bind(wr)
+	var draws := [0, 0]
+	wv.under.draw.connect(func() -> void: draws[0] += 1)
+	wv.over.draw.connect(func() -> void: draws[1] += 1)
+	wr.shake = 0.6
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var want := WorldView.view_rect(Vector2(1560, 720), wv.zoom, wv.cam.position - wr.pp)
+	var same := wr.view_poly.size() == 4
+	for k in mini(4, wr.view_poly.size()): same = same and wr.view_poly[k].is_equal_approx(want[k])
+	ok(same and wv.zoom == 1.35 and wv.cam.position != wr.pp and absf(wr.view_poly[2].x - wr.view_poly[0].x - 2.0 * px) < 0.01,
+		"2D view, live: the sim's polygon is the camera's rectangle, shake included (%s, camera off the hero by %s)" % [str(wr.view_poly), str(wv.cam.position - wr.pp)])
+	ok(draws[0] > 0 and draws[1] > 0, "2D view, live: the ground layer (the seal) and the top layer (wards, mark) drew (%d, %d frames)" % draws)
+	sv.queue_free()
+	await get_tree().process_frame
+
 ## Task 9, the phone budget (docs/OPTIMIZATION.md O8): the foe cap limit per tier, the one tier setting the simulation sees.
 func _budget_tests() -> void:
 	print("== mid-game intensity: the phone budget")
@@ -4161,7 +4282,7 @@ func _budget_tests() -> void:
 	ok(follows, "unpinned, the limit follows the tier and Act V's cap stops at it (Low, Medium, High: %s)" % str(per_tier))
 	ok(pin == L[2] and pinned.all(func(x): return x == [L[2], mini(400, L[2])]),
 		"R10: the tests pin the High and Medium limit (%d), so Act V's cap is %d on every tier (%s)" % [pin, mini(400, L[2]), str(pinned)])
-	# R64: a Daily Rift (seeded, scored, shared by code) holds the same foes on every device: the lowest tier's limit on
+	# R64: a Daily Rift (seeded, scored, shared by code) has the same foe limit on every device: the lowest tier's limit on
 	# every tier, in Acts III and V, whose caps (320, 400) are above it; a campaign run in the same act follows the tier
 	var daily_caps: Array = []
 	var camp_caps: Array = []

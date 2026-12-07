@@ -1,9 +1,10 @@
 class_name WorldView
 extends Node2D
-## Draws a World. Read-only with respect to the simulation (except consuming `bursts`).
+## Draws a World. Read-only with respect to the simulation (except consuming `bursts` and giving it the visible area:
+## view_r and set_view, from this camera, as WorldView3D does from its own).
 ## Layers (back to front): ground shader -> under (telegraphs, event areas, pickups) -> swarm
 ## MultiMesh (1 draw call) -> actors (player, blades, bosses' extras) -> glow MultiMesh
-## (projectiles, gems, particles: 1 draw call) -> over (rings, arcs, numbers).
+## (projectiles, gems, particles: 1 draw call) -> over (ward rings, stagger marks, rings, arcs, numbers).
 
 var w: World
 var cam: Camera2D
@@ -146,11 +147,12 @@ func _process(dt: float) -> void:
 		return
 	time += dt
 	var vs := get_viewport_rect().size
-	zoom = clampf(minf(vs.x, vs.y) / 520.0, 0.8, 1.35)
+	zoom = view_zoom(vs)
 	cam.zoom = Vector2(zoom, zoom)
 	w.view_r = vs.length() / zoom * 0.5
 	var sh := w.shake * w.shake * 18.0 * float(Save.opt("shake"))
 	cam.position = w.pp + Vector2(sin(time * 53.0), cos(time * 47.0)) * sh
+	w.set_view(view_rect(vs, zoom, cam.position - w.pp))     # spawns, aim and screen-wide hits see what this camera shows
 	var half := vs / zoom * 0.5 + Vector2(64, 64)
 	ground.position = cam.position
 	ground.scale = half
@@ -177,6 +179,74 @@ func _process(dt: float) -> void:
 	under.queue_redraw()
 	actors.queue_redraw()
 	over.queue_redraw()
+
+## The camera's zoom on a canvas of size vs: its short side shows about 520 units, the zoom held to 0.8..1.35.
+static func view_zoom(vs: Vector2) -> float:
+	return clampf(minf(vs.x, vs.y) / 520.0, 0.8, 1.35)
+
+## The visible ground for World.set_view: the camera's world rectangle (vs / zoom), its corners relative to the hero in
+## screen order TL, TR, BR, BL as WorldView3D gives them. off: the camera's centre relative to the hero (its shake).
+static func view_rect(vs: Vector2, z: float, off: Vector2) -> PackedVector2Array:
+	var h := vs / z * 0.5
+	return PackedVector2Array([off + Vector2(-h.x, -h.y), off + Vector2(h.x, -h.y), off + h, off + Vector2(-h.x, h.y)])
+
+## The angles (from, to) a ring (World.Tele shape 1) is drawn over: all the way round, or, for a ring with a gap (the closing
+## seal), from one side of the gap round to the other, leaving out gap_dir +- gap_ang / 2, where it does no harm
+## (World.tele_contains).
+static func ring_span(gap_dir: Vector2, gap_ang: float) -> Vector2:
+	if gap_ang <= 0.0: return Vector2(0.0, TAU)
+	var g := gap_dir.angle()
+	return Vector2(g + gap_ang * 0.5, g + TAU - gap_ang * 0.5)
+
+## The Wardens whose wards are drawn, as Overlay3D.wardens_drawn picks them (where the foe stands: 2D draws no in-between
+## tick): swarm indices in World.role_uids order, alive, a Warden, within Overlay3D.WARD_REACH of the hero.
+static func wardens_shown(w: World) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var sw := w.sw
+	for u in w.role_uids:
+		var wi := sw.index_of(u)
+		if wi < 0 or wi >= sw.n or sw.uid[wi] != u or (sw.flags[wi] & Swarm.F_WARDEN) == 0: continue
+		if sw.pos[wi].distance_squared_to(w.pp) > Overlay3D.WARD_REACH * Overlay3D.WARD_REACH: continue
+		out.append(wi)
+	return out
+
+## The ward links as pairs (Warden, foe) of swarm indices, as Overlay3D.ward_links gives them: Warden by Warden in the order
+## given, each Warden's foes in swarm order; every foe under a ward (Swarm.ward_t), not immune to wards, within
+## Overlay3D.WARD_LINK_R of the Warden. One pass over the swarm for all the Wardens.
+static func ward_links(w: World, wardens: PackedInt32Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if wardens.is_empty(): return out
+	var sw := w.sw
+	var WT := sw.ward_t
+	var FL := sw.flags
+	var POS := sw.pos
+	var js := PackedInt32Array()
+	for j in sw.n:
+		if WT[j] > 0.0 and (FL[j] & Swarm.WARD_IMMUNE) == 0: js.append(j)
+	var r2 := Overlay3D.WARD_LINK_R * Overlay3D.WARD_LINK_R
+	for wi in wardens:
+		var c := POS[wi]
+		for j in js:
+			if j != wi and POS[j].distance_squared_to(c) <= r2:
+				out.append(wi)
+				out.append(j)
+	return out
+
+## The staggered foes that carry the execution mark, as Overlay3D marks them: an elite or exile under World.STAGGER_FRAC
+## (Swarm.F_STAGGER), alive, within STAG_NEAR of the hero; none once the run is over.
+const STAG_NEAR := 460.0
+static func staggered_shown(w: World) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if w.over: return out
+	var sw := w.sw
+	var FL := sw.flags
+	var r2 := STAG_NEAR * STAG_NEAR
+	for i in sw.n:
+		var f := FL[i]
+		if (f & Swarm.F_STAGGER) == 0 or (f & (Swarm.F_ELITE | Swarm.F_EXILE)) == 0: continue
+		if sw.hp[i] <= 0.0 or sw.pos[i].distance_squared_to(w.pp) > r2: continue
+		out.append(i)
+	return out
 
 func _status_code(i: int) -> float:
 	var sw := w.sw
@@ -329,8 +399,13 @@ func _draw_tele(c: Node2D, z: World.Tele) -> void:
 					c.draw_line(z.pos + Vector2(cos(a), sin(a)) * z.r * 0.3, z.pos + Vector2(cos(a), sin(a)) * z.r * 0.9, edge, 2.0)
 		1:
 			var mid := (z.r + z.r2) * 0.5
-			c.draw_arc(z.pos, mid, 0, TAU, 128, fill if z.arm > 0.0 else Color(col.r, col.g, col.b, col.a * 0.6), z.r - z.r2)
-			c.draw_arc(z.pos, z.r2, 0, TAU, 128, edge, 3.0)
+			var span := ring_span(z.gap_dir, z.gap_ang)      # the seal's gap left out: the way out is drawn
+			var segs := maxi(16, int(128.0 * (span.y - span.x) / TAU))
+			c.draw_arc(z.pos, mid, span.x, span.y, segs, fill if z.arm > 0.0 else Color(col.r, col.g, col.b, col.a * 0.6), z.r - z.r2)
+			if z.r2 > 0.0:
+				c.draw_arc(z.pos, z.r2, span.x, span.y, segs, edge, 3.0)
+			elif z.gap_ang > 0.0:                           # the seal's slam: the whole disc, its gap clear only past GAP_CORE
+				c.draw_circle(z.pos, World.GAP_CORE, Color(col.r, col.g, col.b, col.a * 0.6))
 		2:
 			var a2 := z.pos
 			var b := z.pos + z.dir * z.length
@@ -519,6 +594,8 @@ func _draw_hero(c: Node2D, hcol: Color) -> void:
 func _draw_over() -> void:
 	if w == null: return
 	var c := over
+	if not w.role_uids.is_empty(): _draw_wards(c)
+	_draw_staggered(c)
 	for f in w.fx:
 		var k: float = clampf(f.t / f.life, 0, 1)
 		var col: Color = f.col
@@ -532,6 +609,37 @@ func _draw_over() -> void:
 				c.draw_polyline(pts, Color(1, 1, 1, 1.0 - k), 1.5)
 				if f.k == "zap": c.draw_circle(f.pos, f.r * (1.0 - k), Color(col.r, col.g, col.b, 0.3 * (1.0 - k)))
 	_draw_texts(c)
+
+## The Wardens' wards (Overlay3D._wards in plain 2D): a ring at World.WARD_R around each Warden and a link to each foe it
+## shields, in the telegraphs' warning colour, steady.
+func _draw_wards(c: Node2D) -> void:
+	var sw := w.sw
+	var ws := wardens_shown(w)
+	var ln := ward_links(w, ws)
+	var col := Color(Content.WARN, 0.85)
+	var link := Color(Content.WARN, 0.6)
+	var k := 0
+	for wi in ws:
+		var p := sw.pos[wi]
+		c.draw_arc(p, World.WARD_R, 0, TAU, 48, col, 2.5)
+		while k < ln.size() and ln[k] == wi:
+			var q := sw.pos[ln[k + 1]]
+			c.draw_line(p, q, link, 1.5)
+			c.draw_circle(q, 3.0, link)
+			k += 2
+
+## A staggered elite's execution mark (Overlay3D._staggered as a plain circle): a ring at its feet in Content.STAGGER on a
+## dark stroke, pulsing at Overlay3D.STAG_HZ, steady with Options > Reduce flashing.
+func _draw_staggered(c: Node2D) -> void:
+	var st := staggered_shown(w)
+	if st.is_empty(): return
+	var a := Overlay3D.stagger_alpha(time, bool(Save.opt("reduce_flash")))
+	var col := Color(Content.STAGGER, a)
+	var dark := Color(0.02, 0.02, 0.04, 0.7 * a)
+	for i in st:
+		var r := w.sw.rad[i] * 1.45
+		c.draw_arc(w.sw.pos[i], r, 0, TAU, 32, dark, 7.0)
+		c.draw_arc(w.sw.pos[i], r, 0, TAU, 32, col, 3.5)
 
 func _draw_texts(c: Node2D) -> void:
 	for e in w.texts:
