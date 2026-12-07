@@ -2,8 +2,9 @@ class_name Quality
 extends RefCounted
 ## Graphics tiers. Visual only: the simulation, spawns and balance are identical on every tier, with one exception (R10):
 ## foe_cap_limit(), the most foes a run may hold at once, is the one tier setting the simulation sees. High and Medium
-## share one limit; Low may hold fewer. The unit tests and the balance harness pin it (cap_pin), so their results never
-## depend on the machine's tier.
+## share one limit; Low may hold fewer. A Daily Rift is exempt (R64): it takes the lowest tier's limit on every tier, so
+## a seeded, scored, shared daily holds the same foes on every device. The unit tests and the balance harness pin the
+## limit (cap_pin), so their results never depend on the machine's tier.
 ##   0 Low     budget phones: no sun shadows, fewer props and particles, no anti-aliasing
 ##   1 Medium  mid-range phones: one-cascade sun shadow (1024 atlas on phones), FXAA
 ##   2 High    flagship phones: native resolution, FXAA, 2048 shadow atlas, no torch shadow.
@@ -27,10 +28,12 @@ static var off := {}            # feature -> true while switched off (self-test 
 ## (docs/OPTIMIZATION.md O8) against R60's gate: headless sim + view <= 8.0 ms, the median of three runs, on High and
 ## Medium at 400. The cap is not lowered to meet it.
 const CAP_LIMIT := [290, 400, 400]
-## > 0: foe_cap_limit() returns this on every tier. The unit tests and the balance harness set it (R10).
+## > 0: foe_cap_limit() returns this on every tier, daily or not. The unit tests and the balance harness set it (R10).
 static var cap_pin := 0
-static func foe_cap_limit() -> int:
-	return cap_pin if cap_pin > 0 else CAP_LIMIT[tier()]
+## `daily`: a Daily Rift's limit, the lowest of CAP_LIMIT whatever the tier (R64).
+static func foe_cap_limit(daily: bool = false) -> int:
+	if cap_pin > 0: return cap_pin
+	return CAP_LIMIT.min() if daily else CAP_LIMIT[tier()]
 
 static func on(f: String) -> bool:
 	return not off.has(f)

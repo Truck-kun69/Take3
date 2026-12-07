@@ -4161,6 +4161,35 @@ func _budget_tests() -> void:
 	ok(follows, "unpinned, the limit follows the tier and Act V's cap stops at it (Low, Medium, High: %s)" % str(per_tier))
 	ok(pin == L[2] and pinned.all(func(x): return x == [L[2], mini(400, L[2])]),
 		"R10: the tests pin the High and Medium limit (%d), so Act V's cap is %d on every tier (%s)" % [pin, mini(400, L[2]), str(pinned)])
+	# R64: a Daily Rift (seeded, scored, shared by code) holds the same foes on every device: the lowest tier's limit on
+	# every tier, in Acts III and V, whose caps (320, 400) are above it; a campaign run in the same act follows the tier
+	var daily_caps: Array = []
+	var camp_caps: Array = []
+	for st in [2, 4]:
+		var wd := _world({"mode": "campaign", "stage": st, "hero": 0, "seed": 94, "daily": true, "code": "T", "date": "2026-11-25"})
+		var wc := _world({"mode": "campaign", "stage": st, "hero": 0, "seed": 94})
+		wd.t = 200.0
+		wc.t = 200.0
+		var act_cap: int = World.CAP_BASE + World.CAP_STEP * st
+		var dr := []
+		var cr := []
+		for g in [1, 2, 3]:
+			Save.data.options.gfx = g
+			Quality.cap_pin = 0
+			dr.append(wd.foe_cap())
+			cr.append(wc.foe_cap())
+			Quality.cap_pin = pin
+		daily_caps.append([act_cap, dr])
+		camp_caps.append([act_cap, cr])
+	Save.data.options.gfx = gfx0
+	var daily_ok := true
+	var camp_ok := true
+	for k in 2:
+		var act_cap: int = daily_caps[k][0]
+		if act_cap <= L.min() or daily_caps[k][1] != [L.min(), L.min(), L.min()]: daily_ok = false
+		if camp_caps[k][1] != [mini(act_cap, L[0]), mini(act_cap, L[1]), mini(act_cap, L[2])] or camp_caps[k][1][2] <= L.min(): camp_ok = false
+	ok(daily_ok and camp_ok and Quality.cap_pin == pin,
+		"R64: a Daily Rift's foe cap is the same on Low, Medium and High (the lowest limit, %d), where a campaign run's follows the tier ([act cap, Low/Medium/High]: daily %s, campaign %s)" % [L.min(), str(daily_caps), str(camp_caps)])
 	# R58: the overlay's ward links, found in one pass over the swarm for all the Wardens, are Task 4's links (a pass per
 	# Warden), pair for pair and in the same order, on Act V's crowd with moving foes drawn between ticks
 	var ww := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 92})
@@ -4227,8 +4256,7 @@ func _ward_links_ref(w: World, v: WorldView3D) -> PackedInt32Array:
 
 ## R60 (Task 9): the optimisation pass on the costs that grew faster than the foe count in a packed Act V fight (docs/
 ## OPTIMIZATION.md O8). Each exact change is held to a copy of the code it replaced (the _r60_*_ref functions, 0.11.8's
-## code as it stood before the pass); the one change of behaviour, separation solved in thirds in a crowd of
-## World.SEP_THIRDS_N or more, to the halves it replaced, within a tolerance. PERF_BENCH=1 prints the times.
+## code as it stood before the pass), so the pass changes no behaviour (R63). PERF_BENCH=1 prints the times.
 func _r60_tests() -> void:
 	print("== mid-game intensity: the optimisation pass (R60)")
 	_r60_hit_tests()
@@ -4611,12 +4639,8 @@ func _r60_step_surf_ref(tr: Terrain, dt: float) -> void:
 	for c in lit: surf[c] = [Terrain.Surf.FIRE, 4.0]
 	if not lit.is_empty(): tr.surf_version += 1
 
-## Swarm.cpu_separation: (1) bucket-ordered copies against 0.11.8's linked-list walk, bit for bit, on a packed crowd of
-## 450 with big bodies, every foe or one parity, with and without the on-screen cut; (2) solved in thirds, a third's foes
-## get exactly the push a full solve gives them and the rest keep theirs; (3) the change of behaviour: World solves a
-## crowd of SEP_THIRDS_N or more a third a tick (20 Hz) where it solved half (30 Hz). A packed crowd pressing in on the
-## hero spreads the same: its overlap and its mean distance from the hero at 0.5, 1, 2 and 4 s within 10% and 2% of the
-## halves'. What the player sees: nothing (a foe's push is a soft force, refreshed at most two ticks later).
+## Swarm.cpu_separation from bucket-ordered copies against 0.11.8's linked-list walk, bit for bit, on a packed crowd of
+## 450 with big bodies, every foe or one parity, with and without the on-screen cut.
 func _r60_separation_tests() -> void:
 	var w := _r60_crowd(41, 450, 150.0)
 	var sw := w.sw
@@ -4639,42 +4663,6 @@ func _r60_separation_tests() -> void:
 	ok(differ == 0 and bigs >= 3 and solved > 1000, "R60: separation from bucket-ordered copies is 0.11.8's walk bit for bit (450 foes, %d big bodies, 5 settings, %d pushes; %d differ)" % [bigs, solved, differ])
 	if OS.get_environment("PERF_BENCH") != "":
 		print("  PERF separation, 450 packed foes, half a call: %.3f ms (0.11.8's: %.3f ms)" % [(t1 - t0) / 20000.0, (t2 - t1) / 20000.0])
-	# (2) thirds
-	sw.cpu_separation(w.grid, -1, w.pp, INF)
-	var full := sw.sep.duplicate()
-	var third_ok := true
-	for ph in 3:
-		var before := PackedVector2Array()
-		before.resize(sw.n)
-		for i in sw.n: before[i] = Vector2(i, -i)            # marks: a foe outside the third keeps what it had
-		sw.sep = before.duplicate()
-		sw.cpu_separation(w.grid, ph, w.pp, INF, 3)
-		for i in sw.n:
-			if sw.sep[i] != (full[i] if i % 3 == ph else before[i]): third_ok = false
-	ok(third_ok, "R60: solved in thirds, each third's foes get a full solve's push exactly and the others keep theirs")
-	# (3) halves against thirds, from one packed start
-	var runs: Array = []
-	for ph in [2, 3]:
-		seed(43)                                   # (spitters and chargers draw their timers from the global dice)
-		var wc := _r60_crowd(42, 450, 110.0)
-		var row: Array = []
-		var k_ph := 0
-		for k in 241:
-			if k in [30, 60, 120, 240]: row.append(_r60_overlap(wc))
-			k_ph = (k_ph + 1) % ph
-			wc.sw.cpu_separation(wc.grid, k_ph, wc.pp, INF, ph)
-			wc.sw.step_move(1.0 / 60.0, wc.pp, [], 1.0, null)
-		runs.append(row)
-	var close := true
-	var said := PackedStringArray()
-	for s in 4:
-		var a: Vector2 = runs[0][s]
-		var b: Vector2 = runs[1][s]
-		if absf(b.x - a.x) > 0.10 * a.x or absf(b.y - a.y) > 0.02 * a.y: close = false
-		said.append("%.2f/%.2f, %.1f/%.1f" % [a.x, b.x, a.y, b.y])
-	var start := _r60_overlap(_r60_crowd(42, 450, 110.0))
-	ok(close and World.SEP_THIRDS_N <= 400 and start.x > 1.5 * runs[0][3].x,
-		"R60: a packed crowd solved in thirds spreads as in halves (overlap a foe from %.2f, then halves/thirds and mean distance at 0.5, 1, 2, 4 s: %s)" % [start.x, "; ".join(said)])
 
 ## n foes of the seven swarm kinds packed within r of the hero (a mini-champion and a few bosses among them, flagged so
 ## as the big bodies), terrain off. The grid is built.
@@ -4692,21 +4680,6 @@ func _r60_crowd(sd: int, n: int, r: float) -> World:
 			w.sw.set_flags(i, w.sw.flags[i] | Swarm.F_BOSS)
 	w.grid.build(w.sw)
 	return w
-
-## The mean overlap a foe (the sum over its neighbours of how far their bodies cut into each other) and the mean
-## distance from the hero.
-func _r60_overlap(w: World) -> Vector2:
-	var sw := w.sw
-	var ov := 0.0
-	var dist := 0.0
-	for i in sw.n:
-		var p := sw.pos[i]
-		dist += p.distance_to(w.pp)
-		for j in range(i + 1, sw.n):
-			var rr := sw.rad[i] + sw.rad[j]
-			var d2 := p.distance_squared_to(sw.pos[j])
-			if d2 < rr * rr: ov += 2.0 * (rr - sqrt(d2))
-	return Vector2(ov / sw.n, dist / sw.n)
 
 ## 0.11.8's Swarm.cpu_separation (its linked lists as locals here); returns the sep it leaves.
 func _r60_sep_ref(sw: Swarm, parity: int, center: Vector2, vis_r: float) -> PackedVector2Array:

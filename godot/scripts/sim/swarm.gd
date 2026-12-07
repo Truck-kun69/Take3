@@ -370,11 +370,8 @@ func step_move(dt: float, target: Vector2, shots_out: Array, slow_mul: float, te
 
 ## CPU separation (fallback for devices without compute): each foe is pushed out of overlapping
 ## neighbours.
-## Staggered: only foes with i % phases == parity are solved each frame; the others keep last frame's
-## push. Separation is a soft force, so 30 Hz (phases 2) is visually identical and halves the cost.
-## R60: World passes phases 3 (20 Hz) once the crowd reaches World.SEP_THIRDS_N. A packed ring spreads as it does at
-## 30 Hz (tests: overlap within 10%, mean distance from the hero within 2%, at 0.5-4 s); what the player could see is a foe's
-## shove refreshed every third tick instead of every other, in a crowd of 320+ where no single foe is followed by eye.
+## Staggered: only foes with i % 2 == parity are solved each frame; the others keep last frame's
+## push. Separation is a soft force, so 30 Hz is visually identical and halves the cost.
 ## Foes outside `vis_r` of `center` are not solved at all (cycle 3): nobody sees them overlap.
 ## 0.10.4: its own finer grid (SEP_CELL, rebuilt here each call) instead of the world's 64-unit one. A foe's
 ## neighbours are found in about half the area, so far fewer candidates are tested in a packed crowd; the
@@ -387,7 +384,7 @@ const SEP_SMALL_R := 18.0                 # the largest swarm foe (Shardhulk); b
 # held them), so a candidate costs three reads; a bucket that two cells of one foe's window share is walked once (a
 # stamp per bucket, where 0.10.4 stamped every candidate). The candidates, and the order their pushes add up in, are
 # the bucket walk's, so the result is bit-identical; big bodies stay out of the copy (they only ever push in their pass).
-func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2 = Vector2.ZERO, vis_r: float = INF, phases: int = 2) -> void:
+func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2 = Vector2.ZERO, vis_r: float = INF) -> void:
 	var P := pos
 	var R := rad
 	var head := PackedInt32Array()
@@ -431,7 +428,7 @@ func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2
 	BQ.resize(SEP_TABLE)
 	var q := 0
 	var start := 0 if parity < 0 else parity
-	var stride := 1 if parity < 0 else phases
+	var stride := 1 if parity < 0 else 2
 	var vr2 := vis_r * vis_r
 	var out := sep
 	for i in range(start, n, stride):

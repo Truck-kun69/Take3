@@ -18,7 +18,9 @@ extends Node
 ## multiplier), LATE_GEMS, LATE_SURF override the scene; LATE_HIDE=part,... hides view parts; LATE_PARTS=1 also prints
 ## the sim's and the view's costliest parts and times R58's suspects (nearest_target, the overlay's ward scan, view_r).
 ## LATE_KIT=proj swaps the hero's weapons for a projectile build (wisp, totem, bolt, glaive, +2 projectiles), whose shots
-## re-aim through World.nearest_target while they fly.
+## re-aim through World.nearest_target while they fly. LATE_OPEN=1 leaves the Lockdown out: the same cap of supply foes,
+## roles and Hunter pack, but no sealed ring, and the balance harness's Bot walks the hero (kiting, as in a run), so the
+## foes stand spread and a wisp lives its flight (R60.3 in open ground: the fix round's finding 3).
 const SEED := 4207
 const STAGE := 4                        # Act V
 const MINUTE_7 := 420.0
@@ -46,6 +48,11 @@ var sim_ms := 0.0
 var sim_ticks := 0
 var sim_parts := {}
 var sim_nt := 0                         # World.nearest_target calls over the timed ticks
+var sim_nt_us := 0                      # and their time
+var proj_sum := 0                       # projectiles alive, summed over the timed frames
+var proj_frames := 0
+var open := OS.get_environment("LATE_OPEN") != ""
+var bot: Bot = null
 
 func _env(k: String, d: int) -> int:
 	return int(OS.get_environment(k)) if OS.get_environment(k) != "" else d
@@ -103,18 +110,21 @@ func _build(w: World) -> void:
 	for k in _env("LATE_GEMS", 260):
 		w.add_gem(w.pp + Vector2(rng.randf_range(-520, 520), rng.randf_range(-320, 320)), 1.0)
 	# the Lockdown at its third wave: Act V's two are both this one, so the schedule starts no other; wave 1's foes
-	# stay as foes of the supply
+	# stay as foes of the supply. LATE_OPEN: none (no seal, no wave), and the Bot walks the hero
 	var ld := w.lockdown
 	ld._next = w.lockdown_times().size()
-	ld.start(w)
-	for u in ld._uids:
-		var i := w.sw.index_of(u)
-		if i >= 0: w.sw.set_tag(i, 0)
-	ld._uids.clear()
-	ld.wave = 2
-	ld._next_wave(w)
-	wave_n = ld._uids.size()
-	for u in ld._uids: w.sw.scale_hp(w.sw.index_of(u), life_m)
+	if open:
+		bot = Bot.new(w, 1)
+	else:
+		ld.start(w)
+		for u in ld._uids:
+			var i := w.sw.index_of(u)
+			if i >= 0: w.sw.set_tag(i, 0)
+		ld._uids.clear()
+		ld.wave = 2
+		ld._next_wave(w)
+		wave_n = ld._uids.size()
+		for u in ld._uids: w.sw.scale_hp(w.sw.index_of(u), life_m)
 	for i in w.sw.n:
 		if w.sw.tag[i] == 0: w.sw.scale_hp(i, life_m)
 	var n0 := w.sw.n
@@ -139,6 +149,7 @@ func _process(dt: float) -> void:
 	elif phase == 1:
 		var w: World = main.world
 		w.in_move = Vector2.ZERO
+		if bot != null and Engine.time_scale > 0.0: bot.think()
 		for nm in OS.get_environment("LATE_HIDE").split(",", false):
 			var v: WorldView3D = main.view3d
 			if nm == "foes":
@@ -155,6 +166,10 @@ func _process(dt: float) -> void:
 				w.profile = true
 				w.prof_tick = {}
 				w.nt_calls = 0
+				w.nt_us = 0
+			if w.profile:
+				proj_sum += w.projs.size()
+				proj_frames += 1
 			# freeze at the same game time in every build (frame rates differ, so wall time is no reference), let three
 			# frames settle, then time FRAMES frames of an identical, unchanging scene
 			if w.t >= MINUTE_7:
@@ -166,6 +181,7 @@ func _process(dt: float) -> void:
 			if settle == 0:
 				w.profile = false
 				sim_nt = w.nt_calls
+				sim_nt_us = w.nt_us
 				sim_ticks = roundi(float(w.prof_tick.get("ticks", 0.0)) / 1000.0)
 				sim_parts = w.prof_tick.duplicate()
 				sim_parts.erase("ticks")
@@ -212,11 +228,15 @@ func _report(w: World, frame_ms: float) -> void:
 		print("LATE view parts (ms a frame): %s" % _top(vp, float(FRAMES - 1)))
 		var probe := _probe(w)
 		print("LATE probes: nearest_target(pp, 520) %.1f us, (pp, 300) %.1f us a call | the overlay's ward scan (no drawing) %.3f ms a frame: %d Wardens, %d links | view_r %d" % (probe + [int(w.view_r)]))
-		# R58 under a projectile build (LATE_KIT=proj): its calls a tick over the timed ticks, each at most the dearer
-		# probe (both are at the hero, in the thick of the crowd)
+		# R58 under a projectile build (LATE_KIT=proj, in open ground with LATE_OPEN=1): its calls over the timed ticks
+		# and their own time (World.nt_us)
 		var per := sim_nt / maxf(1.0, sim_ticks)
-		print("LATE nearest_target: %.2f calls a tick (%d in %d ticks), at most %.3f ms a tick | projs %d alive at the freeze" % [
-			per, sim_nt, sim_ticks, per * maxf(probe[0], probe[1]) / 1000.0, w.projs.size()])
+		var wisps := 0
+		for pr in w.projs:
+			if pr.kind == 3 or pr.kind == 4: wisps += 1
+		print("LATE nearest_target%s: %.2f calls a tick (%d in %d ticks), %.1f us a call, %.3f ms a tick | projs %.1f alive a frame over the timed ticks, %d at the freeze (%d wisps and totems)" % [
+			" (open ground)" if open else "", per, sim_nt, sim_ticks, sim_nt_us / maxf(1.0, sim_nt), sim_nt_us / 1000.0 / maxf(1.0, sim_ticks),
+			proj_sum / maxf(1.0, proj_frames), w.projs.size(), wisps])
 
 ## Best of 5 rounds: a call of World.nearest_target at two reaches, and the overlay's ward scan without its drawing
 ## (Overlay3D.wardens_drawn and ward_links: _wards can only draw inside _draw).

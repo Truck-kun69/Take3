@@ -1010,7 +1010,7 @@ func spawn_rate() -> float:
 func foe_cap() -> int:
 	var rift := 40 if mode == "rift" else 0
 	var c := (190 + stage * 25 + rift) if t < PACK_T else (CAP_BASE + CAP_STEP * stage + rift)      # before PACK_T: 0.11.8's cap
-	return mini(mini(Swarm.CAP - 60, c), Quality.foe_cap_limit())
+	return mini(mini(Swarm.CAP - 60, c), Quality.foe_cap_limit(daily))     # a Daily Rift: one limit on every tier (R64)
 
 ## How many foes the screen should hold: nothing before PACK_T, then 40% of the cap rising to 85% over four minutes.
 func alive_target() -> int:
@@ -1559,10 +1559,7 @@ func _threat_note(id: String) -> void:
 
 # ================================================================= foes
 var _shots_req: Array = []
-var _sep_phase := 0
-## R60: from this many foes the CPU separation solves a third of the crowd a tick (20 Hz) instead of half (30 Hz);
-## the GPU path is unchanged. See Swarm.cpu_separation for what the player sees.
-const SEP_THIRDS_N := 320
+var _sep_parity := 0
 const CROWD_GPU_MIN := 80
 func _step_foes(dt: float) -> void:
 	var prof := profile
@@ -1572,9 +1569,8 @@ func _step_foes(dt: float) -> void:
 		crowd.collect(sw)          # last frame's GPU separation result
 		if sw.n >= CROWD_GPU_MIN: crowd.dispatch(sw)         # kick off this frame's
 	else:                           # small packs: the grid pass costs less than a buffer upload, submit and read-back
-		var ph := 3 if sw.n >= SEP_THIRDS_N else 2
-		_sep_phase = (_sep_phase + 1) % ph
-		sw.cpu_separation(grid, _sep_phase, pp, view_r + 40.0, ph)
+		_sep_parity = 1 - _sep_parity
+		sw.cpu_separation(grid, _sep_parity, pp, view_r + 40.0)
 	if prof: _pp("foes:sep")
 	_shots_req.clear()
 	var target := pp
@@ -1973,10 +1969,12 @@ func aim_seen() -> bool:
 
 ## The nearest foe to p within max_d that a weapon may aim at: grid.nearest's query, its candidates filtered by
 ## on_screen(pos, AIM_MARGIN) from PACK_T (tested only for a candidate nearer than the best so far). -1 if none.
-## With profile on, nt_calls counts the calls (tests/late_bench.gd: R58's cost a tick, with LATE_KIT=proj).
+## With profile on, nt_calls counts the calls and nt_us their time (tests/late_bench.gd: R58's cost a tick, with
+## LATE_KIT=proj and LATE_OPEN=1).
 var nt_calls := 0
+var nt_us := 0
 func nearest_target(p: Vector2, max_d: float) -> int:
-	if profile: nt_calls += 1
+	var t0 := Time.get_ticks_usec() if profile else 0
 	var seen := aim_seen()
 	var c := grid.query(p, max_d, sw)
 	var res := grid.results
@@ -1989,6 +1987,9 @@ func nearest_target(p: Vector2, max_d: float) -> int:
 		if d < bd and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
 			bd = d
 			best = i
+	if profile:
+		nt_calls += 1
+		nt_us += Time.get_ticks_usec() - t0
 	return best
 
 ## The hero's weapon target within max_d by the aim mode (nearest, strongest, facing); from PACK_T only foes on screen
