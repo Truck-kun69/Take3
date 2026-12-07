@@ -267,8 +267,9 @@ The suspects in this plan's new code (R58), timed by the bench's probes:
 
 The limits (`Quality.CAP_LIMIT`, Low, Medium, High): 290, 400, 400. Low keeps 0.11.8's Act V cap; High and Medium
 share Act V's own 400, where Task 8's balance was measured. A Daily Rift takes the lowest, 290, on every tier (R64:
-`Quality.foe_cap_limit(daily)`), so its seeded, scored and shared runs hold the same foes on every device; the
-campaign keeps the tier's. No cap from 290 up meets 4.2 ms, so the budget does not
+`Quality.foe_cap_limit(daily)`), so its seeded, scored and shared runs have the same foe limit on every device (where
+foes spawn and what weapons aim at still follow the visible area, which differs with the screen's shape and the
+renderer); the campaign keeps the tier's. No cap from 290 up meets 4.2 ms, so the budget does not
 choose between them; R60 keeps them and gates the frame at 400 instead. The unit tests and the balance harness pin
 the High and Medium limit (`Quality.cap_pin`), so no result depends on the machine's tier.
 
@@ -339,7 +340,8 @@ kit: the shipped pass's seven runs below), against the 0.3 ms a tick the ruling 
 `LATE_OPEN=1` leaves the Lockdown out (the cap's 400 supply foes, the roles and the Hunters, no seal) and the balance
 harness's Bot walks the hero, so the foes stand spread and the wisps fly. Even there a wisp homes onto a foe and spends
 its pierce well inside its 2.6 s, so about six wisps and totems re-aim at once, not the thirty the round's estimate
-(0.6 ms) assumed. `nearest_target` stays a scan of the grid's query: a fifth of the line at worst.
+(0.6 ms) assumed. `nearest_target` stays a scan of the grid's query: under a third of the line at worst (0.084 of
+0.3 ms, 28%).
 
 Tried and dropped: a four-slot chunk cache for `Terrain.height` (no gain over the one-chunk path), 16- and 24-unit
 separation cells (a wash), and a cap on separation's neighbours (it biases the push towards the cells walked first).

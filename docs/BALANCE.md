@@ -662,7 +662,7 @@ Deaths at 67, 70, 129, 156, 173 and 488 s; the two before 2:00 are t8_final's (s
 | mid Act V Torment II wins | <= 35% | 3/4 | 1/4 | 1/4; 16 seeds 2/16 (12.5%) | yes |
 | mid deaths after 5:00 | most | 50% of 4 | 85% of 20 | 74% of 19 | yes |
 | new profile Act I (fresh1) | 8-10 of 16 | 9/16 | 9/16 | 10/16 | yes |
-| first two minutes as 0.11.8 (anti-goal; fresh1 and the A1 fresh rows) | no new early deaths | - | 9097 dies at 55 s | identical to t8_final to 2:00 | yes |
+| first two minutes as 0.11.8 (anti-goal; fresh1 and the A1 fresh rows) | no new early deaths | - | 9097 dies at 55 s | t8_final's runs to 2:00, not 0.11.8's; deaths before 2:00 14% against 11% on 200 seeds, within noise (below) | yes, within noise |
 | boss fight median | >= 45 s | 93.2 s | 86.2 s | 76.9 s | yes |
 | R23: kills per run within 3x the baseline (13.2k) | <= 13.2k | 10381 | 8086 | 8413 | yes |
 | R50: hero level at the boss not above 0.11.8 (30) by supply | ~30 | 31 | 30 | 30 | yes |
@@ -672,6 +672,12 @@ screen, so the median count stays near 19 against the 168-240 that 60% of the ca
 first run) gives back round 3's small density gain. The worst gap (187 s) is an A2 T0 Stormwright run that kept the
 screen under 25 for that long (a median 4 on screen from 4:00). A full screen needs foes that are not killed on arrival,
 which none of these levers gives under R23's kill bound.
+
+The first two minutes are within noise of 0.11.8, not the same runs. Every run is t8_final's until 2:00 (R54), but
+Task 2's spawns just past the visible area (`edge_point`, the visible polygon) act from 0:00, so a run parts from
+0.11.8's at once. The final review's probe (campaign Act I Normal, seeds 5000-5199, hero = seed mod 4, each run ended
+at 125 s): 0.11.8 (5a6151e) 22/200 deaths before 2:00 (11%), this branch (c986358) 28/200 (14%); McNemar p ~ 0.35, not
+significant. What kills differs: Shardlings 12 -> 19, Starfall 5 -> 1.
 
 Watch: Act IV and Act V at Torment I/II are hard (A4 T2 1/4, A5 T1 2/4, A5 T2 1/4): R52 stacks with the Torment damage
 multiplier, and only A5 T2 has a measure. Lockdowns are deadlier (13 mid deaths in one). Hunters and Lockdown waves

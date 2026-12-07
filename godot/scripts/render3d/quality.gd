@@ -3,8 +3,9 @@ extends RefCounted
 ## Graphics tiers. Visual only: the simulation, spawns and balance are identical on every tier, with one exception (R10):
 ## foe_cap_limit(), the most foes a run may hold at once, is the one tier setting the simulation sees. High and Medium
 ## share one limit; Low may hold fewer. A Daily Rift is exempt (R64): it takes the lowest tier's limit on every tier, so
-## a seeded, scored, shared daily holds the same foes on every device. The unit tests and the balance harness pin the
-## limit (cap_pin), so their results never depend on the machine's tier.
+## a seeded, scored, shared daily has the same foe limit on every device (where its foes spawn and what weapons aim at
+## still follow the visible area, which differs with the screen's shape and the renderer). The unit tests and the
+## balance harness pin the limit (cap_pin), so their results never depend on the machine's tier.
 ##   0 Low     budget phones: no sun shadows, fewer props and particles, no anti-aliasing
 ##   1 Medium  mid-range phones: one-cascade sun shadow (1024 atlas on phones), FXAA
 ##   2 High    flagship phones: native resolution, FXAA, 2048 shadow atlas, no torch shadow.
