@@ -227,8 +227,10 @@ adds the costliest parts and the probes below; `LATE_FOES` sets the supply's cou
 the view's parts also hold its waits on the rendering server (the light pool's part is 0.7-3.2 ms there, under
 0.1 ms headless), so the bench also runs headless, where the view is its scripts' own time.
 
-The budget, from the introduction's 3-5x: sim + view <= 4.2 ms a frame here (a phone 4x slower fills its 16.6 ms
-frame), and a 3.3 ms line (5x). Lavapipe's wall-clock frame (it rasterises on this CPU) is reported, not gated.
+R57's budget, from the introduction's 3-5x: sim + view <= 4.2 ms a frame here (a phone 4x slower fills its 16.6 ms
+frame), and a 3.3 ms line (5x). R60 withdrew it as the gate (0.11.8 itself needs 5.7-6.0 ms headless on this sample)
+and set 8.0 ms headless (below, "R60"); the bench still prints both lines, as information. Lavapipe's wall-clock frame
+(it rasterises on this CPU) is reported, not gated.
 Three runs a row, the median run by sim + view (the range of sim + view in brackets):
 
 | Tree | Tier | Foes (cap) | sim ms | view ms | sim + view | frame ms | draws |
@@ -265,10 +267,95 @@ The suspects in this plan's new code (R58), timed by the bench's probes:
 
 The limits (`Quality.CAP_LIMIT`, Low, Medium, High): 290, 400, 400. Low keeps 0.11.8's Act V cap; High and Medium
 share Act V's own 400, where Task 8's balance was measured. No cap from 290 up meets 4.2 ms, so the budget does not
-choose between them. The unit tests and the balance harness pin the High and Medium limit (`Quality.cap_pin`), so
-no result depends on the machine's tier.
+choose between them; R60 keeps them and gates the frame at 400 instead. The unit tests and the balance harness pin
+the High and Medium limit (`Quality.cap_pin`), so no result depends on the machine's tier.
 
 Tests (unit group "mid-game intensity: the phone budget"): High and Medium share one limit, Low's is no higher and
 none is under 290; unpinned, the limit follows the tier and Act V's cap stops at it; pinned, every tier gets the
 High and Medium limit. The ward links in one pass equal the per-Warden links pair for pair on Act V's crowd, with a
 Warden out of reach and a warded boss never linked.
+
+### R60: the 8.0 ms gate and the optimisation pass
+
+The gate (`late_bench.gd`'s `GATE_MS`): headless sim + view <= 8.0 ms, the median of three runs, on High and Medium at
+their 400 limit (488 foes). Each run's line says PASS or FAIL against it; the 4.2 and 3.3 ms lines and the xvfb frame
+are printed as information. The limits stay 290, 400, 400: the gate is not met by lowering them.
+
+Why the costs grew faster than the foes (1.68x 0.11.8's count; separation 3.3x, reactions 2.4x, contagion 2.8x,
+the weapons 2.2x): packing. The Lockdown ring and the cap's supply press on the sealed hero, 153 foes within 50 units
+of him; a foe's separation window (8 cells of 32 units) holds 55-58 candidates and about 10.5 overlaps.
+Separation's work is foes x candidates, so it grows with the crowd's density as well as its count. Storm, aura and nova
+hit every foe in a radius, so a packed ring takes more hits a cast, each a call of `World.hit` with its reactions, and
+Berserk casts more often. Contagion spreads from each infected foe to its nearest neighbours, so the sources and their
+neighbourhoods grow together. No search ran per hit or per neighbour where it should not: the lever was the cost of
+each unit of work.
+
+The profile splits the parts it had lumped: `weapons:<id>` and `weapons:orbit`; `contagion:conflag`, `:zones`, `:ramp`,
+`:spread`; `terrain:step` and `terrain:prefetch`. One find was the bench's own ground: d74b0f2 built it with one
+`Terrain.prefetch` call, which builds one slice (`GEN_ROWS` rows) of each missing chunk, so 32 chunks were two slices
+short and the sim timed their building (`terrain:prefetch` 0.14-0.23 ms a tick) as if the hero were on the move; the
+bench now calls it once a slice, one ring past the run's four (the hero starts on a chunk corner).
+
+Each change, measured before and after: the unit A/B (`PERF_BENCH=1`, the new code against a copy of the old in the
+same test) and the bench's parts (the median of High's and Medium's runs, headless). Every change but the last is
+exact: a unit test holds it to the copy of the code it replaced, and for the sim's a seeded 600-tick Act V fight
+(300 and 450 foes, three kits, two keystones, a legendary, codex powers, bestiary bonuses, pools, Berserk),
+fingerprinted every 60 ticks (the swarm's positions, life, pushes and statuses, the hero's life and ult, the dice, the
+metrics, the ground's state), gave the same ten fingerprints bit for bit with the old sim files swapped in, in all
+three setups. That check caught
+one slip on the way: the bestiary bonus cached as 32-bit floats moved damage in the last digit.
+
+| Change | Unit A/B, old -> new | Bench part, before -> after |
+|---|---|---|
+| `World.hit`: crit, leech, ult charge and the reaction cap read once a `Stats.version`; the legendaries' lookups behind the cheap tests; `has_leg` reads the save once; the bestiary bonus cached per kind (64-bit, dropped at `end_run`); each element's reaction partners listed once; `_react`'s invariants out of its loop | 700 hits and their reactions: 71.8 -> 55.3 ms | reactions 1.13 -> 0.86 ms; weapons 0.77 -> storm 0.26 + aura 0.21 + nova 0.10 + the rest under 0.08 each |
+| `Terrain.height`: one chunk lookup when the four cells share a chunk | 2.20 -> 1.33 us a call | (inside foes:move and the hit path) |
+| `Swarm.cpu_separation`: the small foes copied into bucket order once a call, a stamp per bucket instead of per candidate | 450 packed foes, half a call: 1.80 -> 1.35 ms | foes:sep 1.45 -> 1.16 ms |
+| Contagion's spread: `SpatialGrid.spread_targets`, one walk with the pick folded in, where it queried then picked | 47.8 -> 29.2 us a source | contagion 0.70 -> spread 0.62 (split out) -> 0.34 ms |
+| The pools' step: each pool read once, the four neighbours from a constant | - | terrain 0.45 -> step 0.23 + prefetch 0.19 (then the bench's fix above: prefetch gone) |
+| `EnvFX._status_fx`: the swarm's arrays read through locals (the view's one cheap win) | 0.60 -> 0.48 ms a pass | env_fx 0.70 -> 0.63 ms |
+| Separation in thirds (behaviour): `World.SEP_THIRDS_N` = 320 foes or more solve a third of the crowd a tick (20 Hz) where they solved half (30 Hz); the CPU path only | - | foes:sep 1.22 -> 0.90 ms |
+
+The one change of behaviour is held to the halves by a test with a tolerance: a crowd of 450 packed within 110 units
+(overlap 171 a foe) spreads under thirds as under halves, its overlap within 10% and its mean distance from the hero
+within 2% at 0.5, 1, 2 and 4 s (overlap, halves/thirds: 108.0/104.5, 98.3/97.4, 89.9/88.2, 92.5/87.1). What a player
+could see: a foe's shove refreshed every third tick instead of every other, in a crowd of 320 or more where no single
+foe is followed by eye.
+
+`World.nearest_target` (R58) under a projectile build (`LATE_KIT=proj`: wisp, totem, bolt, glaive, +2 projectiles,
+their shots re-aiming in flight): 0.29 calls a tick, at most 0.045 ms a tick (124-153 us a call; three runs), against the 0.3 ms the
+ruling set before a ring search. It stays as it is. That build's whole frame is lighter (sim + view 6.3-7.5 ms). The
+evolved wisps (12 a volley every 0.9 s, pierce 1) die within ticks in the sealed ring, so few live to re-aim; in open
+ground, wisps that live their 2.6 s could make about 4 calls a tick, some 0.6 ms at this crowd's 150 us a call: the
+case for a ring search over the grid's cells, nearest first, if it shows there.
+
+Tried and dropped: a four-slot chunk cache for `Terrain.height` (no gain over the one-chunk path), 16- and 24-unit
+separation cells (a wash), and a cap on separation's neighbours (it biases the push towards the cells walked first).
+
+Headless, the median run of three (sim + view, ms; the runs in brackets):
+
+| Tree | High (400) | Medium (400) | Low (290) |
+|---|---|---|---|
+| Before (d70c4c9) | 6.36 + 3.21 = 9.58 (9.00-10.23) | 5.88 + 3.99 = 9.87 (9.59-12.02) | 4.66 + 2.74 = 7.40 (7.20-7.89) |
+| The hit path, height, separation, reactions | 9.06 (8.59-9.08) | 9.23 (9.07-9.78) | 7.35 (6.87-7.56) |
+| + the spread's walk, the pools' step | 8.81 (8.19-9.57) | 8.61 (8.45-8.72) | - |
+| + the bench's ground | 8.57 (8.53-8.60) | 8.30 (8.14-8.36) | - |
+| + env_fx | 8.26 (7.93-8.66) | 9.37 (8.78-9.53) | - |
+| + thirds (six runs) | 8.07 (7.90-9.19) | 7.95 (7.59-8.82) | - |
+| Final (three runs) | 4.75 + 3.58 = 8.33 (8.03-8.91) | 4.83 + 4.03 = 8.86 (8.03-9.52) | 3.75 + 2.98 = 6.73 (6.31-7.00) |
+| Final and thirds, nine runs | 8.07 | 8.03 | - |
+
+The gate is not met: the sim fell 6.36 -> 4.5-4.8 ms, but the view's 3.0-4.5 ms swings by over 1 ms run to run
+(fx:sim and fx:debris_contagion bursts of 0.3-0.45 ms) and the median sits at 8.0-8.9. The costliest parts left (the
+nine runs' medians): sim foes:move 0.91, foes:sep 0.90, reactions 0.77, contagion:spread 0.36, weapons:storm 0.30,
+weapons:aura 0.23, terrain:step 0.21, foes:timers 0.16; view fx 1.56 (decals 0.32, sparks 0.29, lightning 0.28, gems
+0.24, sim 0.20, debris_contagion 0.13), foes 0.79, env_fx 0.64. Under xvfb, for information (one run a tier): High
+5.80 + 5.67 = 11.47 ms (frame 862 ms), Medium 5.42 + 6.83 = 12.25 (645), Low 4.77 + 6.63 = 11.40 (403), against
+the first table's "After" rows (14.30, 14.27, 12.27).
+
+Tests (unit group "mid-game intensity: the optimisation pass (R60)", and `-- perf` for the view): 700 hits through
+`World.hit` and through the old hit path leave two Act V fights the same, with the stats changed twice and replaced
+once on the way; the bestiary bonus follows an `end_run` in another world; `Terrain.height` is the old four lookups
+bit for bit on 6000 points; the pools' step is the old one cell for cell over 6 s; separation from the bucket copies
+is the old walk bit for bit (450 foes, big bodies, five settings); a third's foes get a full solve's push and the rest
+keep theirs; a packed crowd in thirds spreads as in halves (above); the spread's walk picks the old targets for every
+source; the foes' status sparks, smoke and marks are the old pass's from the same dice.

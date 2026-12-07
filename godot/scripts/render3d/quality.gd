@@ -24,7 +24,8 @@ static var off := {}            # feature -> true while switched off (self-test 
 
 ## The most foes a run may hold at once on this device (World.foe_cap() never exceeds it), by tier: Low, Medium, High.
 ## Low keeps 0.11.8's Act V cap; High and Medium hold Act V's own (240 + 40 x 4). tests/late_bench.tscn times them
-## (docs/OPTIMIZATION.md O8).
+## (docs/OPTIMIZATION.md O8) against R60's gate: headless sim + view <= 8.0 ms, the median of three runs, on High and
+## Medium at 400. The cap is not lowered to meet it.
 const CAP_LIMIT := [290, 400, 400]
 ## > 0: foe_cap_limit() returns this on every tier. The unit tests and the balance harness set it (R10).
 static var cap_pin := 0

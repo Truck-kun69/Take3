@@ -10,20 +10,25 @@ extends Node
 ## bench tops the supply back up each frame, so the sample holds. Seeded, so every run builds the same fight.
 ## The sim is timed over the ticks of the last SIM_S s before minute 7 (World.profile: its parts' sum per tick); at
 ## minute 7 the clock freezes, three frames settle, and the view is timed over FRAMES - 1 frames of the unchanging
-## scene (WorldView3D.profile: its parts' sum per frame). The budget (R57) is sim + view <= BUDGET_MS on this desktop
-## (an S22's 16.6 ms frame at a phone 4x slower; LINE_5X_MS at 5x). The wall-clock frame (lavapipe draws on the CPU)
-## is reported, not gated.
+## scene (WorldView3D.profile: its parts' sum per frame). The gate (R60) is headless sim + view <= GATE_MS, the median of
+## three runs, on High and Medium; each line prints its run's PASS or FAIL. The lines a phone 4x and 5x slower than this
+## desktop would need for a 16.6 ms frame (LINE_4X_MS, LINE_5X_MS; R57) and, under xvfb, the wall-clock frame (lavapipe
+## draws on the CPU) are information, not gates.
 ## Env LATE_OFF=feature,feature turns Quality features off; LATE_FOES (the supply foes alive), LATE_LIFE (the foes' life
 ## multiplier), LATE_GEMS, LATE_SURF override the scene; LATE_HIDE=part,... hides view parts; LATE_PARTS=1 also prints
 ## the sim's and the view's costliest parts and times R58's suspects (nearest_target, the overlay's ward scan, view_r).
+## LATE_KIT=proj swaps the hero's weapons for a projectile build (wisp, totem, bolt, glaive, +2 projectiles), whose shots
+## re-aim through World.nearest_target while they fly.
 const SEED := 4207
 const STAGE := 4                        # Act V
 const MINUTE_7 := 420.0
 const WARM_S := 2.0                     # live seconds before the sim is timed: the pack runs in, the Mortars' volleys land
 const SIM_S := 2.0                      # live seconds of ticks timed
 var life_m := float(OS.get_environment("LATE_LIFE")) if OS.get_environment("LATE_LIFE") != "" else 40.0
-const BUDGET_MS := 4.2
+const GATE_MS := 8.0                    # R60: headless sim + view, the median of three runs, High and Medium
+const LINE_4X_MS := 4.2                 # R57's lines, information only
 const LINE_5X_MS := 3.3
+const KITS := {"": ["aura", "wisp", "nova", "storm"], "proj": ["wisp", "totem", "bolt", "glaive"]}
 const FRAMES := 40
 var main: Node
 var t := 0.0
@@ -40,6 +45,7 @@ var hunters_n := 0
 var sim_ms := 0.0
 var sim_ticks := 0
 var sim_parts := {}
+var sim_nt := 0                         # World.nearest_target calls over the timed ticks
 
 func _env(k: String, d: int) -> int:
 	return int(OS.get_environment(k)) if OS.get_environment(k) != "" else d
@@ -78,14 +84,20 @@ func _build(w: World) -> void:
 	w.stats.set_source("b", [["max_hp", "add", 1e6], ["regen", "add", 1e5]])
 	w.hp = 1e6
 	w.weapons.clear()
-	for id in ["aura", "wisp", "nova", "storm"]:
+	var kit := OS.get_environment("LATE_KIT")
+	for id in KITS[kit]:
 		w.weapons[id] = {"lv": 5, "evo": true, "t": 0.0, "gems": []}
 		w.wlocal[id] = Stats.new()
+	if kit == "proj": w.stats.set_source("kit", [["proj_count", "add", 2.0]])
 	w.lvl = 34
 	w.need = 1.0e12                     # no level-up screen stops the clock
 	w.t = MINUTE_7 - WARM_S - SIM_S
 	w.champions_met = 2                 # both of the act's Rift Champions came at 2:40 and 5:20
-	w.terrain.prefetch(w.pp, 4, 1 << 20)     # the ground around a hero who has stood here a while (a tick builds a third of a chunk)
+	# the ground around a hero who has stood here a while, built before the clock runs: a prefetch call builds one slice
+	# (GEN_ROWS rows) of each chunk it lacks, so it takes a call a slice; and one ring past the run's four, since the
+	# hero starts on a chunk corner (the origin) and any step crosses it (R60: d74b0f2's single call left 32 chunks two
+	# slices short, and the sim timed their building, 0.14-0.23 ms a tick, as if the hero were on the move)
+	for k in ceili(float(Terrain.CN + 2) / Terrain.GEN_ROWS): w.terrain.prefetch(w.pp, 5, 1 << 20)
 	for k in _env("LATE_SURF", 14):
 		w.terrain.pour(w.pp + Vector2(rng.randf_range(-420, 420), rng.randf_range(-260, 260)), rng.randf_range(40, 90), Terrain.Surf.BLOOD if k % 3 != 0 else Terrain.Surf.POISON, 60.0)
 	for k in _env("LATE_GEMS", 260):
@@ -142,6 +154,7 @@ func _process(dt: float) -> void:
 			if not w.profile and w.t >= MINUTE_7 - SIM_S:
 				w.profile = true
 				w.prof_tick = {}
+				w.nt_calls = 0
 			# freeze at the same game time in every build (frame rates differ, so wall time is no reference), let three
 			# frames settle, then time FRAMES frames of an identical, unchanging scene
 			if w.t >= MINUTE_7:
@@ -152,6 +165,7 @@ func _process(dt: float) -> void:
 			settle -= 1
 			if settle == 0:
 				w.profile = false
+				sim_nt = w.nt_calls
 				sim_ticks = roundi(float(w.prof_tick.get("ticks", 0.0)) / 1000.0)
 				sim_parts = w.prof_tick.duplicate()
 				sim_parts.erase("ticks")
@@ -185,8 +199,10 @@ func _report(w: World, frame_ms: float) -> void:
 	for i in w.sw.n:
 		if w.sw.tag[i] == Lockdown.FOE_TAG: in_wave += 1
 		if (w.sw.flags[i] & Swarm.F_HUNTER) != 0: hunters += 1
-	print("LATE frame %.1f ms | sim %.2f view %.2f = %.2f ms: %s %.1f, %s %.1f | %s, cap %d: foes %d (wave %d, hunters %d, wardens %d, mortars %d, firebrands %d) lockdown %d berserk %s | projs %d gems %d picks %d fx %d teles %d texts %d | draws %d tris %dk" % [
-		frame_ms, sim_ms, view_ms, both, "PASS" if both <= BUDGET_MS else "FAIL", BUDGET_MS, "under" if both <= LINE_5X_MS else "over", LINE_5X_MS,
+	var headless := DisplayServer.get_name() == "headless"
+	print("LATE frame %.1f ms | sim %.2f view %.2f = %.2f ms: %s %.1f%s, %s %.1f, %s %.1f | %s, cap %d: foes %d (wave %d, hunters %d, wardens %d, mortars %d, firebrands %d) lockdown %d berserk %s | projs %d gems %d picks %d fx %d teles %d texts %d | draws %d tris %dk" % [
+		frame_ms, sim_ms, view_ms, both, "PASS" if both <= GATE_MS else "FAIL", GATE_MS, "" if headless else " (gated headless)",
+		"under" if both <= LINE_4X_MS else "over", LINE_4X_MS, "under" if both <= LINE_5X_MS else "over", LINE_5X_MS,
 		Quality.NAMES[Quality.tier()], cap, w.sw.n, in_wave, hunters, w.role_count(Swarm.F_WARDEN), w.role_count(Swarm.F_MORTAR), w.role_count(Swarm.F_FIREBRAND),
 		w.lockdown.wave if w.lockdown.active else 0, "on" if w.berserk() else "off",
 		w.projs.size(), w.gem_n, w.picks.size(), w.fx.size(), w.teles.size(), w.texts.size(),
@@ -196,6 +212,11 @@ func _report(w: World, frame_ms: float) -> void:
 		print("LATE view parts (ms a frame): %s" % _top(vp, float(FRAMES - 1)))
 		var probe := _probe(w)
 		print("LATE probes: nearest_target(pp, 520) %.1f us, (pp, 300) %.1f us a call | the overlay's ward scan (no drawing) %.3f ms a frame: %d Wardens, %d links | view_r %d" % (probe + [int(w.view_r)]))
+		# R58 under a projectile build (LATE_KIT=proj): its calls a tick over the timed ticks, each at most the dearer
+		# probe (both are at the hero, in the thick of the crowd)
+		var per := sim_nt / maxf(1.0, sim_ticks)
+		print("LATE nearest_target: %.2f calls a tick (%d in %d ticks), at most %.3f ms a tick | projs %d alive at the freeze" % [
+			per, sim_nt, sim_ticks, per * maxf(probe[0], probe[1]) / 1000.0, w.projs.size()])
 
 ## Best of 5 rounds: a call of World.nearest_target at two reaches, and the overlay's ward scan without its drawing
 ## (Overlay3D.wardens_drawn and ward_links: _wards can only draw inside _draw).
