@@ -159,6 +159,8 @@ func step(dt: float) -> void:
 	for c in q:
 		if _events >= EVENT_CAP: break
 		_conflagrate(c[0], int(c[1]))
+	var prof := w.profile
+	if prof: w._pp("contagion:conflag")
 	var k := zones.size() - 1
 	while k >= 0:
 		var z: Dictionary = zones[k]
@@ -170,11 +172,14 @@ func step(dt: float) -> void:
 		if z.t >= ZONE_TIME: zones.remove_at(k)
 		k -= 1
 	_step_beacons(dt)
+	if prof: w._pp("contagion:zones")
 	_ramp_t += dt
 	if _ramp_t >= RAMP_TICK:
 		_ramp_t -= RAMP_TICK
 		_ramp()
+	if prof: w._pp("contagion:ramp")
 	_spread()
+	if prof: w._pp("contagion:spread")
 
 ## Stage 2: burning foes take their ramped Burn damage (Swarm.burn_ramp); counts the blaze and finds its
 ## hottest cluster (96-unit cells, by stacks).
@@ -219,8 +224,7 @@ func _spread() -> void:
 		if _events >= EVENT_CAP: return
 		var i := _src[k]
 		var src := sw.pos[i]
-		var c := w.grid.query(src, CONTAGION_R, sw)
-		var nt := sw.spread_targets(i, w.grid.results, c, _tg)
+		var nt := w.grid.spread_targets(i, CONTAGION_R, sw, _tg)
 		if nt == 0: continue
 		var s := sw.burn_stacks[i]
 		var gen := sw.burn_gen[i] + 1

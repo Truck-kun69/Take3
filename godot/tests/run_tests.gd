@@ -2917,6 +2917,30 @@ func _perf_view_tests() -> void:
 		written += na
 		if na != nb or a != b: diff += 1
 	ok(diff == 0 and written > 100, "the 3D view's foe instances, swarm arrays read through locals: the same buffers as 0.10.3's writer for every kind (%d foes written, %d kinds differ)" % [written, diff])
+	# R60: EnvFX._status_fx reads the swarm's arrays through locals: the same sparks, smoke and marks as 0.11.8's pass, two
+	# frames (both halves of the crowd) from the same dice, with every status on some foes
+	var ef: EnvFX = V.env_fx
+	for i in w.sw.n:
+		if i % 5 == 0: w.sw.chill_t[i] = 1.0
+		if i % 6 == 0: w.sw.shock_t[i] = 1.0
+		if i % 8 == 0: w.sw.bleed[i] = 1.0
+		if i % 4 == 0: w.sw.flash[i] = 0.2
+	var outs: Array = []
+	for arm in 2:
+		V.fx.s_n = 0
+		ef.m_n = 0
+		V.fx._marks.clear()
+		V.fx._mark_head = 0
+		seed(91)
+		for f in 2:
+			ef._frame = 10 + f
+			if arm == 0: _r60_status_fx_ref(ef)
+			else: ef._status_fx()
+		var sn: int = V.fx.s_n
+		outs.append([sn, V.fx.s_pos.slice(0, sn), V.fx.s_vel.slice(0, sn), V.fx.s_col.slice(0, sn), V.fx.s_size.slice(0, sn), V.fx.s_life.slice(0, sn),
+			ef.m_n, ef.m_pos.slice(0, ef.m_n), ef.m_vel.slice(0, ef.m_n), ef.m_col.slice(0, ef.m_n), ef.m_size.slice(0, ef.m_n), str(V.fx._marks)])
+	ok(outs[0] == outs[1] and int(outs[1][0]) > 40 and int(outs[1][6]) > 3 and V.fx._marks.size() > 0,
+		"R60: the foes' status sparks and smoke, swarm arrays read through locals, are 0.11.8's (%d sparks, %d puffs, %d marks in two frames; the same: %s)" % [outs[1][0], outs[1][6], V.fx._marks.size(), str(outs[0] == outs[1])])
 	# O7: the level-up cards are dealt one a frame; the screen is complete within four frames, and closed mid-deal
 	# it adds nothing more
 	w.pending = 1
@@ -2941,6 +2965,44 @@ func _perf_view_tests() -> void:
 	mn._free_world()                                  # the run's World holds reference cycles: dispose of it
 	mn.queue_free()
 	sv.data = keep
+
+## 0.11.8's EnvFX._status_fx (R60 reads the swarm's arrays through locals).
+func _r60_status_fx_ref(ef: EnvFX) -> void:
+	var w: World = ef.w
+	var view: WorldView3D = ef.view
+	var _frame: int = ef._frame
+	var sw := w.sw
+	var r2 := (w.view_r + 40.0) * (w.view_r + 40.0)
+	var fxv := view.fx
+	# the element swatches (Content.el_col: the colour-blind option swaps them), lighter or darker per effect
+	var c_burn := Content.el_col(Content.El.FIRE, w.colorblind)
+	var c_chill := Color(Content.el_col(Content.El.COLD, w.colorblind).lerp(Color.WHITE, 0.35), 0.35)
+	var c_pois := Color(Content.el_col(Content.El.CHAOS, w.colorblind).darkened(0.2), 0.4)
+	var c_shock := Content.el_col(Content.El.LIGHT, w.colorblind).lerp(Color.WHITE, 0.4)
+	var c_bleed := Content.el_col(Content.El.PHYS, w.colorblind).darkened(0.25)
+	for i in range(_frame % 2, sw.n, 2):
+		var p := sw.pos[i]
+		if p.distance_squared_to(w.pp) > r2: continue
+		if sw.flash[i] <= 0.099 and sw.burn[i] <= 0.0 and sw.chill_t[i] <= 0.0 and sw.pois[i] <= 0.0 and sw.shock_t[i] <= 0.0 and sw.bleed[i] <= 0.0: continue
+		var h := view.ground_y(p) + sw.rad[i] * 1.6           # world height of the body's middle
+		if sw.flash[i] > 0.099:                          # fresh hit: ichor sparks and sometimes a splatter
+			fxv._spark(Vector3(p.x, h, p.y), Vector3(randf_range(-1, 1), randf_range(0.5, 1.4), randf_range(-1, 1)) * 140.0, Color(0.55, 0.05, 0.06), 0.35, 5.0)
+			if randf() < 0.12: fxv._mark(p + Vector2(randf_range(-8, 8), randf_range(-8, 8)), sw.rad[i] * 0.7, 0)
+		if sw.burn[i] > 0.0 and randf() < 0.35:
+			fxv._spark(Vector3(p.x + randf_range(-6, 6), h, p.y + randf_range(-6, 6)), Vector3(randf_range(-10, 10), randf_range(40, 90), randf_range(-10, 10)), c_burn, 0.45, 9.0)
+			if randf() < 0.25: ef.puff(Vector3(p.x, h + 10.0, p.y), Vector3(0, 35, 0), Color(0.12, 0.1, 0.1, 0.45), 1.2, 16.0)
+		if sw.chill_t[i] > 0.0 and randf() < 0.12:
+			ef.puff(Vector3(p.x, h - sw.rad[i] * 0.64, p.y), Vector3(randf_range(-12, 12), 6, randf_range(-12, 12)), c_chill, 0.9, 14.0, 0.3)
+		if sw.pois[i] > 0.0 and randf() < 0.1:
+			ef.puff(Vector3(p.x, h - sw.rad[i] * 0.8, p.y), Vector3(randf_range(-8, 8), 14, randf_range(-8, 8)), c_pois, 1.1, 15.0, 0.4)
+		if sw.shock_t[i] > 0.0 and randf() < 0.15:
+			fxv._spark(Vector3(p.x + randf_range(-10, 10), h + randf_range(-5, 8), p.y + randf_range(-10, 10)), Vector3(randf_range(-60, 60), randf_range(0, 60), randf_range(-60, 60)), c_shock, 0.12, 6.0)
+		# Bleed: small dark drops that fall straight down from the body, and now and then a spot on the ground. It had
+		# no particle at all, so it differed from Burn (embers popping up, smoke) by its glow's colour alone: on foes
+		# in Act II 7.9 dE00 apart for deuteranopes, 6.9 for tritanopes
+		if sw.bleed[i] > 0.0 and randf() < 0.3:
+			fxv._spark(Vector3(p.x + randf_range(-5, 5), h - sw.rad[i] * 0.3, p.y + randf_range(-5, 5)), Vector3(randf_range(-6, 6), -90.0, randf_range(-6, 6)), c_bleed, 0.4, 5.0)
+			if randf() < 0.06: fxv._mark(p + Vector2(randf_range(-6, 6), randf_range(-6, 6)), sw.rad[i] * 0.45, 0)
 
 ## 0.10.4 streaming (docs/OPTIMIZATION.md O6): what a chunk crossing costs the 3D view. The hero walks east
 ## through 8 chunks of Act I (the world ticking between crossings, as walking does), and each crossing frame's
@@ -4073,6 +4135,7 @@ func _intensity_tests() -> void:
 	_fury_tests()
 	_aim_tests()
 	_budget_tests()
+	_r60_tests()
 
 ## Task 9, the phone budget (docs/OPTIMIZATION.md O8): the foe cap limit per tier, the one tier setting the simulation sees.
 func _budget_tests() -> void:
@@ -4161,6 +4224,623 @@ func _ward_links_ref(w: World, v: WorldView3D) -> PackedInt32Array:
 			out.append(wi)
 			out.append(j)
 	return out
+
+## R60 (Task 9): the optimisation pass on the costs that grew faster than the foe count in a packed Act V fight (docs/
+## OPTIMIZATION.md O8). Each exact change is held to a copy of the code it replaced (the _r60_*_ref functions, 0.11.8's
+## code as it stood before the pass); the one change of behaviour, separation solved in thirds in a crowd of
+## World.SEP_THIRDS_N or more, to the halves it replaced, within a tolerance. PERF_BENCH=1 prints the times.
+func _r60_tests() -> void:
+	print("== mid-game intensity: the optimisation pass (R60)")
+	_r60_hit_tests()
+	_r60_terrain_tests()
+	_r60_separation_tests()
+	_r60_spread_tests()
+
+## hit(), apply_elements, charge_ult, has_leg, the bestiary bonus and _react: two identical Act V fights take the same 700
+## hits and resolve their reactions every 25, one through the copies of the old code, one through World's; every array,
+## queue, number, metric and the dice agree after. On the way the stats change twice (the cached reads follow
+## Stats.version) and the Stats object is replaced once (they follow it too). The ground's and the legendaries' own hits
+## (_terrain_react, _surface_react, _chain_arc) go through World.hit in both fights.
+func _r60_hit_tests() -> void:
+	var sv: Node = get_node("/root/Save")
+	var keep: Dictionary = sv.data
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	var irng := RandomNumberGenerator.new()
+	irng.seed = 3
+	var amu: Dictionary = Items.make("amulet", 3, 40, irng)
+	amu.leg = "rimeheart"
+	sv.data.equipped["amulet"] = amu
+	sv.data.codex_active = ["stormherald", "furnace"]
+	sv.data.bestiary = {"grunt": 600, "brute": 60, "runner": 5}
+	var st: Array = []
+	var cover: Array = []
+	var us := [0, 0]
+	for arm in 2:
+		var w := _r60_fight()
+		seed(77)                                   # _text and the bursts draw from the global dice
+		var r := RandomNumberGenerator.new()
+		r.seed = 78
+		var t0 := Time.get_ticks_usec()
+		for k in 700:
+			if k == 200: w.stats.set_source("r60", [["crit_chance", "add", 0.3], ["leech", "add", 0.002], ["ult_charge", "more", 1.5], ["react_depth", "add", 1.0]])
+			if k == 400: w.stats.clear_source("r60")
+			if k == 500:
+				w.stats = Stats.new()
+				w.stats.set_source("b", [["max_hp", "add", 1e6], ["crit_chance", "add", 0.25], ["leech", "add", 0.0015]])
+			var i := r.randi_range(0, w.sw.n - 1)
+			var dmg := r.randf_range(5.0, 60.0)
+			var em: int = [0, 1, 2, 4, 8, 16, 6, 10, 12, 18, 24][r.randi_range(0, 10)]
+			var depth: int = [0, 0, 0, 1, 2][r.randi_range(0, 4)]
+			var kb := 90.0 if r.randf() < 0.3 else 0.0
+			var kd := Vector2.from_angle(r.randf() * TAU)
+			if arm == 0: _r60_hit_ref(w, i, dmg, em, kd, kb, depth)
+			else: w.hit(i, dmg, em, kd, kb, depth)
+			if k % 25 == 24:
+				if arm == 0: _r60_resolve_ref(w)
+				else: w._resolve_reactions()
+			w.t += 0.01
+		us[arm] = Time.get_ticks_usec() - t0
+		st.append(_r60_state(w))
+		cover = [w.metrics.reactions, w.metrics.high_ground, int(w.metrics.terrain.freeze), w.hit_count, w.kills, w.texts.size()]
+	var same: bool = st[0] == st[1]
+	var diff := []
+	for k in st[0].size():
+		if st[0][k] != st[1][k]: diff.append(k)
+	ok(same and cover[0] > 20 and cover[1] > 0 and cover[2] > 0 and cover[3] > 300,
+		"R60: 700 hits through World.hit and through 0.11.8's hit path leave two Act V fights the same (%d reactions, %d from high ground, %d pools frozen, %d direct hits, %d kills; parts that differ: %s)" % (cover.slice(0, 5) + [str(diff)]))
+	if OS.get_environment("PERF_BENCH") != "":
+		print("  PERF 700 hits and their reactions: %.2f ms (0.11.8's hit path: %.2f ms)" % [us[1] / 1000.0, us[0] / 1000.0])
+	# the bestiary bonus is read once a kind, for every world: an end_run that moves a kind up a tier moves it in another
+	# world's next hit
+	var wa := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 5})
+	var wb := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 6})
+	var gk := Content.E.BRUTE
+	var b0 := wa._bestiary_bonus(gk)
+	wb.bestiary_run["brute"] = 50
+	wb.end_run(false, true)
+	var b1 := wa._bestiary_bonus(gk)
+	ok(is_equal_approx(b0, 0.03) and is_equal_approx(b1, 0.06) and b1 == _r60_bestiary_ref(gk),
+		"R60: the bestiary bonus read once a kind follows an end_run in another world (brutes: +%.0f%%, then +%.0f%% at 110 kills)" % [b0 * 100.0, b1 * 100.0])
+	sv.data = keep
+
+## The hit tests' fight: the Emberwitch on the highest ground near the start (so striking down counts), 320 foes packed
+## round her with elites, a boss and three Wardens' wards, each status on some foes, pools of oil, poison and blood
+## beside her, Act V's water, Berserk, the equilibrium and avatar keystones. Seeded, so both arms get the same.
+func _r60_fight() -> World:
+	seed(76)                                       # (anything setting up that draws from the global dice draws the same)
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 2, "seed": 4207})
+	w.stats.set_source("b", [["max_hp", "add", 1e6], ["crit_chance", "add", 0.15], ["leech", "add", 0.001]])
+	w.hp = 1e6
+	w.t = 300.0
+	w.keystones.append("equilibrium")
+	w.keystones.append("avatar")
+	var r := RandomNumberGenerator.new()
+	r.seed = 5
+	var top := w.pp
+	for k in 400:
+		var q := w.pp + Vector2(r.randf_range(-900, 900), r.randf_range(-900, 900))
+		if w.terrain.height(q) > w.terrain.height(top) and w.terrain.passable(q): top = q
+	w.pp = top
+	for k in 3:
+		w.terrain.pour(w.pp + Vector2(r.randf_range(-160, 160), r.randf_range(-160, 160)), r.randf_range(50, 90), [Terrain.Surf.OIL, Terrain.Surf.POISON, Terrain.Surf.BLOOD][k], 60.0)
+	while w.sw.n < 320:
+		var a := r.randf() * TAU
+		var d := sqrt(r.randf()) * 260.0
+		var i := w.spawn_foe(w.sw.n % 7, w.pp + Vector2(cos(a), sin(a)) * d, 1 if w.sw.n % 17 == 0 else 0)
+		if i < 0: continue
+		w.sw.scale_hp(i, 50.0)
+		match i % 9:
+			1: w.sw.chill_t[i] = 2.0
+			2: w.sw.set_freeze(i, 1.0)
+			3: w.sw.shock_t[i] = 2.0
+			4: w.sw.set_cond(i, 2.0)
+			5: w.sw.set_burn(i, 3, 4.0, 1, 3.0)
+			6: w.sw.pois[i] = 3.0
+			7: w.sw.bleed[i] = 2.0
+			8: w.sw.set_ee(i, Content.El.COLD, 3.0)
+	w.sw.set_flags(7, w.sw.flags[7] | Swarm.F_BOSS)
+	w.grid.build(w.sw)
+	for i in [2, 9, 16]:
+		w.make_warden(i)
+		w._ward_pulse(i)
+	w.buffs.add("berserk")
+	return w
+
+func _r60_state(w: World) -> Array:
+	var sw := w.sw
+	var n := sw.n
+	return [n, sw.hp.slice(0, n), sw.pos.slice(0, n), sw.kb.slice(0, n), sw.burn_stacks.slice(0, n), sw.burn.slice(0, n), sw.chill_t.slice(0, n),
+		sw.freeze_t.slice(0, n), sw.shock_t.slice(0, n), sw.cond_t.slice(0, n), sw.pois.slice(0, n), sw.bleed.slice(0, n), sw.react_cd.slice(0, n),
+		sw.ee_t.slice(0, n), sw.ee_el.slice(0, n), str(w.react_q), str(w.texts), str(w.metrics), w.rng.state, w.ult, w.hp, w.hit_count, w.hitstop,
+		w.shake, str(w.terrain.surf), str(w.terrain.frozen), w.fx.size(), w.kills]
+
+## 0.11.8's World.hit (R60 reads its stats once a change, its legendaries cheap test first, its bestiary once a kind).
+func _r60_hit_ref(w: World, i: int, dmg: float, em: int, kdir: Vector2, kb: float, depth: int) -> void:
+	var sw := w.sw
+	if i < 0 or i >= sw.n or sw.hp[i] <= 0.0:
+		return
+	var f := sw.flags[i]
+	var crit := false
+	if depth == 0:
+		var cc := w.stats.value("crit_chance", 0.05)
+		if w.rng.randf() < cc:
+			crit = true
+			dmg *= w.stats.value("crit_mult", 1.8)
+			Sfx.play("crit")
+			if w.t - w._crit_stop > 0.6:
+				w._crit_stop = w.t
+				w.hitstop = maxf(w.hitstop, 0.025)
+				w.shake = minf(1.0, w.shake + 0.06)
+		if not crit and em > 1 and w.t - w._hit_sfx_t > World.HIT_SFX_GAP:
+			w._hit_sfx_t = w.t
+			Sfx.play("hit_fire" if (em & 2) != 0 else ("hit_cold" if (em & 4) != 0 else ("hit_light" if (em & 8) != 0 else "hit_chaos")))
+		if sw.freeze_t[i] > 0.0 and _r60_has_leg_ref(w, "rimeheart"):
+			dmg *= 1.2
+		if w.terrain.height(w.pp) - w.terrain.height(sw.pos[i]) > World.HIGH_GROUND:
+			dmg *= 1.15
+			w.metrics.high_ground += 1
+	if sw.shock_t[i] > 0.0: dmg *= 1.15
+	if sw.cond_t[i] > 0.0: dmg *= 1.3
+	if w.keystones.has("equilibrium") and sw.ee_t[i] > 0.0 and em != 0 and (em & (1 << sw.ee_el[i])) == 0:
+		dmg *= 1.4
+	if (f & (Swarm.F_ELITE | Swarm.F_BOSS | Swarm.F_EXILE | Swarm.F_HERALD | Swarm.F_RIFTG)) != 0 and _r60_has_leg_ref(w, "furnace"):
+		dmg *= 1.5
+	var bt := _r60_bestiary_ref(sw.kind[i])
+	if bt > 0.0: dmg *= 1.0 + bt
+	if (f & (Swarm.F_BOSS | Swarm.F_RIFTG)) != 0 and w.bosses.exposed(sw.uid[i]):
+		dmg *= 1.3
+	dmg *= sw.ward_mul(i)
+	var absorbed := sw.take(i, dmg)
+	w.metrics.dmg_dealt += dmg
+	if kb > 0.0 and (f & (Swarm.F_BOSS | Swarm.F_HERALD | Swarm.F_RIFTG)) == 0:
+		sw.push(i, kdir * kb)
+	w._text(sw.pos[i], dmg - absorbed, Color("7fd8ff") if absorbed > 0.0 else Color.WHITE, 1 if crit else (2 if depth > 0 else 0), sw.uid[i])
+	_r60_charge_ult_ref(w, dmg * 0.012)
+	var leech := w.stats.value("leech", 0.0)
+	if leech > 0.0: w.hp = minf(w.max_hp, w.hp + dmg * leech)
+	if depth == 0:
+		w.hit_count += 1
+		if _r60_has_leg_ref(w, "stormherald") and w.hit_count % 12 == 0:
+			w._chain_arc(i, 5, w.weapon_damage_base() * 2.0)
+		if w.keystones.has("avatar"):
+			em |= 1 << w.rng.randi_range(0, 4)
+		if _r60_has_leg_ref(w, "rimeheart") and sw.chill_t[i] > 0.0 and w.rng.randf() < 0.12:
+			sw.set_freeze(i, 1.5)
+	if em != 0 and sw.hp[i] > 0.0:
+		_r60_apply_elements_ref(w, i, em, depth)
+
+func _r60_apply_elements_ref(w: World, i: int, em: int, depth: int) -> void:
+	var sw := w.sw
+	if depth == 0 and w.terrain.liquid != "none":
+		w._terrain_react(i, em)
+	if depth == 0 and not w.terrain.surf.is_empty():
+		w._surface_react(i, em)
+	var cap := Content.REACT_DEPTH + int(w.stats.value("react_depth", 0.0))
+	for el in 5:
+		if (em & (1 << el)) == 0:
+			continue
+		if sw.react_cd[i] <= 0.0 and depth < cap:
+			for ri in Content.REACTIONS.size():
+				var R: Dictionary = Content.REACTIONS[ri]
+				var other := -1
+				if R.a == el: other = R.b
+				elif R.b == el: other = R.a
+				if other >= 0 and sw.has_status(i, other):
+					w.react_q.append([sw.uid[i], ri, depth, false])
+					sw.set_react_cd(i, 0.45)
+					sw.consume_status(i, other, 0.5)
+					break
+		sw.apply_status(i, el, 1.0, 3.0)
+		if w.keystones.has("equilibrium"):
+			sw.set_ee(i, el, 3.0)
+
+func _r60_charge_ult_ref(w: World, v: float) -> void:
+	if w.t < w._ult_lock:
+		return
+	if w.t - w._ult_gain_window >= 1.0:
+		w._ult_gain_window = w.t
+		w._ult_gain = 0.0
+	var add := minf(v * w.stats.value("ult_charge", 1.0), maxf(0.0, World.ULT_RATE_CAP - w._ult_gain))
+	w._ult_gain += add
+	w.ult = minf(100.0, w.ult + add)
+
+func _r60_has_leg_ref(w: World, id: String) -> bool:
+	if w.daily: return false
+	if Save.data.codex_active.has(id):
+		return true
+	for s in Content.SLOTS:
+		var it: Dictionary = Save.data.equipped.get(s, {})
+		if not it.is_empty() and it.leg == id:
+			return true
+	return false
+
+func _r60_bestiary_ref(k: int) -> float:
+	var id: String = Content.ENEMIES[k].id
+	return 0.03 * Save.bestiary_tier(id)
+
+func _r60_resolve_ref(w: World) -> void:
+	var budget := Content.REACT_BUDGET
+	var guard := 0
+	while not w.react_q.is_empty() and guard < 200:
+		guard += 1
+		var job: Array = w.react_q.pop_front()
+		if budget <= 0:
+			w.metrics.react_dropped += 1
+			continue
+		var i := w.sw.index_of(job[0])
+		if i < 0:
+			continue
+		budget -= 1
+		_r60_react_ref(w, i, Content.REACTIONS[job[1]], int(job[2]), bool(job[3]))
+	w.react_q.clear()
+
+## 0.11.8's World._react (R60 reads the default branch's reaction fields once, not once a foe).
+func _r60_react_ref(w: World, i: int, R: Dictionary, depth: int, echo: bool) -> void:
+	var sw := w.sw
+	w.metrics.reactions += 1
+	w.metrics.react_by[R.id] = int(w.metrics.react_by.get(R.id, 0)) + 1
+	w.metrics.cascade_max = maxi(w.metrics.cascade_max, depth + 1)
+	var at := sw.pos[i]
+	var scale := (1.0 + 0.05 * w.lvl) * w.stats.value("reaction_damage", 1.0) * pow(Content.REACT_FALLOFF, depth) * (0.5 if echo else 1.0)
+	var col := Content.col(R.col)
+	var spread_m := (1 << int(R.spread)) if int(R.spread) >= 0 else 0
+	if w.t - float(w._label_t.get(R.id, -9.0)) > 0.35:
+		w._label_t[R.id] = w.t
+		w._text(at + Vector2(0, -18), 0.0, col, 3, -1, R.name)
+		Sfx.play("react" if R.id == "thermal" else "r_" + String(R.id))
+	match R.id:
+		"septic":
+			var pay: float = sw.dot_dps(i) * maxf(sw.pois_t[i], sw.bleed_t[i]) * float(R.payout) * scale
+			sw.consume_status(i, Content.El.CHAOS)
+			sw.consume_status(i, Content.El.PHYS)
+			_r60_hit_ref(w, i, pay, 0, Vector2.ZERO, 0.0, depth + 1)
+		"frostbite":
+			sw.set_freeze(i, float(R.freeze))
+			_r60_hit_ref(w, i, float(R.dmg) * scale, 0, Vector2.ZERO, 0.0, depth + 1)
+		"hemoarc":
+			w._chain_arc(i, int(R.arc), float(R.dmg) * scale + sw.bleed[i] * 6.0 * scale, spread_m, depth + 1)
+		_:
+			var c := w.grid.query(at, float(R.r), sw)
+			var hl := w.grid.results.slice(0, c)
+			for q in hl.size():
+				var j := hl[q]
+				if j >= sw.n or (sw.flags[j] & Swarm.F_ALLY) != 0: continue
+				if R.has("debuff"): sw.set_cond(j, float(R.debuff))
+				var kd := (sw.pos[j] - at).normalized()
+				_r60_hit_ref(w, j, float(R.dmg) * scale, spread_m, kd, float(R.get("kb", 0.0)), depth + 1)
+	w.fx.append({"k": "ring", "pos": at, "r": 0.0, "max": maxf(40.0, float(R.r)), "col": col, "life": 0.3, "t": 0.0})
+	w._burst(at, col, 10, 200.0)
+	if not echo and _r60_has_leg_ref(w, "cascade"):
+		w.react_q.append([sw.uid[i], Content.REACTIONS.find(R), depth, true])
+
+## Terrain.height (a chunk's four cells read through the chunk cache) against 0.11.8's four chunk lookups, bit for bit,
+## at 6000 points over 25 chunks (a third of them on a chunk's last row or column, where the four cells span chunks),
+## with cell_type and foe_move moving the cache between them; and Terrain._step_surf against 0.11.8's over 6 s of
+## pools draining and fire creeping along oil.
+func _r60_terrain_tests() -> void:
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 31})
+	var tr := w.terrain
+	var r := RandomNumberGenerator.new()
+	r.seed = 32
+	var differ := 0
+	var edge := 0
+	var span := Terrain.CHUNK * 2.5
+	var pts := PackedVector2Array()
+	for k in 6000:
+		var p := Vector2(r.randf_range(-span, span), r.randf_range(-span, span))
+		if k % 3 == 0:                                   # on a chunk's last row or column of cells
+			var c := Vector2i(floori(p.x / Terrain.CHUNK), floori(p.y / Terrain.CHUNK))
+			if k % 2 == 0: p.x = (c.x + 1) * Terrain.CHUNK - Terrain.CELL * r.randf_range(0.0, 0.49)
+			else: p.y = (c.y + 1) * Terrain.CHUNK - Terrain.CELL * r.randf_range(0.0, 0.49)
+		pts.append(p)
+	for k in pts.size():
+		var p := pts[k]
+		var ix := floori(p.x / Terrain.CELL - 0.5)
+		var iy := floori(p.y / Terrain.CELL - 0.5)
+		if posmod(ix, Terrain.CN) == Terrain.CN - 1 or posmod(iy, Terrain.CN) == Terrain.CN - 1: edge += 1
+		if tr.height(p) != _r60_height_ref(tr, p): differ += 1
+		if k % 5 == 0: tr.cell_type(floori(-p.x / Terrain.CELL), floori(p.y / Terrain.CELL))
+		if k % 7 == 0: tr.foe_move(-p, -p + Vector2(3, 1), 8.0)
+	var t0 := Time.get_ticks_usec()
+	for p in pts: tr.height(p)
+	var t1 := Time.get_ticks_usec()
+	for p in pts: _r60_height_ref(tr, p)
+	var t2 := Time.get_ticks_usec()
+	ok(differ == 0 and edge > 1500, "R60: Terrain.height through the chunk cache is 0.11.8's four lookups bit for bit (6000 points, %d across chunk edges, %d differ)" % [edge, differ])
+	if OS.get_environment("PERF_BENCH") != "":
+		print("  PERF Terrain.height: %.2f us a call (0.11.8's: %.2f us)" % [(t1 - t0) / 6000.0, (t2 - t1) / 6000.0])
+	# the pools' step: two copies of one set of pools, oil with fire set to it among them
+	var ws: Array = []
+	for arm in 2:
+		var wt := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 33})
+		var rp := RandomNumberGenerator.new()
+		rp.seed = 34
+		var oil: Array = []
+		for k in 24:
+			var at := wt.pp + Vector2(rp.randf_range(-500, 500), rp.randf_range(-300, 300))
+			wt.terrain.pour(at, rp.randf_range(30, 80), [Terrain.Surf.OIL, Terrain.Surf.OIL, Terrain.Surf.POISON, Terrain.Surf.BLOOD][k % 4], rp.randf_range(1.0, 8.0))
+			if k % 4 < 2: oil.append(at)
+		for k in 4: wt.terrain.pour(oil[k], 20.0, Terrain.Surf.FIRE, 4.0)      # set to four of the oil pools
+		ws.append(wt.terrain)
+	var same := true
+	var lit_max := 0
+	var cells0: int = ws[1].surf.size()
+	for k in 360:
+		_r60_step_surf_ref(ws[0], 1.0 / 60.0)
+		ws[1]._step_surf(1.0 / 60.0)
+		if k % 30 == 0:
+			if str(ws[0].surf) != str(ws[1].surf) or ws[0].surf_version != ws[1].surf_version or ws[0]._spread_t != ws[1]._spread_t: same = false
+			var fires := 0
+			for c in ws[1].surf:
+				if int(ws[1].surf[c][0]) == Terrain.Surf.FIRE: fires += 1
+			lit_max = maxi(lit_max, fires)
+	same = same and str(ws[0].surf) == str(ws[1].surf) and ws[0].surf_version == ws[1].surf_version
+	ok(same and lit_max > 20 and ws[1].surf.size() < cells0,
+		"R60: the pools' step reads each pool once and is 0.11.8's, cell for cell, over 6 s (%d cells, up to %d afire, %d left, version %d)" % [cells0, lit_max, ws[1].surf.size(), ws[1].surf_version])
+
+func _r60_height_ref(tr: Terrain, p: Vector2) -> float:
+	var fx := p.x / Terrain.CELL - 0.5
+	var fy := p.y / Terrain.CELL - 0.5
+	var ix := floori(fx)
+	var iy := floori(fy)
+	var tx := fx - ix
+	var ty := fy - iy
+	var a := lerpf(tr._cell_h(ix, iy), tr._cell_h(ix + 1, iy), tx)
+	var b := lerpf(tr._cell_h(ix, iy + 1), tr._cell_h(ix + 1, iy + 1), tx)
+	return lerpf(a, b, ty)
+
+func _r60_step_surf_ref(tr: Terrain, dt: float) -> void:
+	var surf := tr.surf
+	if surf.is_empty(): return
+	var gone := []
+	for c in surf:
+		surf[c][1] -= dt
+		if surf[c][1] <= 0.0: gone.append(c)
+	for c in gone: surf.erase(c)
+	if not gone.is_empty(): tr.surf_version += 1
+	tr._spread_t += dt
+	if tr._spread_t < 0.12: return
+	tr._spread_t = 0.0
+	var lit := []
+	for c in surf:
+		if int(surf[c][0]) != Terrain.Surf.FIRE: continue
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var s = surf.get(c + d)
+			if s != null and int(s[0]) == Terrain.Surf.OIL: lit.append(c + d)
+	for c in lit: surf[c] = [Terrain.Surf.FIRE, 4.0]
+	if not lit.is_empty(): tr.surf_version += 1
+
+## Swarm.cpu_separation: (1) bucket-ordered copies against 0.11.8's linked-list walk, bit for bit, on a packed crowd of
+## 450 with big bodies, every foe or one parity, with and without the on-screen cut; (2) solved in thirds, a third's foes
+## get exactly the push a full solve gives them and the rest keep theirs; (3) the change of behaviour: World solves a
+## crowd of SEP_THIRDS_N or more a third a tick (20 Hz) where it solved half (30 Hz). A packed crowd pressing in on the
+## hero spreads the same: its overlap and its mean distance from the hero at 0.5, 1, 2 and 4 s within 10% and 2% of the
+## halves'. What the player sees: nothing (a foe's push is a soft force, refreshed at most two ticks later).
+func _r60_separation_tests() -> void:
+	var w := _r60_crowd(41, 450, 150.0)
+	var sw := w.sw
+	var differ := 0
+	var solved := 0
+	for cfg in [[-1, INF], [0, INF], [1, INF], [0, 160.0], [1, 160.0]]:
+		var ref := _r60_sep_ref(sw, int(cfg[0]), w.pp, float(cfg[1]))
+		sw.cpu_separation(w.grid, int(cfg[0]), w.pp, float(cfg[1]))
+		if sw.sep != ref: differ += 1
+		for i in sw.n:
+			if ref[i] != Vector2.ZERO: solved += 1
+	var bigs := 0
+	for i in sw.n:
+		if sw.rad[i] > Swarm.SEP_SMALL_R: bigs += 1
+	var t0 := Time.get_ticks_usec()
+	for k in 20: sw.cpu_separation(w.grid, k % 2, w.pp, INF)
+	var t1 := Time.get_ticks_usec()
+	for k in 20: sw.sep = _r60_sep_ref(sw, k % 2, w.pp, INF)
+	var t2 := Time.get_ticks_usec()
+	ok(differ == 0 and bigs >= 3 and solved > 1000, "R60: separation from bucket-ordered copies is 0.11.8's walk bit for bit (450 foes, %d big bodies, 5 settings, %d pushes; %d differ)" % [bigs, solved, differ])
+	if OS.get_environment("PERF_BENCH") != "":
+		print("  PERF separation, 450 packed foes, half a call: %.3f ms (0.11.8's: %.3f ms)" % [(t1 - t0) / 20000.0, (t2 - t1) / 20000.0])
+	# (2) thirds
+	sw.cpu_separation(w.grid, -1, w.pp, INF)
+	var full := sw.sep.duplicate()
+	var third_ok := true
+	for ph in 3:
+		var before := PackedVector2Array()
+		before.resize(sw.n)
+		for i in sw.n: before[i] = Vector2(i, -i)            # marks: a foe outside the third keeps what it had
+		sw.sep = before.duplicate()
+		sw.cpu_separation(w.grid, ph, w.pp, INF, 3)
+		for i in sw.n:
+			if sw.sep[i] != (full[i] if i % 3 == ph else before[i]): third_ok = false
+	ok(third_ok, "R60: solved in thirds, each third's foes get a full solve's push exactly and the others keep theirs")
+	# (3) halves against thirds, from one packed start
+	var runs: Array = []
+	for ph in [2, 3]:
+		seed(43)                                   # (spitters and chargers draw their timers from the global dice)
+		var wc := _r60_crowd(42, 450, 110.0)
+		var row: Array = []
+		var k_ph := 0
+		for k in 241:
+			if k in [30, 60, 120, 240]: row.append(_r60_overlap(wc))
+			k_ph = (k_ph + 1) % ph
+			wc.sw.cpu_separation(wc.grid, k_ph, wc.pp, INF, ph)
+			wc.sw.step_move(1.0 / 60.0, wc.pp, [], 1.0, null)
+		runs.append(row)
+	var close := true
+	var said := PackedStringArray()
+	for s in 4:
+		var a: Vector2 = runs[0][s]
+		var b: Vector2 = runs[1][s]
+		if absf(b.x - a.x) > 0.10 * a.x or absf(b.y - a.y) > 0.02 * a.y: close = false
+		said.append("%.2f/%.2f, %.1f/%.1f" % [a.x, b.x, a.y, b.y])
+	var start := _r60_overlap(_r60_crowd(42, 450, 110.0))
+	ok(close and World.SEP_THIRDS_N <= 400 and start.x > 1.5 * runs[0][3].x,
+		"R60: a packed crowd solved in thirds spreads as in halves (overlap a foe from %.2f, then halves/thirds and mean distance at 0.5, 1, 2, 4 s: %s)" % [start.x, "; ".join(said)])
+
+## n foes of the seven swarm kinds packed within r of the hero (a mini-champion and a few bosses among them, flagged so
+## as the big bodies), terrain off. The grid is built.
+func _r60_crowd(sd: int, n: int, r: float) -> World:
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": sd})
+	w.terrain = null
+	var rng := RandomNumberGenerator.new()
+	rng.seed = sd
+	while w.sw.n < n:
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * r
+		var i := w.spawn_foe(w.sw.n % 7, w.pp + Vector2(cos(a), sin(a)) * d, 0)
+		if i >= 0 and w.sw.n % 97 == 0:
+			w.sw.rad[i] = 30.0
+			w.sw.set_flags(i, w.sw.flags[i] | Swarm.F_BOSS)
+	w.grid.build(w.sw)
+	return w
+
+## The mean overlap a foe (the sum over its neighbours of how far their bodies cut into each other) and the mean
+## distance from the hero.
+func _r60_overlap(w: World) -> Vector2:
+	var sw := w.sw
+	var ov := 0.0
+	var dist := 0.0
+	for i in sw.n:
+		var p := sw.pos[i]
+		dist += p.distance_to(w.pp)
+		for j in range(i + 1, sw.n):
+			var rr := sw.rad[i] + sw.rad[j]
+			var d2 := p.distance_squared_to(sw.pos[j])
+			if d2 < rr * rr: ov += 2.0 * (rr - sqrt(d2))
+	return Vector2(ov / sw.n, dist / sw.n)
+
+## 0.11.8's Swarm.cpu_separation (its linked lists as locals here); returns the sep it leaves.
+func _r60_sep_ref(sw: Swarm, parity: int, center: Vector2, vis_r: float) -> PackedVector2Array:
+	var head := PackedInt32Array()
+	head.resize(Swarm.SEP_TABLE)
+	head.fill(-1)
+	var nxt := PackedInt32Array()
+	nxt.resize(Swarm.CAP)
+	var seen := PackedInt32Array()
+	seen.resize(Swarm.CAP)
+	var P := sw.pos
+	var R := sw.rad
+	var n := sw.n
+	for i in n:
+		var p0 := P[i]
+		var b := ((floori(p0.x * Swarm.SEP_INV) * 73856093) ^ (floori(p0.y * Swarm.SEP_INV) * 19349663)) & (Swarm.SEP_TABLE - 1)
+		nxt[i] = head[b]
+		head[b] = i
+	var start := 0 if parity < 0 else parity
+	var stride := 1 if parity < 0 else 2
+	var vr2 := vis_r * vis_r
+	var q := 0
+	var out := sw.sep.duplicate()
+	var big := PackedInt32Array()
+	for i in n:
+		if R[i] > Swarm.SEP_SMALL_R: big.append(i)
+	for i in range(start, n, stride):
+		var p := P[i]
+		if p.distance_squared_to(center) > vr2:
+			out[i] = Vector2.ZERO
+			continue
+		var r := R[i]
+		var reach := r + Swarm.SEP_SMALL_R
+		var x0 := floori((p.x - reach) * Swarm.SEP_INV)
+		var x1 := floori((p.x + reach) * Swarm.SEP_INV)
+		var y0 := floori((p.y - reach) * Swarm.SEP_INV)
+		var y1 := floori((p.y + reach) * Swarm.SEP_INV)
+		q += 1
+		var push_v := Vector2.ZERO
+		for cx in range(x0, x1 + 1):
+			for cy in range(y0, y1 + 1):
+				var j := head[((cx * 73856093) ^ (cy * 19349663)) & (Swarm.SEP_TABLE - 1)]
+				while j >= 0:
+					if seen[j] != q:
+						seen[j] = q
+						var pj := P[j]
+						var dd := p.distance_squared_to(pj)
+						var rj := R[j]
+						var rr := r + rj
+						if dd < rr * rr and dd > 0.0001 and rj <= Swarm.SEP_SMALL_R:
+							var dl := sqrt(dd)
+							push_v += (p - pj) / dl * (rr - dl)
+					j = nxt[j]
+		out[i] = push_v * 6.0
+	for b in big:
+		var pb := P[b]
+		var rb := R[b]
+		var reach := rb + Swarm.SEP_SMALL_R
+		var x0 := floori((pb.x - reach) * Swarm.SEP_INV)
+		var x1 := floori((pb.x + reach) * Swarm.SEP_INV)
+		var y0 := floori((pb.y - reach) * Swarm.SEP_INV)
+		var y1 := floori((pb.y + reach) * Swarm.SEP_INV)
+		q += 1
+		for cx in range(x0, x1 + 1):
+			for cy in range(y0, y1 + 1):
+				var j := head[((cx * 73856093) ^ (cy * 19349663)) & (Swarm.SEP_TABLE - 1)]
+				while j >= 0:
+					if seen[j] != q:
+						seen[j] = q
+						if R[j] <= Swarm.SEP_SMALL_R and (stride == 1 or j % 2 == start) and P[j].distance_squared_to(center) <= vr2:
+							var pj := P[j]
+							var dd := pj.distance_squared_to(pb)
+							var rr := R[j] + rb
+							if dd < rr * rr and dd > 0.0001:
+								var dl := sqrt(dd)
+								out[j] += (pj - pb) / dl * (rr - dl) * 6.0
+					j = nxt[j]
+	return out
+
+## Contagion's spread: SpatialGrid.spread_targets (one walk, the stack test first) against 0.11.8's grid query and
+## Swarm.spread_targets (removed; copied below), for every foe as a source, on a packed crowd with mixed stacks, allies
+## and the dead, the foes moved since the grid was built (as by the time Contagion runs in a tick).
+func _r60_spread_tests() -> void:
+	var w := _r60_crowd(51, 450, 160.0)
+	var sw := w.sw
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 52
+	for i in sw.n:
+		sw.set_burn(i, rng.randi_range(0, 6), 3.0, 1, 3.0)
+		if i % 23 == 0: sw.set_flags(i, sw.flags[i] | Swarm.F_ALLY)
+		if i % 31 == 0: sw.hp[i] = 0.0
+	w.grid.build(sw)
+	for i in sw.n: sw.pos[i] += Vector2(rng.randf_range(-6, 6), rng.randf_range(-6, 6))
+	var a := PackedInt32Array([0, 0])
+	var b := PackedInt32Array([0, 0])
+	var differ := 0
+	var picks := 0
+	var t_new := 0
+	var t_old := 0
+	for i in sw.n:
+		var t0 := Time.get_ticks_usec()
+		var na := w.grid.spread_targets(i, Contagion.CONTAGION_R, sw, a)
+		var t1 := Time.get_ticks_usec()
+		var c := w.grid.query(sw.pos[i], Contagion.CONTAGION_R, sw)
+		var nb := _r60_spread_targets_ref(sw, i, w.grid.results, c, b)
+		var t2 := Time.get_ticks_usec()
+		t_new += t1 - t0
+		t_old += t2 - t1
+		if na != nb or (na > 0 and a[0] != b[0]) or (na > 1 and a[1] != b[1]): differ += 1
+		picks += na
+	ok(differ == 0 and picks > 400, "R60: the spread's one walk picks 0.11.8's targets for every source (450 foes, %d picks, %d differ)" % [picks, differ])
+	if OS.get_environment("PERF_BENCH") != "":
+		print("  PERF the spread's pick: %.1f us a source (0.11.8's query and pick: %.1f us)" % [t_new / float(sw.n), t_old / float(sw.n)])
+
+func _r60_spread_targets_ref(sw: Swarm, i: int, res: PackedInt32Array, count: int, out: PackedInt32Array) -> int:
+	var s := sw.burn_stacks[i]
+	var src := sw.pos[i]
+	var a := -1
+	var b := -1
+	var ka := 0.0
+	var kb2 := 0.0
+	for q in count:
+		var j := res[q]
+		if j == i or j >= sw.n or sw.hp[j] <= 0.0 or (sw.flags[j] & Swarm.F_ALLY) != 0 or sw.burn_stacks[j] >= s: continue
+		var key := float(sw.burn_stacks[j]) * 1e7 + src.distance_squared_to(sw.pos[j])
+		if a < 0 or key < ka:
+			b = a; kb2 = ka
+			a = j; ka = key
+		elif b < 0 or key < kb2:
+			b = j; kb2 = key
+	var c := 0
+	if a >= 0: out[0] = a; c = 1
+	if b >= 0: out[1] = b; c = 2
+	return c
 
 ## Foes alive carrying `flag`.
 func _flag_n(w: World, flag: int) -> int:

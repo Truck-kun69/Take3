@@ -234,29 +234,6 @@ func spread_sources(out: PackedInt32Array, max_gen: int, cd: float) -> int:
 		c += 1
 	return c
 
-## Of the grid's first `count` results, the (at most) two foes that foe i can pass its fire to: hostile and
-## alive, fewer stacks than i (fewest first, then nearest). Written into `out`; returns how many.
-func spread_targets(i: int, res: PackedInt32Array, count: int, out: PackedInt32Array) -> int:
-	var s := burn_stacks[i]
-	var src := pos[i]
-	var a := -1
-	var b := -1
-	var ka := 0.0
-	var kb2 := 0.0
-	for q in count:
-		var j := res[q]
-		if j == i or j >= n or hp[j] <= 0.0 or (flags[j] & F_ALLY) != 0 or burn_stacks[j] >= s: continue
-		var key := float(burn_stacks[j]) * 1e7 + src.distance_squared_to(pos[j])
-		if a < 0 or key < ka:
-			b = a; kb2 = ka
-			a = j; ka = key
-		elif b < 0 or key < kb2:
-			b = j; kb2 = key
-	var c := 0
-	if a >= 0: out[0] = a; c = 1
-	if b >= 0: out[1] = b; c = 2
-	return c
-
 ## Contagion, stage 2: every burning foe takes stacks x dps x (1 + ramp x (stacks - 1)) x tick x scale.
 ## Returns how many burn; hurt[] collects [index, damage] pairs (for the numbers on screen).
 func burn_ramp(ramp: float, tick: float, scale: float, hurt: PackedFloat32Array) -> int:
@@ -393,8 +370,11 @@ func step_move(dt: float, target: Vector2, shots_out: Array, slow_mul: float, te
 
 ## CPU separation (fallback for devices without compute): each foe is pushed out of overlapping
 ## neighbours.
-## Staggered: only foes with i % 2 == parity are solved each frame; the others keep last frame's
-## push. Separation is a soft force, so 30 Hz is visually identical and halves the cost.
+## Staggered: only foes with i % phases == parity are solved each frame; the others keep last frame's
+## push. Separation is a soft force, so 30 Hz (phases 2) is visually identical and halves the cost.
+## R60: World passes phases 3 (20 Hz) once the crowd reaches World.SEP_THIRDS_N. A packed ring spreads as it does at
+## 30 Hz (tests: overlap within 10%, mean distance from the hero within 2%, at 0.5-4 s); what the player could see is a foe's
+## shove refreshed every third tick instead of every other, in a crowd of 320+ where no single foe is followed by eye.
 ## Foes outside `vis_r` of `center` are not solved at all (cycle 3): nobody sees them overlap.
 ## 0.10.4: its own finer grid (SEP_CELL, rebuilt here each call) instead of the world's 64-unit one. A foe's
 ## neighbours are found in about half the area, so far fewer candidates are tested in a packed crowd; the
@@ -403,38 +383,57 @@ const SEP_CELL := 32.0
 const SEP_INV := 1.0 / SEP_CELL
 const SEP_TABLE := 4096
 const SEP_SMALL_R := 18.0                 # the largest swarm foe (Shardhulk); bigger bodies (bosses) push in their own pass
-var _sep_head := PackedInt32Array()
-var _sep_next := PackedInt32Array()
-var _sep_seen := PackedInt32Array()
-var _sep_q := 0
-
-func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2 = Vector2.ZERO, vis_r: float = INF) -> void:
-	if _sep_head.size() != SEP_TABLE:
-		_sep_head.resize(SEP_TABLE)
-		_sep_next.resize(CAP)
-		_sep_seen.resize(CAP)
-		_sep_seen.fill(0)
-	_sep_head.fill(-1)
-	for i in n:                                   # the fine grid: buckets as singly linked lists, as SpatialGrid's
-		var p0 := pos[i]
-		var b := ((floori(p0.x * SEP_INV) * 73856093) ^ (floori(p0.y * SEP_INV) * 19349663)) & (SEP_TABLE - 1)
-		_sep_next[i] = _sep_head[b]
-		_sep_head[b] = i
-	var start := 0 if parity < 0 else parity
-	var stride := 1 if parity < 0 else 2
-	var vr2 := vis_r * vis_r
-	var q := _sep_q
-	# locals, not members, inside the loop (a member read costs more in GDScript); `seen` is copied on its first
-	# write, which is fine: q only grows, so stale stamps never match
+# R60: the small foes are copied into bucket order once a call (each bucket's foes side by side, in the order its list
+# held them), so a candidate costs three reads; a bucket that two cells of one foe's window share is walked once (a
+# stamp per bucket, where 0.10.4 stamped every candidate). The candidates, and the order their pushes add up in, are
+# the bucket walk's, so the result is bit-identical; big bodies stay out of the copy (they only ever push in their pass).
+func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2 = Vector2.ZERO, vis_r: float = INF, phases: int = 2) -> void:
 	var P := pos
 	var R := rad
-	var head := _sep_head
-	var nxt := _sep_next
-	var seen := _sep_seen
-	var out := sep
+	var head := PackedInt32Array()
+	head.resize(SEP_TABLE)
+	head.fill(-1)
+	var nxt := PackedInt32Array()
+	nxt.resize(n)
+	var used := PackedInt32Array()                # the buckets holding a small foe, in first-use order
 	var big := PackedInt32Array()
 	for i in n:
-		if R[i] > SEP_SMALL_R: big.append(i)
+		if R[i] > SEP_SMALL_R:
+			big.append(i)
+			continue
+		var p0 := P[i]
+		var b := ((floori(p0.x * SEP_INV) * 73856093) ^ (floori(p0.y * SEP_INV) * 19349663)) & (SEP_TABLE - 1)
+		if head[b] < 0: used.append(b)
+		nxt[i] = head[b]
+		head[b] = i
+	var SP := PackedVector2Array()
+	var SR := PackedFloat32Array()
+	var SI := PackedInt32Array()
+	SP.resize(n)
+	SR.resize(n)
+	SI.resize(n)
+	var B0 := PackedInt32Array()
+	var B1 := PackedInt32Array()
+	B0.resize(SEP_TABLE)
+	B1.resize(SEP_TABLE)
+	var k := 0
+	for b in used:
+		B0[b] = k
+		var j := head[b]
+		while j >= 0:
+			SP[k] = P[j]
+			SR[k] = R[j]
+			SI[k] = j
+			k += 1
+			j = nxt[j]
+		B1[b] = k
+	var BQ := PackedInt32Array()
+	BQ.resize(SEP_TABLE)
+	var q := 0
+	var start := 0 if parity < 0 else parity
+	var stride := 1 if parity < 0 else phases
+	var vr2 := vis_r * vis_r
+	var out := sep
 	for i in range(start, n, stride):
 		var p := P[i]
 		if p.distance_squared_to(center) > vr2:
@@ -450,23 +449,21 @@ func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2
 		var push_v := Vector2.ZERO
 		for cx in range(x0, x1 + 1):
 			for cy in range(y0, y1 + 1):
-				var j := head[((cx * 73856093) ^ (cy * 19349663)) & (SEP_TABLE - 1)]
-				while j >= 0:
-					if seen[j] != q:
-						seen[j] = q
-						var pj := P[j]
-						var dd := p.distance_squared_to(pj)      # the built-in first: most candidates stop here
-						var rj := R[j]
-						var rr := r + rj
-						if dd < rr * rr and dd > 0.0001 and rj <= SEP_SMALL_R:   # (j == i has dd == 0; big bodies push below)
-							var dl := sqrt(dd)
-							push_v += (p - pj) / dl * (rr - dl)
-					j = nxt[j]
+				var b := ((cx * 73856093) ^ (cy * 19349663)) & (SEP_TABLE - 1)
+				if head[b] < 0 or BQ[b] == q: continue
+				BQ[b] = q
+				for kk in range(B0[b], B1[b]):
+					var pj := SP[kk]
+					var dd := p.distance_squared_to(pj)      # the built-in first: most candidates stop here
+					var rr := r + SR[kk]
+					if dd < rr * rr and dd > 0.0001:          # (j == i has dd == 0)
+						var dl := sqrt(dd)
+						push_v += (p - pj) / dl * (rr - dl)
 		out[i] = push_v * 6.0
 	# a big body pushes the solved foes it overlaps: their cell range above only reached small neighbours
-	for b in big:
-		var pb := P[b]
-		var rb := R[b]
+	for bb in big:
+		var pb := P[bb]
+		var rb := R[bb]
 		var reach := rb + SEP_SMALL_R
 		var x0 := floori((pb.x - reach) * SEP_INV)
 		var x1 := floori((pb.x + reach) * SEP_INV)
@@ -475,20 +472,19 @@ func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2
 		q += 1
 		for cx in range(x0, x1 + 1):
 			for cy in range(y0, y1 + 1):
-				var j := head[((cx * 73856093) ^ (cy * 19349663)) & (SEP_TABLE - 1)]
-				while j >= 0:
-					if seen[j] != q:
-						seen[j] = q
-						if R[j] <= SEP_SMALL_R and (stride == 1 or j % 2 == start) and P[j].distance_squared_to(center) <= vr2:
-							var pj := P[j]
-							var dd := pj.distance_squared_to(pb)
-							var rr := R[j] + rb
-							if dd < rr * rr and dd > 0.0001:
-								var dl := sqrt(dd)
-								out[j] += (pj - pb) / dl * (rr - dl) * 6.0
-					j = nxt[j]
+				var b := ((cx * 73856093) ^ (cy * 19349663)) & (SEP_TABLE - 1)
+				if head[b] < 0 or BQ[b] == q: continue
+				BQ[b] = q
+				for kk in range(B0[b], B1[b]):
+					var j := SI[kk]
+					var pj := SP[kk]
+					if j % stride == start and pj.distance_squared_to(center) <= vr2:
+						var dd := pj.distance_squared_to(pb)
+						var rr := SR[kk] + rb
+						if dd < rr * rr and dd > 0.0001:
+							var dl := sqrt(dd)
+							out[j] += (pj - pb) / dl * (rr - dl) * 6.0
 	sep = out
-	_sep_q = q
 
 ## GPU separation result, mapped by uid (the swarm may have been reordered since dispatch).
 func apply_sep(out: PackedFloat32Array, uids: PackedInt32Array, count: int) -> void:

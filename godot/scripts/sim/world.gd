@@ -410,11 +410,13 @@ func _apply_meta() -> void:
 
 func has_leg(id: String) -> bool:
 	if daily: return false
-	if Save.data.codex_active.has(id):
+	var d: Dictionary = Save.data                  # read once (R60: hit() asks for two legendaries a hit)
+	if (d.codex_active as Array).has(id):
 		return true
+	var eq: Dictionary = d.equipped
 	for s in Content.SLOTS:
-		var it: Dictionary = Save.data.equipped.get(s, {})
-		if not it.is_empty() and it.leg == id:
+		var it = eq.get(s)
+		if it != null and not (it as Dictionary).is_empty() and it.leg == id:
 			return true
 	return false
 
@@ -539,7 +541,9 @@ func _step(dt: float) -> void:
 	sw.clock = t
 	Sfx.listener = pp
 	terrain.step(dt)
+	if prof: _pp("terrain:step")
 	terrain.prefetch(pp, 4, 1)      # one chunk a tick, one ring past the 3D view's 7 x 7 window: a crossing finds it ready (O6)
+	if prof: _pp("terrain:prefetch")
 	if terrain.tide > 0.0:
 		_step_tide()
 	_trim_t -= dt
@@ -942,7 +946,8 @@ func charge_ult(v: float) -> void:
 	if t - _ult_gain_window >= 1.0:
 		_ult_gain_window = t
 		_ult_gain = 0.0
-	var add := minf(v * stats.value("ult_charge", 1.0), maxf(0.0, ULT_RATE_CAP - _ult_gain))
+	if _hs_ver != stats.version or _hs_of != stats: _hit_stats()
+	var add := minf(v * _ult_charge, maxf(0.0, ULT_RATE_CAP - _ult_gain))
 	_ult_gain += add
 	ult = minf(100.0, ult + add)
 
@@ -1554,7 +1559,10 @@ func _threat_note(id: String) -> void:
 
 # ================================================================= foes
 var _shots_req: Array = []
-var _sep_parity := 0
+var _sep_phase := 0
+## R60: from this many foes the CPU separation solves a third of the crowd a tick (20 Hz) instead of half (30 Hz);
+## the GPU path is unchanged. See Swarm.cpu_separation for what the player sees.
+const SEP_THIRDS_N := 320
 const CROWD_GPU_MIN := 80
 func _step_foes(dt: float) -> void:
 	var prof := profile
@@ -1564,8 +1572,9 @@ func _step_foes(dt: float) -> void:
 		crowd.collect(sw)          # last frame's GPU separation result
 		if sw.n >= CROWD_GPU_MIN: crowd.dispatch(sw)         # kick off this frame's
 	else:                           # small packs: the grid pass costs less than a buffer upload, submit and read-back
-		_sep_parity = 1 - _sep_parity
-		sw.cpu_separation(grid, _sep_parity, pp, view_r + 40.0)
+		var ph := 3 if sw.n >= SEP_THIRDS_N else 2
+		_sep_phase = (_sep_phase + 1) % ph
+		sw.cpu_separation(grid, _sep_phase, pp, view_r + 40.0, ph)
 	if prof: _pp("foes:sep")
 	_shots_req.clear()
 	var target := pp
@@ -1718,11 +1727,13 @@ func _cd(id: String, base: float) -> float:
 	return maxf(0.08, base * stats.value("cooldown", 1.0, wlocal[id]))
 
 func _step_weapons(dt: float) -> void:
+	var prof := profile
 	for id in weapons:
 		var w: Dictionary = weapons[id]
 		var s: Dictionary = _wstat(id)
 		if id == "orbit":
 			_orbit(dt, s)
+			if prof: _pp("weapons:orbit")
 			continue
 		w.t += dt
 		if w.t >= _cd(id, float(s.cd)):
@@ -1731,6 +1742,7 @@ func _step_weapons(dt: float) -> void:
 				var echoes := int(stats.value("echo", 0.0, wlocal[id]))
 				for e in echoes:
 					delayed.append([t + 0.25 * (e + 1), id, s])
+		if prof: _pp("weapons:" + id)
 
 func _step_delayed() -> void:
 	var i := delayed.size() - 1
@@ -1961,7 +1973,10 @@ func aim_seen() -> bool:
 
 ## The nearest foe to p within max_d that a weapon may aim at: grid.nearest's query, its candidates filtered by
 ## on_screen(pos, AIM_MARGIN) from PACK_T (tested only for a candidate nearer than the best so far). -1 if none.
+## With profile on, nt_calls counts the calls (tests/late_bench.gd: R58's cost a tick, with LATE_KIT=proj).
+var nt_calls := 0
 func nearest_target(p: Vector2, max_d: float) -> int:
+	if profile: nt_calls += 1
 	var seen := aim_seen()
 	var c := grid.query(p, max_d, sw)
 	var res := grid.results
@@ -2227,13 +2242,13 @@ func _thunderdome(dt: float) -> void:
 func hit(i: int, dmg: float, em: int, kdir: Vector2, kb: float, depth: int) -> void:
 	if i < 0 or i >= sw.n or sw.hp[i] <= 0.0:
 		return
+	if _hs_ver != stats.version or _hs_of != stats: _hit_stats()
 	var f := sw.flags[i]
 	var crit := false
 	if depth == 0:
-		var cc := stats.value("crit_chance", 0.05)
-		if rng.randf() < cc:
+		if rng.randf() < _crit_chance:
 			crit = true
-			dmg *= stats.value("crit_mult", 1.8)
+			dmg *= _crit_mult
 			Sfx.play("crit")
 			if t - _crit_stop > 0.6:                  # PoE2-style weight: a 25 ms freeze on crits, at most ~4% of the time
 				_crit_stop = t
@@ -2264,15 +2279,15 @@ func hit(i: int, dmg: float, em: int, kdir: Vector2, kb: float, depth: int) -> v
 		sw.push(i, kdir * kb)
 	_text(sw.pos[i], dmg - absorbed, Color("7fd8ff") if absorbed > 0.0 else Color.WHITE, 1 if crit else (2 if depth > 0 else 0), sw.uid[i])
 	charge_ult(dmg * 0.012)
-	var leech := stats.value("leech", 0.0)
+	var leech := _leech
 	if leech > 0.0: hp = minf(max_hp, hp + dmg * leech)
 	if depth == 0:
 		hit_count += 1
-		if has_leg("stormherald") and hit_count % 12 == 0:
+		if hit_count % 12 == 0 and has_leg("stormherald"):          # (has_leg reads the profile: the cheap test first)
 			_chain_arc(i, 5, weapon_damage_base() * 2.0)
 		if keystones.has("avatar"):
 			em |= 1 << rng.randi_range(0, 4)
-		if has_leg("rimeheart") and sw.chill_t[i] > 0.0 and rng.randf() < 0.12:
+		if sw.chill_t[i] > 0.0 and has_leg("rimeheart") and rng.randf() < 0.12:
 			sw.set_freeze(i, 1.5)
 	if em != 0 and sw.hp[i] > 0.0:
 		apply_elements(i, em, depth)
@@ -2281,9 +2296,57 @@ const HIGH_GROUND := 24.0
 const HIT_SFX_GAP := 0.09
 var _hit_sfx_t := -9.0
 
+## The stats hit() reads on every call, read again only when the stats change (Stats.version; R60: stats.value is a
+## dictionary walk, and a packed Act V fight makes 250 hits a tick).
+var _hs_ver := -1
+var _hs_of: Stats = null
+var _crit_chance := 0.0
+var _crit_mult := 0.0
+var _leech := 0.0
+var _ult_charge := 0.0
+var _react_cap := 0
+func _hit_stats() -> void:
+	_hs_ver = stats.version
+	_hs_of = stats
+	_crit_chance = stats.value("crit_chance", 0.05)
+	_crit_mult = stats.value("crit_mult", 1.8)
+	_leech = stats.value("leech", 0.0)
+	_ult_charge = stats.value("ult_charge", 1.0)
+	_react_cap = Content.REACT_DEPTH + int(stats.value("react_depth", 0.0))
+
+## A kind's bestiary bonus, read once a kind (R60). The bestiary changes only in end_run, which empties this for every
+## world (it is shared), and a new profile brings a new dictionary.
+static var _best := PackedFloat64Array()          # (64-bit: the bonus multiplies damage as the float it was)
+static var _best_of = null
 func _bestiary_bonus(k: int) -> float:
-	var id: String = Content.ENEMIES[k].id
-	return 0.03 * Save.bestiary_tier(id)
+	if not is_same(_best_of, Save.data.bestiary):
+		_best_of = Save.data.bestiary
+		_best.resize(Content.ENEMIES.size())
+		_best.fill(-1.0)
+	var b := _best[k]
+	if b < 0.0:
+		var id: String = Content.ENEMIES[k].id
+		b = 0.03 * Save.bestiary_tier(id)
+		_best[k] = b
+	return b
+
+## Per element, the reactions it can set off as [index in Content.REACTIONS, the partner element] pairs, in the table's
+## order (apply_elements takes the first whose partner status the foe carries).
+static var _partners: Array = []
+static func _react_partners() -> Array:
+	if _partners.is_empty():
+		for el in 5:
+			var pl := PackedInt32Array()
+			for ri in Content.REACTIONS.size():
+				var R: Dictionary = Content.REACTIONS[ri]
+				var other := -1
+				if R.a == el: other = R.b
+				elif R.b == el: other = R.a
+				if other >= 0:
+					pl.append(ri)
+					pl.append(other)
+			_partners.append(pl)
+	return _partners
 
 ## Applies statuses for each element in `em`; when a foe already carries the partner status of
 ## a reaction, the reaction is queued (resolved after all hits this frame, within a budget).
@@ -2292,18 +2355,18 @@ func apply_elements(i: int, em: int, depth: int) -> void:
 		_terrain_react(i, em)
 	if depth == 0 and not terrain.surf.is_empty():
 		_surface_react(i, em)
-	var cap := Content.REACT_DEPTH + int(stats.value("react_depth", 0.0))
+	if _hs_ver != stats.version or _hs_of != stats: _hit_stats()
+	var cap := _react_cap
+	var partners := _react_partners()
 	for el in 5:
 		if (em & (1 << el)) == 0:
 			continue
 		if sw.react_cd[i] <= 0.0 and depth < cap:
-			for ri in Content.REACTIONS.size():
-				var R: Dictionary = Content.REACTIONS[ri]
-				var other := -1
-				if R.a == el: other = R.b
-				elif R.b == el: other = R.a
-				if other >= 0 and sw.has_status(i, other):
-					react_q.append([sw.uid[i], ri, depth, false])
+			var pl: PackedInt32Array = partners[el]
+			for k in range(0, pl.size(), 2):
+				var other := pl[k + 1]
+				if sw.has_status(i, other):
+					react_q.append([sw.uid[i], pl[k], depth, false])
 					sw.set_react_cd(i, 0.45)
 					sw.consume_status(i, other, 0.5)
 					break
@@ -2488,12 +2551,16 @@ func _react(i: int, R: Dictionary, depth: int, echo: bool) -> void:
 		_:
 			var c := grid.query(at, float(R.r), sw)
 			var hl := grid.results.slice(0, c)
+			var debuff := R.has("debuff")                     # the reaction's fields read once, not per foe (R60)
+			var cond := float(R.get("debuff", 0.0))
+			var rd := float(R.dmg) * scale
+			var rkb := float(R.get("kb", 0.0))
 			for q in hl.size():
 				var j := hl[q]
 				if j >= sw.n or (sw.flags[j] & Swarm.F_ALLY) != 0: continue
-				if R.has("debuff"): sw.set_cond(j, float(R.debuff))
+				if debuff: sw.set_cond(j, cond)
 				var kd := (sw.pos[j] - at).normalized()
-				hit(j, float(R.dmg) * scale, spread_m, kd, float(R.get("kb", 0.0)), depth + 1)
+				hit(j, rd, spread_m, kd, rkb, depth + 1)
 	fx.append({"k": "ring", "pos": at, "r": 0.0, "max": maxf(40.0, float(R.r)), "col": col, "life": 0.3, "t": 0.0})
 	_burst(at, col, 10, 200.0)
 	if not echo and has_leg("cascade"):
@@ -3471,6 +3538,7 @@ func end_run(win: bool, quiet: bool = false) -> void:
 	var d: Dictionary = Save.data
 	for kid in bestiary_run:
 		d.bestiary[kid] = int(d.bestiary.get(kid, 0)) + int(bestiary_run[kid])
+	_best_of = null
 	var g := int(gold * float(Content.STAGES[stage].gold)) + int(t / 10.0) + (40 * (stage + 1) if win else 0)
 	d.gold = int(d.gold) + g
 	gold = g

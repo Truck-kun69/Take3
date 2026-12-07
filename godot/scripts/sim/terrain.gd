@@ -245,7 +245,9 @@ func cell_type(cx: int, cy: int) -> int:
 		t = LAND if h >= level else (SHALLOW if level - h < deep_d else DEEP)
 	return t
 
-## Ground height: bilinear between cell centres (the shaders do the same with the height texture).
+## Ground height: bilinear between cell centres (the shaders do the same with the height texture). When the four cells
+## share a chunk (all but a chunk's last row and column), they are read from it through cell_type's one-chunk cache
+## (R60: 1.3 us a call, where four chunk lookups took 2.2 us); heights never change once a chunk is built.
 func height(p: Vector2) -> float:
 	var fx := p.x / CELL - 0.5
 	var fy := p.y / CELL - 0.5
@@ -253,6 +255,16 @@ func height(p: Vector2) -> float:
 	var iy := floori(fy)
 	var tx := fx - ix
 	var ty := fy - iy
+	var c := Vector2i(floori(float(ix) / CN), floori(float(iy) / CN))
+	var lx := ix - c.x * CN
+	var ly := iy - c.y * CN
+	if lx < CN - 1 and ly < CN - 1:
+		if c != _lc:
+			_lch = chunk(c)
+			_lc = c
+		var H: PackedFloat32Array = _lch[0]
+		var k := ly * CN + lx
+		return lerpf(lerpf(H[k], H[k + 1], tx), lerpf(H[k + CN], H[k + CN + 1], tx), ty)
 	var a := lerpf(_cell_h(ix, iy), _cell_h(ix + 1, iy), tx)
 	var b := lerpf(_cell_h(ix, iy + 1), _cell_h(ix + 1, iy + 1), tx)
 	return lerpf(a, b, ty)
@@ -671,12 +683,16 @@ func clear_surf(p: Vector2, r: float, kind: int) -> void:
 	surf_version += 1
 
 var _spread_t := 0.0
+const _NB4 := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+## R60: a cell's [kind, secs] is read once a pass (a pool's array is shared, so the countdown writes through it), and
+## the four neighbours are a constant, not an array built per burning cell. Same cells, same order.
 func _step_surf(dt: float) -> void:
 	if surf.is_empty(): return
 	var gone := []
 	for c in surf:
-		surf[c][1] -= dt
-		if surf[c][1] <= 0.0: gone.append(c)
+		var v: Array = surf[c]
+		v[1] -= dt
+		if v[1] <= 0.0: gone.append(c)
 	for c in gone: surf.erase(c)
 	if not gone.is_empty(): surf_version += 1
 	# fire creeps along connected oil, a cell every 0.12 s
@@ -686,7 +702,7 @@ func _step_surf(dt: float) -> void:
 	var lit := []
 	for c in surf:
 		if int(surf[c][0]) != Surf.FIRE: continue
-		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		for d in _NB4:
 			var s = surf.get(c + d)
 			if s != null and int(s[0]) == Surf.OIL: lit.append(c + d)
 	for c in lit: surf[c] = [Surf.FIRE, 4.0]
