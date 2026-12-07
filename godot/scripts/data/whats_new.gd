@@ -5,6 +5,13 @@ extends RefCounted
 ## covers it), and it can be reread from Captain Brask's page. Newest first; keep each version to a few lines.
 
 const NOTES := {
+	"0.12.0": [
+		["A full fight", "From the third minute the screen stays full: foes come in packs from the side you face, and every kill is answered."],
+		["Real threats", "Late in each act, Wardens, Mortars, Hunter packs and Firebrands, and a slamming seal, make you move. All are telegraphed."],
+		["Lockdowns", "Twice an act a ring seals you in for three waves and a mini-champion. Win it and the ring opens."],
+		["Fury", "Kill fast and close to build Fury. Walk into a staggered elite to execute it; a full meter starts Berserk."],
+		["A heavier score", "The runs now play fast industrial metal that climbs with the fight. The title and Camp keep their somber bed."],
+	],
 	"0.11.8": [
 		["A sharper title screen", "Menu frames and the crest are drawn at phone resolution, and your exile stands whole and lit."],
 		["Smoother menus", "Every page fades in, Back and the Codex open faster, and picking an exile no longer stutters."],
