@@ -8520,18 +8520,23 @@ func _about_tests() -> void:
 	ok(priv_md.contains("play log") and priv_md.contains("also in the game"), "docs/PRIVACY.md mentions the play log and that the same text is in the game")
 	var mail := RegEx.new()
 	mail.compile("[\\w.+-]+@[\\w.-]+")
-	var all_text := ""
-	for x in secs: all_text += String(x[1]) + "\n"
-	ok(mail.search(all_text) == null, "no email address anywhere in the About texts")
+	ok(mail.search(pv) == null and mail.search(ai) == null, "no email address in the Privacy and AI-made assets texts (third-party notices keep theirs)")
+	# every licence the engine's component list uses has its full text on the page, under its own heading
+	var info := Engine.get_license_info()
+	var used := About.godot_licence_names()
+	var missing: Array = []
+	for n in used:
+		var body := About.unwrap(String(info.get(n, "")))
+		if body == "" or not lic.contains("Licence text: %s\n\n%s" % [n, body]): missing.append(n)
+	ok(used.size() > 10 and missing.is_empty(), "the page has the full text of all %d licences the components use (missing %s)" % [used.size(), str(missing)])
+	ok(lic.contains("Licence text: Apache-2.0") and lic.contains("Licence text: Zlib") and lic.contains("Licence text: FTL"), "the licence headings include Apache-2.0, Zlib and FTL")
 	# the compiled OFL text and each notice are what fonts/LICENSE-<font>.txt say
 	var ofl := _squash(About.unwrap(About.OFL))
 	var files := {"Alegreya Sans": "alegreya-sans", "Cinzel": "cinzel", "Cinzel Decorative": "cinzel-decorative", "EB Garamond": "eb-garamond", "Marcellus SC": "marcellus-sc"}
-	var strip := RegEx.new()
-	strip.compile("\\s*\\([\\w.+-]+@[\\w.-]+\\)")
 	for f in About.FONTS:
 		var txt := FileAccess.get_file_as_string("res://fonts/LICENSE-%s.txt" % files[f[0]])
-		var norm := _squash(strip.sub(txt, "", true))
-		ok(files.has(f[0]) and txt != "" and norm.contains(_squash(String(f[1]))), "the notice for %s is the one in its LICENSE file" % f[0])
+		var norm := _squash(txt)
+		ok(files.has(f[0]) and txt != "" and txt.split("\n")[0] == String(f[1]) and lic.contains(String(f[1])), "the notice for %s is exactly its LICENSE file's first line, and the page carries it" % f[0])
 		ok(norm.contains(ofl), "the SIL OFL text matches fonts/LICENSE-%s.txt" % files[f[0]])
 	var lic_files := Array(DirAccess.get_files_at("res://fonts")).filter(func(n): return n.begins_with("LICENSE-"))
 	ok(lic_files.size() == About.FONTS.size(), "every fonts/LICENSE-*.txt has its family in About (%d files, %d families)" % [lic_files.size(), About.FONTS.size()])

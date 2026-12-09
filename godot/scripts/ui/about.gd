@@ -18,13 +18,13 @@ The game is not directed at children under 13 and collects no data from anyone.
 
 The same text is in docs/PRIVACY.md in the game's repository, which is the policy linked from the store listing."""
 
-## each font family and its copyright notice, as in godot/fonts/LICENSE-*.txt (a notice's contact email is left out)
+## each font family and its copyright notice, exactly as the first line of godot/fonts/LICENSE-*.txt has it (the test requires it)
 const FONTS := [
-	["Alegreya Sans", "Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)"],
+	["Alegreya Sans", "Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-ThinItalic.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-Light.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-LightItalic.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-Regular.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-Italic.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-Medium.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-MediumItalic.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-Bold.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-BoldItalic.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-ExtraBold.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-ExtraBoldItalic.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-Black.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans) AlegreyaSans-BlackItalic.ttf: Copyright 2013 The Alegreya Sans Project Authors (https://github.com/huertatipografica/Alegreya-Sans)"],
 	["Cinzel", "Copyright 2020 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)"],
-	["Cinzel Decorative", "Copyright 2012 Natanael Gama, with Reserved Font Name 'Cinzel'"],
-	["EB Garamond", "Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)"],
-	["Marcellus SC", "Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI), with Reserved Font Name \"Marcellus\""],
+	["Cinzel Decorative", "Copyright  2012 Natanael Gama (info@ndiscovered.com), with Reserved Font Name 'Cinzel' CinzelDecorative-Bold.ttf: Copyright  2012 Natanael Gama (info@ndiscovered.com), with Reserved Font Name 'Cinzel' CinzelDecorative-Black.ttf: Copyright  2012 Natanael Gama (info@ndiscovered.com), with Reserved Font Name 'Cinzel'"],
+	["EB Garamond", "Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12) EBGaramond-Italic[wght].ttf: Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12)"],
+	["Marcellus SC", "Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name \"Marcellus\""],
 ]
 
 const FONTS_INTRO := "Fonts: Alegreya Sans, Cinzel, Cinzel Decorative, EB Garamond and Marcellus SC are used under the SIL Open Font License, Version 1.1."
@@ -146,7 +146,13 @@ static func sections() -> Array:
 static func licences_text() -> String:
 	var t := PackedStringArray()
 	t.append("Godot Engine\n\n" + unwrap(Engine.get_license_text()))
-	t.append("Godot Engine's copyright and the third-party software inside it (name, copyright holders, licence):\n" + godot_copyrights())
+	t.append("Godot Engine's copyright and the third-party software inside it (name: copyright holders (licence)):\n" + godot_copyrights())
+	var info := Engine.get_license_info()
+	var names := info.keys()
+	names.sort()
+	t.append("The full text of the %d licences those components use follows." % names.size())
+	for n in names:
+		t.append("Licence text: " + String(n) + "\n\n" + unwrap(String(info[n])))
 	t.append(FONTS_INTRO)
 	for f in FONTS:
 		t.append(f[0] + ": " + f[1])
@@ -154,23 +160,32 @@ static func licences_text() -> String:
 	t.append(CC0)
 	return "\n\n".join(t)
 
+## Every licence an entry of Engine.get_copyright_info() names, split at "and" / "or" ("Expat and Zlib" -> Expat, Zlib).
+static func godot_licence_names() -> Array:
+	var out: Array = []
+	for c in Engine.get_copyright_info():
+		for p in c.get("parts", []):
+			for part in String(p.get("license", "")).split(" and ", false):
+				for n in part.split(" or ", false):
+					n = n.strip_edges()
+					if n != "" and not out.has(n): out.append(n)
+	return out
+
 ## A licence text keeps its paragraphs but loses its hard line breaks, which a phone's narrow label would show as ragged lines.
 static func unwrap(t: String) -> String:
 	var nl := RegEx.new()
 	nl.compile("(?<!\\n)\\n(?!\\n)")
 	return nl.sub(t.strip_edges(), " ", true)
 
-## One line a component of Engine.get_copyright_info(): "Name: holders (licence)"; email addresses are dropped.
+## One line a component of Engine.get_copyright_info(): "Name: holders (licence)".
 static func godot_copyrights() -> String:
-	var mail := RegEx.new()
-	mail.compile("\\s*<?[\\w.+-]+@[\\w.-]+>?")
 	var lines := PackedStringArray()
 	for c in Engine.get_copyright_info():
 		var who: Array = []
 		var lic: Array = []
 		for p in c.get("parts", []):
 			for h in p.get("copyright", []):
-				var s := mail.sub(String(h), "", true).strip_edges()
+				var s := String(h).strip_edges()
 				if s != "" and not who.has(s): who.append(s)
 			var l := String(p.get("license", ""))
 			if l != "" and not lic.has(l): lic.append(l)
