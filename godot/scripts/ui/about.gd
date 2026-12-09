@@ -10,7 +10,7 @@ const PRIVACY := """Shardfall: Rift Survivors collects no data. It has no accoun
 
 Your progress, settings, a backup copy of your save and a short play log (the days you played, minutes, runs and wins per mode, and what ended your runs) are kept in the game's own storage on this phone. They never leave it. Uninstalling the game deletes them.
 
-Copy save and Copy report put text on your phone's clipboard only when you tap them. Copy report writes your phone model, graphics settings, last benchmark, the game's recent log and the play log; it sends nothing, and where you paste the text is your choice.
+Copy save and Copy report put text on your phone's clipboard only when you tap them. Copy report writes your phone model, Android version, CPU count, memory, graphics card name and driver, screen size, sound settings, graphics settings, last benchmark, the date and time, the game's recent log and the play log; it sends nothing, and where you paste the text is your choice.
 
 The one permission is vibration, for haptic feedback. You can turn it off in Options > Game > Haptics.
 

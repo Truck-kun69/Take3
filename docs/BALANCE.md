@@ -713,7 +713,10 @@ Rulings:
   move by more than the change at 16 seeds (about 12 points either way), so no value in 4.0-6.0 separates A3 from A5.
   `HUNTER_LIFE_ACT1` stays 1.0 and `MORTAR_FIRST` 1.0.
 - **Fury rest.** Not restored: Berserk is 9.4% of mid time, under the 20% limit.
-- **late_bench (R12).** See docs/OPTIMIZATION.md: met within measurement noise.
+- **late_bench (R12).** See docs/OPTIMIZATION.md: met within measurement noise. The real check is the owner's phone run.
+- **R13 (accepted).** Mid Act III Normal won 88% on 16 seeds and 81% on 32, above its ~70% target. 0.12.0 shipped at 75%.
+  No allowed lever lowers Act III without pushing Act V out of its band.
+- **R14 (met).** Mid Act V Normal is met at 8/16 = 50% on the spec's 16-seed sample (47% on 32).
 
 Not changed and still open: the on-screen measures of 0.12.0 (median onscreen / cap 0.06 against 0.60).
 

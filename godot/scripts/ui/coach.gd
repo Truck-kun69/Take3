@@ -24,7 +24,7 @@ const STEPS := {
 	"gate": {"touch": "Step into the Rift Gate to bank your hoard. Fall first and it is lost.", "keys": "Step into the Rift Gate to bank your hoard. Fall first and it is lost.", "ring": ""},
 	"execute": {"touch": "An elite is staggered: walk into it to execute it.", "keys": "An elite is staggered: walk into it to execute it.", "ring": ""},
 	"fury": {"touch": "Fury reads READY: execute a staggered elite to go Berserk.", "keys": "Fury reads READY: execute a staggered elite to go Berserk.", "ring": ""},
-	"lockdown": {"touch": "The rift has sealed you in: break three waves and the seal opens on a chest.", "keys": "The rift has sealed you in: break three waves and the seal opens on a chest.", "ring": ""},
+	"lockdown": {"touch": "The rift has sealed you in: break three waves and the ring opens on a chest.", "keys": "The rift has sealed you in: break three waves and the ring opens on a chest.", "ring": ""},
 }
 const LOOT_AUTO := "Better gear equips itself. See every find in Pause > Gear."
 const ORDER := ["move", "fight", "goal", "shards", "roll", "flask", "flask2", "jump", "ult", "loot", "gate", "execute", "fury", "lockdown"]
