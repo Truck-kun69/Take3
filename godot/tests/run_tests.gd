@@ -8313,6 +8313,7 @@ func _look_vfx_tests() -> void:
 ## 95% opaque); unfrozen shallows keep their wading height. Ground decals and zones never lie below a liquid's surface.
 func _closed_test_tests() -> void:
 	await _hud_cleanup_tests()
+	await _low_life_tests()
 	print("== closed test: standing on liquids")
 	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4207})
 	w.stats.set_source("t", [["invuln", "add", 1.0]])
@@ -8405,6 +8406,30 @@ func _closed_test_tests() -> void:
 ## 0.12.1 closed-test fixes, HUD clean-up: repeated toasts merge into one plate (at most 4), the world shows at most 12
 ## damage texts and one of each reaction label nearby, the flask-2 toast is said once a flask per run, and in a landscape
 ## run the coach's panel and the subtitles sit in a band under the top HUD row (timer, boss bar), the boss banner under the bar.
+func _low_life_tests() -> void:
+	print("== closed test: low life shows through Berserk")
+	var full := FX3D.EDGE_ALPHA
+	ok(is_equal_approx(FX3D.berserk_edge_alpha(true, 1.0), full) and is_equal_approx(FX3D.berserk_edge_alpha(true, Hud.LOW_LIFE), full),
+		"Berserk's edge is full at healthy life and at the threshold")
+	ok(FX3D.berserk_edge_alpha(true, 0.2) <= 0.3 * full and FX3D.berserk_edge_alpha(true, 0.2) > 0.0, "below the threshold the edge gives way to at most 0.3 of full")
+	ok(FX3D.berserk_edge_alpha(false, 1.0) == 0.0 and FX3D.berserk_edge_alpha(false, 0.2) == 0.0, "no Berserk, no edge")
+	ok(Hud.low_life_amount(1.0) == 0.0 and Hud.low_life_amount(0.2) > 0.0, "the life globe's pulse amount is 0 at full life and above 0 at 20%")
+	var h := Hud.new()
+	var w := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 9})
+	add_child(h)
+	h.bind(w)
+	h._process(0.016)
+	ok(h.life.scale == Vector2.ONE, "at full life the globe does not pulse")
+	w.hp = w.max_hp * 0.2
+	h._process(0.016)
+	var sc: Array[float] = []
+	for i in 8:
+		await get_tree().create_timer(0.07).timeout
+		h._process(0.016)
+		sc.append(h.life.scale.x)
+	ok(sc.max() - sc.min() > 0.01 and sc.min() >= 1.0, "at 20%% life the globe's scale pulses (%.3f..%.3f)" % [sc.min(), sc.max()])
+	h.queue_free()
+
 func _plates(h: Hud) -> Array:
 	return h.toasts.get_children().filter(func(c: Node) -> bool: return not c.is_queued_for_deletion())
 

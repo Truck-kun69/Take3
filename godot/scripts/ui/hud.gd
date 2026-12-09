@@ -43,7 +43,15 @@ const PAUSE_SIDE := 64
 var top_plate: PanelContainer
 var fury_bar: FuryBar               # under the ultimate globe (on touch, under the ULT button)
 const FURY_H := 26.0
+## Below this life fraction the vignette reddens, the life globe pulses and Berserk's edge gives way (FX3D.berserk_edge_alpha).
+const LOW_LIFE := 0.35
+const LOW_PULSE_HZ := 2.0            # the life globe's low-life pulse
+const LOW_PULSE_SCALE := 0.07        # its scale swing at the lowest life
 var _cache := {}
+
+## How low life is: 0 at or above LOW_LIFE, rising to 1 at no life. Drives the vignette and the life globe's pulse.
+static func low_life_amount(life_frac: float) -> float:
+	return clampf((LOW_LIFE - life_frac) / LOW_LIFE, 0.0, 1.0)
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -326,6 +334,9 @@ func _process(dt: float) -> void:
 		_last_hp = hp_i
 		life.value_text = "%d" % hp_i
 	life.hurt = 1.0 if w.hit_t > 0.0 else 0.0
+	# the globe pulses below the low-life threshold, Berserk or not
+	life.pivot_offset = life.size * 0.5
+	life.scale = Vector2.ONE * (1.0 + LOW_PULSE_SCALE * low_life_amount(life.fill) * (0.5 + 0.5 * sin(Time.get_ticks_msec() * 0.001 * TAU * LOW_PULSE_HZ)))
 	if not touch:
 		ultg.fill = w.ult / 100.0
 		var ult_i := int(w.ult)
@@ -415,7 +426,7 @@ func _process(dt: float) -> void:
 			"GPU crowd" if w.crowd != null and w.crowd.ready else "CPU crowd", int(get_viewport().scaling_3d_scale * 100.0)]
 	var fl := w.flash * (0.3 if Save.opt("reduce_flash") else 1.0)
 	flash_rect.color = Color(1, 1, 1, clampf(fl * 1.6, 0, 0.6))
-	var low := clampf((0.35 - w.hp / w.max_hp) / 0.35, 0, 1) * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.008))
+	var low := low_life_amount(w.hp / w.max_hp) * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.008))
 	(vignette.material as ShaderMaterial).set_shader_parameter("k", low)
 	# the custom-drawn layer (off-screen markers, lantern, hoard and prophecy lines) redraws at 20 Hz:
 	# none of it needs the full frame rate, and every redraw rebuilds its polygons and text

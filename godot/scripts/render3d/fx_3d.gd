@@ -256,10 +256,19 @@ static func berserk_alpha(rem: float, dur: float, calm: bool) -> float:
 	var a := EDGE_ALPHA_CALM if calm else EDGE_ALPHA
 	return a * clampf((dur - rem) / 0.2, 0.0, 1.0) * clampf(rem, 0.0, 1.0)
 
+## The edge gives way to the low-life vignette: full at or above Hud.LOW_LIFE, LOW_LIFE_EDGE of it below.
+const LOW_LIFE_EDGE := 0.25
+static func low_life_edge(life_frac: float) -> float:
+	return 1.0 if life_frac >= Hud.LOW_LIFE else LOW_LIFE_EDGE
+
+## The Berserk edge's alpha before its fades: none out of Berserk, EDGE_ALPHA at healthy life, less below Hud.LOW_LIFE.
+static func berserk_edge_alpha(berserk: bool, life_frac: float) -> float:
+	return EDGE_ALPHA * low_life_edge(life_frac) if berserk else 0.0
+
 ## The edge now: none without a run, once it is over, or out of Berserk.
 func edge_alpha() -> float:
 	if w == null or w.over or not w.berserk(): return 0.0
-	return berserk_alpha(w.buffs.remaining("berserk"), float(Content.BUFFS.berserk.dur), bool(Save.opt("reduce_flash")))
+	return low_life_edge(w.hp / w.max_hp) * berserk_alpha(w.buffs.remaining("berserk"), float(Content.BUFFS.berserk.dur), bool(Save.opt("reduce_flash")))
 
 func _berserk_edge() -> void:
 	var a := edge_alpha()
