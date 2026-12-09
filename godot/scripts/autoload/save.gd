@@ -42,7 +42,7 @@ func defaults() -> Dictionary:
 		"fragments": {"rupture": 0, "greed": 0, "dread": 0}, "splinters": 0,
 		"passives": ["start"], "echoes": 0, "torment": 0, "torment_max": 0,
 		"nemesis": {}, "gr_key": 1, "gr_best": 0, "atlas": {}, "herald_kills": 0,
-		"stats": {"runs": 0, "kills": 0, "deaths": 0, "playtime": 0.0, "best_combo": 0, "champions": 0},
+		"stats": {"runs": 0, "kills": 0, "deaths": 0, "playtime": 0.0, "best_combo": 0, "champions": 0, "lockdowns": 0, "executions": 0},
 		"unlocked": [],                                  # weapon ids earned on the unlock track (Content.UNLOCKS)
 		"selftest": {}, "bench": {},                     # graphics self-test progress (survives a crash), last benchmark
 		"prophecy": {"offers": [], "active": {}, "done": 0},   # offers: [[id, [reward ids]]], active: {id, reward}

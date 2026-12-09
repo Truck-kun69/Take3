@@ -8397,11 +8397,55 @@ func _go_berserk_exec(w: World) -> void:
 	w.execute(xi)
 	w._reap()
 
+func _meta_pull_tests() -> void:
+	print("== closed test: the meta pull lasts")
+	var keep: Dictionary = Save.data.duplicate(true)
+	# hoard Echoes are capped per run (6); the Daily first clear's +3 comes after
+	var w := _world({"mode": "rift", "hero": 0, "gr": 1, "seed": 71})
+	ok(World.HOARD_ECHO_MAX == 6, "a run banks at most 6 hoard Echoes")
+	for k in 3:
+		w.hoard = 3000.0
+		w.hoard_mult = 1.0
+		w.bank_hoard(w.pp, false)
+	ok(w.hoard_echoes == 6, "banking hoards worth 30 Echoes yields 6 (%d)" % w.hoard_echoes)
+	var w2 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 72, "daily": true})
+	w2.daily_date = "20261201"
+	Save.data.daily = {"best": {}, "claimed": ""}
+	for k in 3:
+		w2.hoard = 3000.0
+		w2.hoard_mult = 1.0
+		w2.bank_hoard(w2.pp, false)
+	w2.end_run(true)
+	ok(w2.hoard_echoes == 9, "with the Daily first clear the run yields 9 (%d)" % w2.hoard_echoes)
+	# stats from a run
+	Save.data = Save.defaults()
+	ok(int(Save.data.stats.lockdowns) == 0 and int(Save.data.stats.executions) == 0, "a fresh profile reads 0 Lockdowns and 0 executions")
+	var w3 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 73})
+	w3.lockdown.cleared = 2
+	w3.metrics.executions = 4
+	w3.end_run(false)
+	ok(int(Save.data.stats.lockdowns) == 2 and int(Save.data.stats.executions) == 4, "end_run adds the run's cleared Lockdowns and executions (%s)" % str(Save.data.stats))
+	Save.data = Save.defaults()
+	Save.data.stats.lockdowns = 1
+	var wu: Dictionary = {}
+	for u in Content.UNLOCKS: wu[u.w] = u
+	ok(Save.unlock_progress(wu.wisp) == [1, 1], "one cleared Lockdown fills the wisp goal")
+	ok(Save.unlock_progress(wu.arc) == [0, 10] and Save.unlock_progress(wu.aura) == [1, 5], "arc needs 10 executions, aura 5 Lockdowns")
+	# an old profile: the new stats default to 0, unlocked weapons stay
+	Save.data = Save.defaults()
+	Save._merge(Save.data, {"stats": {"runs": 9, "kills": 9000}, "unlocked": ["wisp", "arc", "aura"]})
+	ok(int(Save.data.stats.lockdowns) == 0 and int(Save.data.stats.executions) == 0 and int(Save.data.stats.runs) == 9, "an old profile reads the new stats as 0")
+	ok(Save.weapon_pool().has("wisp") and Save.weapon_pool().has("arc") and Save.weapon_pool().has("aura") and not Save.check_unlocks().has("wisp"), "wisp, arc and aura stay unlocked")
+	Save.check_unlocks()
+	ok(Save.data.unlocked.has("wisp") and Save.data.unlocked.has("arc") and Save.data.unlocked.has("aura"), "and a check never takes them back")
+	Save.data = keep
+
 func _closed_test_tests() -> void:
 	await _hud_cleanup_tests()
 	await _low_life_tests()
 	_fury_execution_tests()
 	_role_life_tests()
+	_meta_pull_tests()
 	print("== closed test: standing on liquids")
 	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4207})
 	w.stats.set_source("t", [["invuln", "add", 1.0]])

@@ -100,7 +100,9 @@ var hoard := 0.0                 # bank-or-push: fills with kills/elites/events;
 var hoard_mult := 1.0            # grows each time a gate is walked past (x1 .. x3)
 var hoard_banked := 0.0          # total banked this run (after multipliers)
 var hoard_lost := 0.0            # unbanked hoard lost on death
-var hoard_echoes := 0            # Echoes earned by banking (added at end_run)
+const HOARD_ECHO_MAX := 6          # Echoes banked hoards pay over one run (the Daily first clear's +3 comes after)
+var hoard_echoes := 0            # Echoes earned by banking, capped at HOARD_ECHO_MAX, plus the Daily first clear (added at end_run)
+var _bank_echoes := 0            # the banked part of hoard_echoes: what the cap counts
 var daily := false               # the Daily Rift (or a shared code): no gear, passives, legendaries or sky
 var daily_code := ""
 var daily_date := ""
@@ -3590,6 +3592,8 @@ func end_run(win: bool, quiet: bool = false) -> void:
 	d.stats.playtime = float(d.stats.playtime) + t
 	d.stats.best_combo = maxi(int(d.stats.best_combo), best_combo)
 	d.stats.champions = int(d.stats.get("champions", 0)) + champions_slain
+	d.stats["lockdowns"] = int(d.stats.get("lockdowns", 0)) + lockdown.cleared          # the skill goals of wisp, arc and aura
+	d.stats["executions"] = int(d.stats.get("executions", 0)) + int(metrics.executions)
 	if not win and not quiet:
 		d.stats.deaths = int(d.stats.deaths) + 1
 		bosses.on_player_death()
@@ -3734,9 +3738,10 @@ func fulfil_prophecy() -> void:
 func bank_hoard(at: Vector2, drop: bool = true) -> Dictionary:
 	var v := hoard * hoard_mult
 	var g := v * 0.5
-	var e := int(v / 300.0)
+	var e := clampi(int(v / 300.0), 0, HOARD_ECHO_MAX - _bank_echoes)
 	var items := mini(4, int(v / 150.0))
 	gold += g
+	_bank_echoes += e
 	hoard_echoes += e
 	hoard_banked += v
 	if drop:

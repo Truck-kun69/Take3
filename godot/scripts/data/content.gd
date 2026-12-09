@@ -128,11 +128,11 @@ const MAX_WEAPONS := 4
 const UNLOCKS := [
 	{"w": "lance", "stat": "kills", "need": 150, "d": "Slay 150 foes"},
 	{"w": "mine", "stat": "runs", "need": 2, "d": "Finish 2 runs"},
-	{"w": "wisp", "stat": "kills", "need": 600, "d": "Slay 600 foes"},
+	{"w": "wisp", "stat": "lockdowns", "need": 1, "d": "Clear a Lockdown"},
 	{"w": "cleave", "stat": "champions", "need": 1, "d": "Slay a Rift Champion"},
 	{"w": "glaive", "stat": "cleared", "need": 1, "d": "Clear Act I"},
-	{"w": "arc", "stat": "best_combo", "need": 80, "d": "Reach an 80 kill combo"},
-	{"w": "aura", "stat": "kills", "need": 2500, "d": "Slay 2,500 foes"},
+	{"w": "arc", "stat": "executions", "need": 10, "d": "Execute 10 elites"},
+	{"w": "aura", "stat": "lockdowns", "need": 5, "d": "Clear 5 Lockdowns"},
 	{"w": "totem", "stat": "cleared", "need": 2, "d": "Clear two acts"},
 	{"w": "meteor", "stat": "champions", "need": 6, "d": "Slay 6 Rift Champions"},
 ]
