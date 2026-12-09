@@ -8411,6 +8411,8 @@ func _plates(h: Hud) -> Array:
 func _plate_text(p: Node) -> String:
 	return (p.get_child(0) as Label).text
 
+const BANNER_HERO_MARGIN := 40.0          # UI units between a banner's foot and the screen's centre (the hero)
+
 func _hud_cleanup_tests() -> void:
 	print("== closed test: HUD clean-up")
 	var h := Hud.new()
@@ -8486,8 +8488,9 @@ func _hud_cleanup_tests() -> void:
 			hud.bind(wl)
 			wl.bosses.spawn_stage_boss(false)
 			for k in 3: await get_tree().process_frame
+			subs.hud = hud
 			co._show_panel("Drag the stick to move. Keep moving: the weapons fire on their own, and that is the whole of it.")
-			hud.show_banner("ACT ONE", "Where the first shard fell", Color.GOLD, 3.0)
+			hud.show_banner("ACT ONE", "Where the first shard fell", Color.GOLD, 30.0)
 			for k in 3: await get_tree().process_frame
 			var plate := hud.top_plate.get_global_rect()
 			var xp := hud.xp_bar.get_global_rect()
@@ -8496,26 +8499,51 @@ func _hud_cleanup_tests() -> void:
 			var band_end := row_bottom + 0.22 * vs.y
 			ok(hud.boss_bar.visible and bb.size.y > 0.0 and row_bottom <= Hud.top_row_bottom(UIKit.safe_margins(vs)),
 				"%s: the top HUD row (plate to boss bar) ends at %.0f, inside what the band keeps clear (%.0f)" % [tag, row_bottom, Hud.top_row_bottom(UIKit.safe_margins(vs))])
-			# the coach's panel alone, the subtitles alone, then (on the reference screen, which has the room) both
-			co._avoid(null)
-			var cr := co._panel.get_global_rect()
+			var br := hud.banner_box.get_global_rect()
+			var bn_bottom := br.position.y + hud.banner_box.get_combined_minimum_size().y
+			ok(br.position.y >= bb.end.y and br.position.y >= row_bottom, "%s: the banner's top (%.0f) is at or below the boss bar's bottom (%.0f)" % [tag, br.position.y, bb.end.y])
+			ok(bn_bottom <= vs.y * 0.5 - BANNER_HERO_MARGIN and bn_bottom <= band_end, "%s: the banner's bottom (%.0f) lies in the band and above the hero at the screen's centre (%.0f) by at least %.0f" % [tag, bn_bottom, vs.y * 0.5, BANNER_HERO_MARGIN])
+			# the coach's tip alone with the banner, then with a subtitle too; the subtitle is never held back
+			co._avoid(null, hud)
+			var cr_b := co._panel.get_global_rect()
+			var tip_fits_b := co._panel.visible
 			subs.exchange([["Warden", UIKit.TEXT, "A long line said over the fight, long enough to need two lines of text across the band, and then some more words.", 4.0]])
 			subs.step(0.5)
 			await get_tree().process_frame
 			await get_tree().process_frame
+			co._avoid(subs._panel, hud)
 			var sr := subs._panel.get_global_rect()
-			var rects := [["coach panel", cr], ["subtitles", sr]]
+			var cr := co._panel.get_global_rect()
+			var live: Array = [["banner", Rect2(br.position, Vector2(br.size.x, hud.banner_box.get_combined_minimum_size().y))], ["subtitles", sr]]
+			if co._panel.visible: live.append(["coach panel", cr])
+			print("   %s: row %.0f band_end %.0f banner %.0f..%.0f subtitle %.0f..%.0f coach h %.0f (alone under the banner: fits %s, with the subtitle: %s)" % [tag, row_bottom, band_end, br.position.y, bn_bottom, sr.position.y, sr.end.y, cr.size.y, str(tip_fits_b), str(co._panel.visible)])
+			for i in live.size():
+				var r: Rect2 = live[i][1]
+				ok(r.size.y > 0.0 and r.position.y >= row_bottom and not r.intersects(plate) and not r.intersects(xp) and not r.intersects(bb),
+					"%s: the %s %s starts under the top row and clears the timer, XP bar and boss bar" % [tag, live[i][0], str(r)])
+				for j in range(i + 1, live.size()):
+					ok(not r.intersects(live[j][1]), "%s: the %s and the %s do not overlap" % [tag, live[i][0], live[j][0]])
+			ok(sr.position.y >= bn_bottom, "%s: the subtitle stacks under the banner (%.0f >= %.0f)" % [tag, sr.position.y, bn_bottom])
 			if sz.y >= 1000:
-				co._avoid(subs._panel)
-				var cr2 := co._panel.get_global_rect()
-				rects.append(["coach panel under a subtitle", cr2])
-				ok(not cr2.intersects(sr), "%s: with a subtitle up the coach panel moves clear of it" % tag)
-			for pair in rects:
-				var r: Rect2 = pair[1]
-				ok(r.size.y > 0.0 and r.position.y >= row_bottom and r.end.y <= band_end and not r.intersects(plate) and not r.intersects(xp) and not r.intersects(bb),
-					"%s: the %s %s lies in the band under the top row (%.0f..%.0f of %.0f..%.0f) and clear of the timer, XP bar and boss bar" % [tag, pair[0], str(r), r.position.y, r.end.y, row_bottom, band_end])
-			var br := hud.banner_box.get_global_rect()
-			ok(br.position.y >= bb.end.y and br.position.y >= sr.end.y, "%s: the banner's top (%.0f) is below the boss bar's bottom (%.0f) and the subtitle's (%.0f)" % [tag, br.position.y, bb.end.y, sr.end.y])
+				ok(sr.end.y <= band_end and bn_bottom <= band_end, "%s: banner and subtitle lie in the band (end %.0f of %.0f)" % [tag, sr.end.y, band_end])
+				ok(not co._panel.visible, "%s: a 3-line tip that does not fit under the banner and the subtitle waits, hidden" % tag)
+			# the banner ends: the tip, under the subtitle, fits and shows; the subtitle ends too: it moves up to the band's top
+			hud.banner_time = 0.0
+			await get_tree().process_frame
+			await get_tree().process_frame
+			co._avoid(subs._panel, hud)
+			cr = co._panel.get_global_rect()
+			sr = subs._panel.get_global_rect()
+			var shown_after := co._panel.visible
+			if sz.y >= 1000:
+				ok(shown_after and cr.end.y <= band_end and cr.position.y >= sr.end.y and sr.position.y >= row_bottom,
+					"%s: once the banner ends the waiting tip shows under the subtitle, inside the band (%s, %s, band to %.0f)" % [tag, str(cr), str(sr), band_end])
+			subs.step(10.0)
+			await get_tree().process_frame
+			co._avoid(subs._panel, hud)
+			cr = co._panel.get_global_rect()
+			ok(co._panel.visible == (cr.end.y <= band_end) and cr.position.y >= row_bottom and not cr.intersects(plate) and not cr.intersects(xp) and not cr.intersects(bb),
+				"%s: with no banner or subtitle the tip sits at the band's top, clear of the top row (%s; band to %.0f; visible %s)" % [tag, str(cr), band_end, str(co._panel.visible)])
 			sv.queue_free()
 	# portrait keeps today's placement: the foot of the subtitle over the touch cluster, not the top band
 	UIKit.touch_mode = 1

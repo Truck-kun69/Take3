@@ -561,14 +561,21 @@ func _fit_top(vs: Vector2) -> void:
 	events_lbl.position = Vector2(ex, ey)
 
 ## The banner hangs a fifth of the way down, and never over the boss's name and bar when they hang lower (a short screen,
-## or the bar pushed down under the lantern or the event list). Landscape: under a three-line subtitle (Subtitles.RUN_ROOM) in
-## the band under the top row (the act's banner and its narrator's line come together at a run's start); lower, it would
-## sit on the hero.
+## or the bar pushed down under the lantern or the event list). Landscape: the top of the band under the top HUD row,
+## which the subtitle and the coach's panel then stack under (stack_top): a banner never moves down onto the hero.
 func _place_banner(vs: Vector2) -> void:
 	var y := vs.y * 0.2
-	if vs.x >= vs.y: y = maxf(y, top_row_bottom(_safe) + Subtitles.BAND_GAP + Subtitles.RUN_ROOM + 8.0)
+	if vs.x >= vs.y: y = top_row_bottom(_safe) + Subtitles.BAND_GAP
 	if boss_box.visible: y = maxf(y, boss_box.position.y + boss_box.get_combined_minimum_size().y + 8.0)
 	banner_box.position = Vector2(0, y)
+
+## Landscape: where the next thing in the band (subtitle, coach panel) starts: under a live banner (with the room its
+## landing punch takes), else at the band's top.
+func stack_top() -> float:
+	if banner_time > 0.0: return banner_box.position.y + banner_box.get_combined_minimum_size().y + BANNER_PUNCH + Subtitles.BAND_GAP
+	return top_row_bottom(_safe) + Subtitles.BAND_GAP
+
+const BANNER_PUNCH := 10.0           # the banner grows 12% about 40 units down its box as it lands
 
 ## The boss's name and bar (or a Lockdown's wave line): centred under the plate, and under the lantern, the event list or
 ## the streak where one of them shares its columns (by more than a sliver: sideways the event list's box reaches 3 units

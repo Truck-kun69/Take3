@@ -79,6 +79,8 @@ var _bank0 := 0
 var _panel: PanelContainer
 var _body: Label
 var _anim := 0.0
+var _fits := true            # landscape: the panel fits the band under the banner and the subtitle (else it waits hidden)
+var _on := false             # a prompt is up (it may be waiting for room)
 var _base_y := 0.0           # the panel's top as _show_panel placed it (a tall subtitle lifts it from there)
 
 func _ready() -> void:
@@ -135,16 +137,23 @@ func _process(dt: float) -> void:
 	tick(dt)
 	_anim += dt
 	if active != "" and _ring_at().z > 0.0: queue_redraw()
-	if _panel != null and _panel.visible:
-		_avoid(main.subtitles._panel if main.get("subtitles") != null else null)
+	if _panel != null and on and active != "":
+		_avoid(main.subtitles._panel if main.get("subtitles") != null else null, main.hud if main.get("hud") != null else null)
 
-## Landscape: the panel's top is the band's (under the top HUD row) or, when a subtitle is up there, under it. Touch
-## upright: a subtitle taller than Subtitles.RUN_ROOM (four lines) pushes the panel up, so the two never overlap.
-func _avoid(sp: Control) -> void:
+## Landscape: the panel stacks in the band under the top HUD row: under a live banner and under a subtitle that is up. If
+## it does not fit what is left of the band (22% of the screen under the top row) it waits, hidden, and its time does not
+## run (tick), until it does. Touch upright: a subtitle taller than Subtitles.RUN_ROOM (four lines) pushes the panel up.
+func _avoid(sp: Control, hud: Hud) -> void:
 	if _panel == null: return
 	var shown := sp != null and sp.visible
-	if get_viewport_rect().size.x >= get_viewport_rect().size.y:
-		_panel.position.y = maxf(_base_y, sp.get_global_rect().end.y + 8.0) if shown else _base_y
+	var vs := get_viewport_rect().size
+	if vs.x >= vs.y:
+		var m := UIKit.safe_margins(vs)
+		var top := hud.stack_top() if hud != null else Hud.top_row_bottom(m) + Subtitles.BAND_GAP
+		if shown: top = maxf(top, sp.get_global_rect().end.y + 8.0)
+		_fits = top + _panel.size.y <= Hud.top_row_bottom(m) + 0.22 * vs.y
+		_panel.visible = _on and _fits
+		_panel.position.y = top
 	elif UIKit.is_touch():
 		_panel.position.y = minf(_base_y, sp.get_global_rect().position.y - 8.0 - _panel.size.y) if shown else _base_y
 
@@ -169,7 +178,7 @@ func tick(dt: float) -> void:
 		if float(snooze[k]) <= 0.0: snooze.erase(k)
 	if done_flash > 0.0: done_flash -= dt
 	if active != "":
-		shown_t += dt
+		if _fits: shown_t += dt                            # a tip waiting for room in the band is not yet being read
 		if _done(active):
 			mark(d, active)
 			active = ""
@@ -259,7 +268,9 @@ func _touch_ui() -> bool:
 
 func _show_panel(txt: String) -> void:
 	if _panel == null: return
-	_panel.visible = txt != ""
+	_on = txt != ""
+	_fits = true
+	_panel.visible = _on
 	queue_redraw()
 	if txt == "": return
 	_body.text = txt

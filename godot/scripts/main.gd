@@ -55,6 +55,7 @@ func _ready() -> void:
 	add_child(sub_layer)
 	subtitles = Subtitles.new()
 	sub_layer.add_child(subtitles)
+	subtitles.hud = hud
 	voice_dir = VoiceDirector.new()
 	add_child(voice_dir)
 	hud.pause_pressed.connect(_pause)

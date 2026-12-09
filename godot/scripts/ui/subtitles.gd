@@ -20,6 +20,8 @@ var _alpha := 0.0
 var _panel: PanelContainer
 var _text: RichTextLabel
 var _shown := ""
+var hud: Hud                       # main sets it: in the landscape band the subtitle stacks under a live banner
+var _band := false
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -98,6 +100,7 @@ func _on_end(info: Dictionary) -> void:
 
 func _process(dt: float) -> void:
 	if not manual_clock: step(dt)
+	if _band and hud != null and _panel != null and absf(_panel.offset_top - hud.stack_top()) > 0.5: _layout()      # a banner came or went
 
 func step(dt: float) -> void:
 	var was := _left
@@ -140,6 +143,7 @@ func _layout() -> void:
 	var w := minf(vs.x - m.x - m.z - 48.0, 920.0)
 	var shift := 0.0
 	var band := in_run and vs.x >= vs.y
+	_band = band
 	if in_run and UIKit.is_touch() and vs.x >= 820.0 and not band:
 		# centred in the safe area, not the screen: a camera cutout on the left-handed side shifts the touch buttons
 		w = minf(w, (vs.x - m.x - m.z) * RUN_W_SIDE)
@@ -150,7 +154,7 @@ func _layout() -> void:
 	_panel.offset_right = w * 0.5 + shift
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	if band:
-		var top := Hud.top_row_bottom(m) + BAND_GAP
+		var top := hud.stack_top() if hud != null else Hud.top_row_bottom(m) + BAND_GAP
 		_panel.anchor_top = 0.0
 		_panel.anchor_bottom = 0.0
 		_panel.offset_top = top
