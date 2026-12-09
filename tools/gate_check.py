@@ -43,7 +43,12 @@
    (tools/build_web.sh, pack_web.py) and no web renderer override in project.godot; tools/build_android.sh has
    no lite mode and refuses an unsigned CI release; built, its size and the .ctex bytes inside printed, the
    voice manifest and every voice clip in the project inside it (each .ogg.import remap and the imported stream it
-   names); its versionName is project.godot's config/version (the preset's version/name is empty)
+   names); its versionName is project.godot's config/version (the preset's version/name is empty); 16 KB pages
+   (Google Play): `zipalign -c -P 16 -v 4` passes on the APK, and every LOAD segment of every lib/arm64-v8a/*.so
+   (readelf -lW on the extracted file) is aligned 0x4000 or more; each library's minimum is printed
+9. late-game benchmark smoke (when xvfb-run is installed): tests/late_bench.tscn at High under Xvfb exits 0, prints
+   its LATE line and reaches 400 foes or more; its sim, view and frame ms are printed. A smoke, not a budget: the
+   8 ms line the bench prints (0.12.0 accepted it as unmet, R61) does not fail the gate
 """
 import glob
 import io
@@ -78,7 +83,69 @@ HERO_RANGE = {"cast": (0.65, 1.10), "roll": (0.45, 0.80), "jump": (0.55, 1.00)}
 SMOKE_STD = 32.0
 SMOKE_MEDIAN = 0.08
 SMOKE_FOES = 20
+LATE_FOES = 400
+MIN_LOAD_ALIGN = 0x4000                 # 16 KB pages
 FAILS = []
+
+
+def android_build_tool(name):
+    """A build-tools binary the way tools/build_android.sh finds it: the newest version under $TOOLS (default ~/toolchains)."""
+    sdk = os.path.join(os.path.expanduser(os.environ.get("TOOLS", "~/toolchains")), "android-sdk", "build-tools")
+    ver = lambda p: [int(x) if x.isdigit() else 0 for x in re.split(r"[.\-]", os.path.basename(p))]
+    for d in sorted(glob.glob(os.path.join(sdk, "*")), key=ver, reverse=True):
+        if os.path.exists(os.path.join(d, name)): return os.path.join(d, name)
+    return shutil.which(name)
+
+
+def min_load_align(readelf_out):
+    """The smallest Align of the LOAD segments in `readelf -lW` output (None when there are none)."""
+    al = [int(m.group(1), 16) for m in re.finditer(r"^\s*LOAD\b.*\s(0x[0-9a-fA-F]+)\s*$", readelf_out, re.M)]
+    return min(al) if al else None
+
+
+def parse_late(out):
+    """(line, frame ms, sim ms, view ms, foes) from late_bench's LATE frame line; Nones when it is missing."""
+    line = next((l for l in out.splitlines() if l.startswith("LATE frame ")), "")
+    m = re.search(r"frame ([\d.]+) ms \| sim ([\d.]+) view ([\d.]+) = [\d.]+ ms", line)
+    f = re.search(r"cap \d+: foes (\d+)", line)
+    if not (m and f): return line, None, None, None, None
+    return line, float(m.group(1)), float(m.group(2)), float(m.group(3)), int(f.group(1))
+
+
+def check_16kb(apk):
+    """Google Play's 16 KB page size: zipalign -P 16 on the APK, and every arm64 .so's LOAD segments aligned to 0x4000+."""
+    za = android_build_tool("zipalign")
+    if za is None:
+        check(False, f"{apk}: zipalign not found (Android build-tools under ~/toolchains/android-sdk), so 16 KB alignment is unchecked")
+    else:
+        r = subprocess.run([za, "-c", "-P", "16", "-v", "4", apk], capture_output=True, text=True, timeout=300)
+        bad = [l.strip() for l in r.stdout.splitlines() if "(OK" not in l and "Verifying" not in l and "Verification" not in l and l.strip()]
+        check(r.returncode == 0, f"{apk}: zipalign -c -P 16 -v 4 exit {r.returncode}" +
+              (f"; misaligned: {'; '.join(bad[:6])}" if r.returncode != 0 else " (page-aligned for 16 KB)"))
+    readelf = shutil.which("readelf")
+    with zipfile.ZipFile(apk) as z, tempfile.TemporaryDirectory() as d:
+        sos = sorted(n for n in z.namelist() if n.startswith("lib/arm64-v8a/") and n.endswith(".so"))
+        check(len(sos) > 0 and readelf is not None,
+              f"{apk}: {len(sos)} lib/arm64-v8a/*.so inside" + ("" if readelf else "; readelf not found, so LOAD alignment is unchecked"))
+        for n in sos if readelf else []:
+            z.extract(n, d)
+            r = subprocess.run([readelf, "-lW", os.path.join(d, n)], capture_output=True, text=True, timeout=120)
+            al = min_load_align(r.stdout)
+            check(al is not None and al >= MIN_LOAD_ALIGN,
+                  f"{apk}:{n}: minimum LOAD alignment {'none (readelf found no LOAD segment)' if al is None else hex(al)} (>= {hex(MIN_LOAD_ALIGN)})")
+
+
+def late_smoke():
+    """tests/late_bench.tscn at High under Xvfb: exits 0, prints its LATE line, reaches LATE_FOES foes. Its 8 ms verdict is not a gate."""
+    with tempfile.TemporaryDirectory() as prof:
+        r = subprocess.run(["xvfb-run", "-a", GODOT, "--path", GD, "res://tests/late_bench.tscn", "--", "3"], capture_output=True, text=True,
+                           timeout=900, env=dict(os.environ, XDG_DATA_HOME=prof))
+    line, frame, sim, view, foes = parse_late(r.stdout + r.stderr)
+    print(f"      {line or 'no LATE line'}")
+    if frame is not None: print(f"      sim {sim:.2f} ms, view {view:.2f} ms, frame {frame:.1f} ms (information: the 8 ms budget is not gated, R61)")
+    check(r.returncode == 0 and frame is not None and foes >= LATE_FOES,
+          f"late-game benchmark smoke: tests/late_bench.tscn exit {r.returncode}, " +
+          (f"LATE line printed with {foes} foes (>= {LATE_FOES})" if frame is not None else "no LATE line printed (or it did not parse)"))
 
 
 def check(ok, msg):
@@ -445,7 +512,14 @@ def main(build_apk=True):
             check(len(baked) > 0 or not can_bake,
                   f"the APK carries {len(baked)} baked shaders ({sum(z.getinfo(n).compress_size for n in baked) / 1e6:.2f} MB)" +
                   ("" if can_bake else "; this machine has no xvfb-run or Vulkan driver, so none were expected"))
+        if ok: check_16kb(apk)
         check(ok, f"APK {apk}: " + (f"{os.path.getsize(apk)} bytes = {os.path.getsize(apk) / 1e6:.2f} MB" if os.path.exists(apk) else "missing"))
+    # 9 ----------------------------------------------------------------
+    section("9. late-game benchmark smoke (Xvfb)")
+    if not shutil.which("xvfb-run"):
+        check(True, "late-game benchmark smoke: skipped, xvfb-run is not installed")
+    else:
+        late_smoke()
     print(f"\ngate_check: {len(FAILS)} failed check(s)")
     return 1 if FAILS else 0
 
