@@ -1,6 +1,12 @@
 # Prop model credits
 
-`crystal`, `pillar`, `tree`, `rock` and `bones` (.glb) were generated for Shardfall: a concept image from FLUX.1 [schnell],
-turned into a 3D model by TRELLIS 2 (Microsoft, MIT licence), both run on fal.ai. Then
-`tools/blender/import_props.py` reduced, recoloured and tagged them. The concept images are in
-`tools/fal/concepts/`. Check fal.ai's terms for commercial use of generated outputs.
+Every prop here was generated for Shardfall through fal.ai (AI); none comes from a free pack. Then Blender scripts
+reduced, recoloured and tagged them. The fal calls for the first group are in `tools/fal_cache.json`.
+
+* `tree`, `tree_dead`, `rock`, `bush`, `arch`, `wall`, `pillar` and `bones`: a concept image from FLUX.1 [schnell],
+  turned into a textured model by Hunyuan3D 3.1 Pro, finished by `tools/blender/process_fal_assets.py`.
+* `crystal`, and the Act V set pieces `tree_4`, `rock_4` and `pillar_4`: a concept image from FLUX.1 [schnell], turned into a 3D
+  model by TRELLIS 2 (Microsoft, MIT licence), finished by `tools/blender/import_props.py`. Their concept
+  images are in `tools/fal/concepts/`.
+
+Check the services' terms (fal.ai, Tencent Hunyuan3D, Microsoft TRELLIS) for commercial use of generated outputs.

@@ -15,18 +15,19 @@ The release key steps are in `docs/RELEASE.md`.
 
 ## Store listing
 
-**Short description** (76 of 80 characters):
+**Short description** (77 of 80 characters):
 
-> Four exiles. Five acts. Endless hordes. A dark action RPG that runs offline.
+> Four exiles. Five acts. Packs, elites and bosses. A dark action RPG, offline.
 
 **Full description:**
 
-> The Veil has torn and the shards have fallen. Choose one of four exiles and hold the rift against
-> hundreds of creatures at once.
+> The Veil has torn and the shards have fallen. Choose one of four exiles and fight your way through the rift:
+> packs of foes, elites, Lockdown arenas and a boss at the end of every act.
 >
 > - Four exiles, each built around one mechanic: the Warden's shieldwall, the Sparkcaller's ricochets, the
 >   Emberwitch's spreading fire, the Stormwright's lightning.
-> - Five acts, from Mossglen Hollow to the Drowned Cathedral, each with its own boss.
+> - Five acts of about eight minutes each, from Mossglen Hollow to the Drowned Cathedral, each with its own boss.
+> - Packs and elites to read and break, and Lockdown arenas: survive three waves before the seal fades, then open the chest.
 > - Build as you fight: weapons, support gems, perks, evolutions and fusions at every level-up.
 > - Gear and crafting with shards, a passive web, Torment difficulties and a Daily Rift with a share code.
 > - Bargain with the Whisperer, bank or push your hoard at extraction portals, and find the Rift Echoes

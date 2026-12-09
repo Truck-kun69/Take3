@@ -1181,7 +1181,20 @@ func show_options(back: String = "menu") -> void:
 				["budget", "mid-range", "flagship"][Quality.device_class()], Quality.NAMES[Quality.tier()] if int(Save.opt("gfx")) == 0 else "overridden"], 14, UIKit.DIM, true, "italic")
 			info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			v.add_child(info)
-	UIKit.foot(v).add_child(UIKit.button("Back", func(): Save.flush(); _opt_tab = 0; act.emit(back, null), 52))
+	var fr := _grid(2, 10)
+	var about := UIKit.button("About", func(): show_about(back), 52)
+	var bk := UIKit.button("Back", func(): Save.flush(); _opt_tab = 0; act.emit(back, null), 52)
+	for b in [about, bk]:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		fr.add_child(b)
+	UIKit.foot(v).add_child(fr)
+
+## Options > About: privacy, licences and the AI-made assets (About holds the texts). Back returns to Options.
+func show_about(back: String = "menu") -> void:
+	var v := _open(900)
+	_title(v, "About", "Shardfall " + Diag.version())
+	About.fill(v)
+	UIKit.foot(v).add_child(UIKit.button("Back", func(): show_options(back), 52))
 
 ## Graphics > UI scale: the canvas scale on top of the automatic one (main._ui_scale), in four steps. The value is
 ## the scale this screen applies (main clamps it where the pages would no longer fit), with a note when it is less.

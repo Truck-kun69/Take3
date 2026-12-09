@@ -8495,8 +8495,83 @@ func _meta_pull_tests() -> void:
 	ok(Save.data.unlocked.has("wisp") and Save.data.unlocked.has("arc") and Save.data.unlocked.has("aura"), "and a check never takes them back")
 	Save.data = keep
 
+## Options > About: the three sections, what each must name, the compiled licence text matching the files it came from,
+## and the page on the real Options screen (a button, a scrolling body, nothing under the text floor).
+func _about_tests() -> void:
+	print("== closed test: the About page")
+	var secs: Array = About.sections()
+	ok(secs.map(func(x): return x[0]) == ["Privacy", "Licences", "AI-made assets"], "About has Privacy, Licences and AI-made assets, in that order (%s)" % str(secs.map(func(x): return x[0])))
+	var by := {}
+	for x in secs: by[x[0]] = String(x[1])
+	var lic: String = by.get("Licences", "")
+	var ai: String = by.get("AI-made assets", "")
+	var pv: String = by.get("Privacy", "")
+	ok(lic.contains("Godot Engine") and lic.contains("MIT") and lic.contains("SIL Open Font License") and lic.contains("Permission is hereby granted"), "Licences hold Godot Engine's MIT text and the SIL Open Font License")
+	for fam in ["Alegreya Sans", "Cinzel", "Cinzel Decorative", "EB Garamond", "Marcellus SC"]:
+		ok(lic.contains(fam), "Licences name the font family " + fam)
+	ok(lic.contains("CC0") and lic.contains("ambientCG") and lic.contains("Poly Haven") and lic.contains("KayKit") and lic.contains("Quaternius"), "Licences credit the CC0 textures and model packs")
+	ok(lic.contains(Engine.get_copyright_info()[0].name) and lic.split("\n").size() > 100, "Licences carry the engine's copyright list (%d lines)" % lic.split("\n").size())
+	for w in ["Meshy", "Hunyuan3D", "ElevenLabs", "fal"]:
+		ok(ai.contains(w), "AI-made assets name " + w)
+	ok(ai.contains("61 spoken lines") and ai.contains("Hunyuan3D 3.1"), "AI-made assets give the voice-line count and the Hunyuan3D version")
+	ok(pv.contains("no data") and pv.contains("no network") and pv.contains("play log") and pv.contains("Copy report") and pv.contains("clipboard") and pv.contains("no ads") and pv.contains("no accounts"),
+		"Privacy says: no data, no network, no ads, no accounts, the play log stays on the phone, Copy report only writes the clipboard")
+	var priv_md := FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://").path_join("../docs/PRIVACY.md"))
+	ok(priv_md.contains("play log") and priv_md.contains("also in the game"), "docs/PRIVACY.md mentions the play log and that the same text is in the game")
+	var mail := RegEx.new()
+	mail.compile("[\\w.+-]+@[\\w.-]+")
+	var all_text := ""
+	for x in secs: all_text += String(x[1]) + "\n"
+	ok(mail.search(all_text) == null, "no email address anywhere in the About texts")
+	# the compiled OFL text and each notice are what fonts/LICENSE-<font>.txt say
+	var ofl := _squash(About.unwrap(About.OFL))
+	var files := {"Alegreya Sans": "alegreya-sans", "Cinzel": "cinzel", "Cinzel Decorative": "cinzel-decorative", "EB Garamond": "eb-garamond", "Marcellus SC": "marcellus-sc"}
+	var strip := RegEx.new()
+	strip.compile("\\s*\\([\\w.+-]+@[\\w.-]+\\)")
+	for f in About.FONTS:
+		var txt := FileAccess.get_file_as_string("res://fonts/LICENSE-%s.txt" % files[f[0]])
+		var norm := _squash(strip.sub(txt, "", true))
+		ok(files.has(f[0]) and txt != "" and norm.contains(_squash(String(f[1]))), "the notice for %s is the one in its LICENSE file" % f[0])
+		ok(norm.contains(ofl), "the SIL OFL text matches fonts/LICENSE-%s.txt" % files[f[0]])
+	var lic_files := Array(DirAccess.get_files_at("res://fonts")).filter(func(n): return n.begins_with("LICENSE-"))
+	ok(lic_files.size() == About.FONTS.size(), "every fonts/LICENSE-*.txt has its family in About (%d files, %d families)" % [lic_files.size(), About.FONTS.size()])
+	# the screen
+	var sv: Node = get_node("/root/Save")
+	var keep: Dictionary = sv.data
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	sv.data.intro_seen = true
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	mn.screens.show_options("menu")
+	ok(_btn(mn.screens, "About") != null, "Options has an About button")
+	ok(_press(mn.screens, "About"), "pressing About opens the page")
+	for k in 3: await get_tree().process_frame
+	var heads := _texts(mn.screens, "Label")
+	ok(heads.has("PRIVACY") and heads.has("LICENCES") and heads.has("AI-MADE ASSETS"), "the About page shows its three sections")
+	var low := 0
+	for l in mn.screens.find_children("*", "Label", true, false):
+		if (l as Label).get_theme_font_size("font_size") < 11.5: low += 1
+	ok(low == 0, "no About label is under the 11.5 sp floor (%d)" % low)
+	var sc: ScrollContainer = mn.screens.find_children("*", "ScrollContainer", true, false)[0]
+	ok(sc.get_v_scroll_bar().max_value > sc.size.y + 200.0, "the About page scrolls (content %.0f in a %.0f view)" % [sc.get_v_scroll_bar().max_value, sc.size.y])
+	ok(_press(mn.screens, "Back") and (await _about_back_to_options(mn)), "Back from About returns to Options")
+	mn.queue_free()
+	sv.data = keep
+
+## all runs of whitespace as one space (a licence file's hard line breaks against the page's unwrapped text)
+func _squash(t: String) -> String:
+	var r := RegEx.new()
+	r.compile("\\s+")
+	return r.sub(t, " ", true).strip_edges()
+
+func _about_back_to_options(mn: Node) -> bool:
+	await get_tree().process_frame
+	return _texts(mn.screens, "Label").has("OPTIONS")
+
 func _closed_test_tests() -> void:
 	_save_backup_and_playlog_tests()
+	await _about_tests()
 	await _hud_cleanup_tests()
 	await _low_life_tests()
 	_fury_execution_tests()
