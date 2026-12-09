@@ -7,6 +7,8 @@ const VERSION := 2
 var path := "user://profile.json"
 var data: Dictionary = {}
 var _dirty := false
+var _main_bad := false          # load_profile fell back to the backup because the main file was unreadable
+var _write_failed := false      # the last flush could not write its temp file (marked once, not every second)
 var _t := 0.0
 
 const DEFAULT_OPTIONS := {
@@ -60,17 +62,29 @@ func defaults() -> Dictionary:
 
 func load_profile() -> void:
 	data = defaults()
+	_main_bad = false
 	var parsed = _read_profile(path)
 	if typeof(parsed) != TYPE_DICTIONARY:
-		if not FileAccess.file_exists(path + ".bak"):
-			if FileAccess.file_exists(path): push_warning("profile unreadable, starting fresh")
-			return
-		parsed = _read_profile(path + ".bak")
+		var main_there := FileAccess.file_exists(path)
+		# the crash window between flush's two renames: no main, and a complete .tmp holds the newest save
+		if not main_there:
+			parsed = _read_profile(path + ".tmp")
+			if typeof(parsed) == TYPE_DICTIONARY:
+				Diag.mark("warning: profile missing, loaded the unfinished save (profile.json.tmp)")
 		if typeof(parsed) != TYPE_DICTIONARY:
-			Diag.mark("warning: profile and its backup both unreadable, starting fresh")
-			push_warning("profile unreadable, starting fresh")
-			return
-		if FileAccess.file_exists(path): Diag.mark("warning: profile unreadable, loaded the backup (profile.json.bak)")
+			if not FileAccess.file_exists(path + ".bak"):
+				if main_there: push_warning("profile unreadable, starting fresh")
+				return
+			parsed = _read_profile(path + ".bak")
+			if typeof(parsed) != TYPE_DICTIONARY:
+				Diag.mark("warning: profile and its backup both unreadable, starting fresh")
+				push_warning("profile unreadable, starting fresh")
+				return
+			if main_there:
+				_main_bad = true                       # flush must not rotate this bad main over the good backup
+				Diag.mark("warning: profile unreadable, loaded the backup (profile.json.bak)")
+			else:
+				Diag.mark("warning: profile missing, loaded the backup (profile.json.bak)")
 	_merge(data, parsed)
 	# a profile saved before the default became 1 keeps what it had: off (one that chose a setting saved it)
 	if not ((parsed.get("options", {}) as Dictionary).has("auto_salvage")): data.options.auto_salvage = 0
@@ -100,12 +114,13 @@ func _merge(dst: Dictionary, src: Dictionary) -> void:
 	for k in dst:
 		if not src.has(k):
 			continue
-		if typeof(dst[k]) == TYPE_DICTIONARY and typeof(src[k]) == TYPE_DICTIONARY and not ["atlas", "bestiary", "nemesis", "equipped", "selftest", "bench", "prophecy", "daily", "temper"].has(k):
+		if typeof(dst[k]) == TYPE_DICTIONARY and typeof(src[k]) == TYPE_DICTIONARY and not ["atlas", "bestiary", "nemesis", "equipped", "selftest", "bench", "prophecy", "daily", "temper", "playlog"].has(k):
 			_merge(dst[k], src[k])
 		else:
 			dst[k] = src[k]
 
 func _normalise() -> void:
+	_normalise_playlog()
 	data.gold = int(data.gold); data.hero = clampi(int(data.hero), 0, 3)
 	while data.cleared.size() < Content.STAGES.size(): data.cleared.append(false)      # profiles from before Act V
 	data.echoes = int(data.echoes); data.torment_max = clampi(int(data.torment_max), 0, Content.TORMENT.size() - 1)
@@ -172,6 +187,24 @@ func _normalise() -> void:
 		if have.has(int(u)) and not nw.has(int(u)): nw.append(int(u))
 	data.new_items = nw
 
+## The play log is copied whole (its runs and deaths have dynamic keys), so make sure a damaged one cannot break Diag.report_text.
+func _normalise_playlog() -> void:
+	var base: Dictionary = defaults().playlog
+	var pl = data.get("playlog")
+	if typeof(pl) != TYPE_DICTIONARY:
+		data.playlog = base
+		return
+	for k in base:
+		if typeof(pl.get(k)) != typeof(base[k]) and not (k == "minutes" and typeof(pl.get(k)) == TYPE_INT):
+			pl[k] = base[k]
+	pl.minutes = float(pl.minutes)
+	for k in pl.runs.keys():
+		var rw = pl.runs[k]
+		if typeof(rw) != TYPE_ARRAY or rw.size() < 2 or typeof(rw[0]) not in [TYPE_INT, TYPE_FLOAT] or typeof(rw[1]) not in [TYPE_INT, TYPE_FLOAT]:
+			pl.runs.erase(k)
+	for k in pl.deaths.keys():
+		if typeof(pl.deaths[k]) not in [TYPE_INT, TYPE_FLOAT]: pl.deaths.erase(k)
+
 func mark_dirty() -> void:
 	_dirty = true
 
@@ -184,21 +217,40 @@ func flush() -> void:
 	_dirty = false
 	_t = 0.0
 	var tmp := path + ".tmp"
-	var f := FileAccess.open(tmp, FileAccess.WRITE)
-	if f == null:
+	var text := JSON.stringify(data)
+	if not _write_tmp(tmp, text):
+		# nothing is rotated: the profile and its backup stay as they were, and the next flush tries again
+		_dirty = true
+		DirAccess.remove_absolute(tmp)
+		if not _write_failed: Diag.mark("warning: profile could not be written, the last save is kept")
+		_write_failed = true
 		push_warning("cannot write profile")
 		return
-	f.store_string(JSON.stringify(data))
-	f.close()
+	_write_failed = false
 	# keep the previous good profile as <path>.bak; if that move fails the new profile is still written
 	if FileAccess.file_exists(path):
 		var bak := path + ".bak"
-		if FileAccess.file_exists(bak): DirAccess.remove_absolute(bak)
-		var e := DirAccess.rename_absolute(path, bak)
-		if e != OK: Diag.mark("warning: profile backup failed (error %d)" % e)
+		if _main_bad:
+			DirAccess.remove_absolute(path)                 # a main known to be bad never replaces the good backup
+		else:
+			if FileAccess.file_exists(bak): DirAccess.remove_absolute(bak)
+			var e := DirAccess.rename_absolute(path, bak)
+			if e != OK: Diag.mark("warning: profile backup failed (error %d)" % e)
 	var d := DirAccess.open("user://")
 	if d:
 		d.rename(tmp.get_file(), path.get_file())
+	_main_bad = false
+
+## Writes text to p and checks it: the open, the store, the file error, and that the file reads back whole.
+func _write_tmp(p: String, text: String) -> bool:
+	var f := FileAccess.open(p, FileAccess.WRITE)
+	if f == null: return false
+	var stored := f.store_string(text)
+	var err := f.get_error()
+	f.close()
+	if not stored or err != OK: return false
+	var back = _read_profile(p)
+	return typeof(back) == TYPE_DICTIONARY
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_PAUSED:

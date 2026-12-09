@@ -8578,8 +8578,123 @@ func _about_back_to_options(mn: Node) -> bool:
 	await get_tree().process_frame
 	return _texts(mn.screens, "Label").has("OPTIONS")
 
+## 0.12.1 final review: the play log survives load and import, flush never loses the good copy, a Daily logs as "daily".
+func _final_fix_tests() -> void:
+	print("== closed test: final review fixes")
+	var keep_path: String = Save.path
+	var keep_data: Dictionary = Save.data
+	var base := "user://test_final_profile.json"
+	var abs_base := ProjectSettings.globalize_path(base)
+	for sfx in ["", ".bak", ".tmp", "_before_paste.json"]: DirAccess.remove_absolute(abs_base.get_basename() + (sfx if sfx.begins_with("_") else ".json" + sfx))
+	Save.path = base
+	Save.data = Save.defaults()
+	Save.data.playlog = {"days": ["2026-12-09"], "minutes": 12.5, "runs": {"campaign A1 T0": [3, 2], "daily A4 T0": [1, 0]}, "deaths": {"brute": 1}}
+	Save.flush()
+	Save.data = Save.defaults()
+	Save.load_profile()
+	var pl: Dictionary = Save.data.playlog
+	ok(str(pl.runs.get("campaign A1 T0", [])) == "[3.0, 2.0]" and pl.runs.size() == 2, "a loaded profile keeps its play log runs (%s)" % str(pl.runs))
+	ok(int(pl.deaths.get("brute", 0)) == 1, "a loaded profile keeps its deaths (%s)" % str(pl.deaths))
+	ok(pl.days == ["2026-12-09"] and absf(float(pl.minutes) - 12.5) < 0.001, "a loaded profile keeps its days and minutes")
+	ok(Diag.report_text().contains("campaign A1 T0: runs 3, wins 2"), "the report shows the loaded runs")
+	var text := Save.export_text()
+	Save.data = Save.defaults()
+	ok(Save.import_text(text) == "", "an exported save imports")
+	pl = Save.data.playlog
+	ok(str(pl.runs.get("daily A4 T0", [])) == "[1.0, 0.0]" and int(pl.deaths.get("brute", 0)) == 1 and pl.days.size() == 1 and absf(float(pl.minutes) - 12.5) < 0.001, "an imported profile keeps its whole play log (%s)" % str(pl))
+	# a profile with no playlog keeps the defaults; a damaged one cannot break the report
+	var f := FileAccess.open(base, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": 2, "gold": 5}))
+	f.close()
+	Save.load_profile()
+	ok(Save.data.playlog.runs.is_empty() and Save.data.playlog.days.is_empty(), "a profile with no play log gets the defaults")
+	for bad in ["oops", {"days": "x", "minutes": "y", "runs": [1], "deaths": 3}, {"days": [], "minutes": 1.0, "runs": {"a": "z", "b": [2, 1]}, "deaths": {"c": "q", "d": 2}}]:
+		f = FileAccess.open(base, FileAccess.WRITE)
+		f.store_string(JSON.stringify({"version": 2, "playlog": bad}))
+		f.close()
+		Save.load_profile()
+		var rep := Diag.report_text()
+		ok(rep.contains("-- play log --") and typeof(Save.data.playlog.runs) == TYPE_DICTIONARY, "a damaged play log (%s) loads and the report still builds" % str(bad).left(30))
+	ok(Save.data.playlog.runs.has("b") and not Save.data.playlog.runs.has("a") and Save.data.playlog.deaths.has("d") and not Save.data.playlog.deaths.has("c"), "a damaged play log keeps its good rows only")
+	# flush: a failed write rotates nothing
+	for sfx in ["", ".bak", ".tmp"]: DirAccess.remove_absolute(abs_base + sfx)
+	Save.data = Save.defaults()
+	Save.data.gold = 111
+	Save.flush()
+	Save.data.gold = 222
+	Save.flush()
+	DirAccess.make_dir_absolute(abs_base + ".tmp")           # the temp file cannot be opened (a folder with a file in it stays)
+	FileAccess.open(abs_base + ".tmp/keep", FileAccess.WRITE).close()
+	Save.data.gold = 333
+	Save.flush()
+	Save.flush()
+	ok(int(JSON.parse_string(FileAccess.get_file_as_string(base)).gold) == 222, "a failed write leaves the profile untouched")
+	ok(int(JSON.parse_string(FileAccess.get_file_as_string(base + ".bak")).gold) == 111, "repeated failed writes leave the backup untouched")
+	ok(Save._dirty, "a failed write stays dirty so it is tried again")
+	ok(not Save._write_tmp(abs_base + ".tmp", "{}"), "_write_tmp reports a path it cannot open")
+	DirAccess.remove_absolute(abs_base + ".tmp/keep")
+	DirAccess.remove_absolute(abs_base + ".tmp")
+	# flush after a load that fell back to the backup keeps the good backup
+	f = FileAccess.open(base, FileAccess.WRITE)
+	f.store_string("{ not json")
+	f.close()
+	Save.load_profile()
+	ok(int(Save.data.gold) == 111, "the corrupt main loads the backup")
+	Save.data.gold = 444
+	Save.flush()
+	ok(int(JSON.parse_string(FileAccess.get_file_as_string(base + ".bak")).gold) == 111, "the first flush after a fallback keeps the good backup")
+	ok(int(JSON.parse_string(FileAccess.get_file_as_string(base)).gold) == 444, "and writes the new main")
+	Save.data.gold = 555
+	Save.flush()
+	ok(int(JSON.parse_string(FileAccess.get_file_as_string(base + ".bak")).gold) == 444, "the next flush rotates normally again")
+	# a missing main: a complete .tmp is newest, then the .bak, then the defaults
+	DirAccess.remove_absolute(abs_base)
+	f = FileAccess.open(base + ".tmp", FileAccess.WRITE)
+	f.store_string(JSON.stringify({"version": 2, "gold": 777}))
+	f.close()
+	Save.load_profile()
+	ok(int(Save.data.gold) == 777, "a missing main loads a complete .tmp (%s)" % str(Save.data.gold))
+	DirAccess.remove_absolute(abs_base + ".tmp")
+	Save.load_profile()
+	ok(int(Save.data.gold) == 444, "a missing main and no .tmp load the backup (%s)" % str(Save.data.gold))
+	f = FileAccess.open(base + ".tmp", FileAccess.WRITE)
+	f.store_string("{ \"version\": 2, \"go")
+	f.close()
+	Save.load_profile()
+	ok(int(Save.data.gold) == 444, "a truncated .tmp is skipped for the backup")
+	for sfx in [".tmp", ".bak"]: DirAccess.remove_absolute(abs_base + sfx)
+	Save.load_profile()
+	ok(int(Save.data.gold) == 0, "nothing at all loads the defaults")
+	for sfx in ["", ".bak", ".tmp"]: DirAccess.remove_absolute(abs_base + sfx)
+	DirAccess.remove_absolute(abs_base.get_basename() + "_before_paste.json")
+	Save.path = keep_path
+	# a Daily Rift logs under its own key
+	Save.data = Save.defaults()
+	Save.data.options.sound = false
+	var wd := _world(Daily.config(5))
+	wd.t = 30.0
+	wd.end_run(true)
+	var wc := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 91})
+	wc.end_run(false, true)
+	var key := "daily A%d T0" % (wd.stage + 1)
+	ok(wd.daily and Save.data.playlog.runs.get(key, []) == [1, 1], "a Daily run is logged as '%s' (%s)" % [key, str(Save.data.playlog.runs)])
+	ok(Save.data.playlog.runs.get("campaign A1 T0", []) == [1, 0] and Save.data.playlog.runs.size() == 2, "a campaign run keeps its own key")
+	# a capped bank says why it pays nothing
+	var wb := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 92})
+	var banners := []
+	wb.banner.connect(func(a, b, _c): banners.append(a + " | " + b))
+	wb.hoard = 3000.0
+	wb.hoard_mult = 4.0
+	wb.bank_hoard(wb.pp, false)
+	wb.hoard = 3000.0
+	wb.hoard_mult = 4.0
+	wb.bank_hoard(wb.pp, false)
+	ok(banners.size() == 2 and not banners[0].contains("cap") and banners[1].contains("+0 Echoes (cap reached)"), "the capped bank banner says why (%s)" % str(banners))
+	Save.data = keep_data
+
 func _closed_test_tests() -> void:
 	_save_backup_and_playlog_tests()
+	_final_fix_tests()
 	await _about_tests()
 	await _hud_cleanup_tests()
 	await _low_life_tests()
