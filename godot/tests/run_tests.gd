@@ -5082,6 +5082,7 @@ func _threat_tests() -> void:
 	for k in 600: wm._step_threats(DT)
 	ok(wm.teles.is_empty(), "R12: a Mortar off screen never fires (10 s due, %d telegraphs)" % wm.teles.size())
 	wm.sw.pos[mi] = Vector2(150, 0)
+	wm.sw.ai_t[mi] = -1.0                       # an unseen new Mortar holds its first wait (MORTAR_FIRST); due it again for this check
 	wm._step_threats(DT)
 	var shells := 0
 	var shell_bad := 0
@@ -8400,6 +8401,7 @@ func _closed_test_tests() -> void:
 	await _hud_cleanup_tests()
 	await _low_life_tests()
 	_fury_execution_tests()
+	_role_life_tests()
 	print("== closed test: standing on liquids")
 	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4207})
 	w.stats.set_source("t", [["invuln", "add", 1.0]])
@@ -8492,6 +8494,74 @@ func _closed_test_tests() -> void:
 ## 0.12.1 closed-test fixes, HUD clean-up: repeated toasts merge into one plate (at most 4), the world shows at most 12
 ## damage texts and one of each reaction label nearby, the flask-2 toast is said once a flask per run, and in a landscape
 ## run the coach's panel and the subtitles sit in a band under the top HUD row (timer, boss bar), the boss banner under the bar.
+func _role_life_tests() -> void:
+	print("== closed test: role foes live long enough to act")
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 612})
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w.weapons.clear()
+	var at := w.pp + Vector2(200, 0)
+	var m := w.spawn_foe(Content.E.SPITTER, at, 0)
+	var m0: float = w.sw.mhp[m]
+	ok(w.make_mortar(m) and is_equal_approx(w.sw.mhp[m], m0 * 5.0) and is_equal_approx(w.sw.hp[m], m0 * 5.0), "a Mortar has 5x its life")
+	ok(not w.make_mortar(m) and is_equal_approx(w.sw.mhp[m], m0 * 5.0), "and cannot take the role twice for more")
+	var f := w.spawn_foe(Content.E.CHARGER, at + Vector2(0, 60), 0)
+	var f0: float = w.sw.mhp[f]
+	ok(w.make_firebrand(f) and is_equal_approx(w.sw.mhp[f], f0 * 5.0), "a Firebrand has 5x its life")
+	var h := w.spawn_foe(Content.E.RUNNER, at + Vector2(0, -60), 0)
+	var h0: float = w.sw.mhp[h]
+	ok(w.make_hunter(h, w.pp) and is_equal_approx(w.sw.mhp[h], h0 * 3.0) and is_equal_approx(w.sw.hp[h], h0 * 3.0), "a Hunter has 3x its life (Act II on)")
+	var w1 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 614})
+	var h1 := w1.spawn_foe(Content.E.RUNNER, w1.pp + Vector2(200, 0), 0)
+	var h10: float = w1.sw.mhp[h1]
+	ok(w1.make_hunter(h1, w1.pp) and is_equal_approx(w1.sw.mhp[h1], h10), "but Act I's Hunter keeps its life (a first run is no harder)")
+	var b := w.spawn_foe(Content.E.BRUTE, at + Vector2(0, 120), 1)
+	var b0: float = w.sw.mhp[b]
+	ok(w.make_warden(b) and is_equal_approx(w.sw.mhp[b], b0), "a Warden that was an elite keeps its life")
+	var b2 := w.spawn_foe(Content.E.BRUTE, at + Vector2(0, -120), 0)
+	var b20: float = w.sw.mhp[b2]
+	ok(w.make_warden(b2) and is_equal_approx(w.sw.mhp[b2], b20 * 5.0), "and one that was not takes an elite's life, as before")
+	# the Mortar's first volley: 1.0 s after it is on screen, then every MORTAR_GAP
+	var mu: int = w.sw.uid[m]
+	var t0 := w.t
+	var first := -1.0
+	var gap := -1.0
+	for k in 600:
+		w.sw.pos[m] = at                              # it holds its place; the others are not under test
+		w.step(1.0 / 60.0)
+		var n := int(w.metrics.threats.get("volley", 0))
+		if n >= 1 and first < 0.0: first = w.t - t0
+		elif n >= 2 and gap < 0.0:
+			gap = w.t - t0 - first
+			break
+	ok(first > 0.0 and first <= World.MORTAR_FIRST + 2.0 / 60.0 and first >= World.MORTAR_FIRST - 3.0 / 60.0, "a Mortar on screen fires its first volley %.2f s after taking the role" % first)
+	ok(gap >= World.MORTAR_GAP - 2.0 / 60.0, "later volleys keep MORTAR_GAP (%.2f s)" % gap)
+	# a Mortar off screen waits: its first volley counts from when it is first seen
+	var w2 := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 613})
+	w2.stats.set_source("t", [["invuln", "add", 1.0]])
+	w2.weapons.clear()
+	var far := w2.spawn_foe(Content.E.SPITTER, w2.pp + Vector2(2000, 0), 0)
+	w2.make_mortar(far)
+	for k in 240:
+		w2.sw.pos[far] = w2.pp + Vector2(2000, 0)
+		w2.step(1.0 / 60.0)
+	ok(int(w2.metrics.threats.get("volley", 0)) == 0 and w2.sw.ai_t[far] >= World.MORTAR_FIRST - 0.001, "an unseen Mortar does not use up its first wait")
+	# a Firebrand in range starts its charge at once: windup (ai_s 1) on the first tick, the run (ai_s 2) after it
+	w.sw.pos[f] = w.pp + Vector2(200, 0)
+	var f_u: int = w.sw.uid[f]
+	ok(w.sw.ai_s[f] == 0 or w.sw.ai_s[f] == 1, "a new Firebrand has not charged yet")
+	var s1 := false
+	var s2 := -1.0
+	var tf := w.t
+	for k in 90:
+		w.step(1.0 / 60.0)
+		var fi := w.sw.index_of(f_u)
+		if fi < 0: break
+		if w.sw.ai_s[fi] == 1 and not s1:
+			s1 = true
+			ok(w.t - tf <= 2.0 / 60.0 + 0.001, "a Firebrand's charge begins within two ticks (%.3f s)" % (w.t - tf))
+		if w.sw.ai_s[fi] == 2 and s2 < 0.0: s2 = w.t - tf
+	ok(s1 and s2 > 0.0 and s2 <= 0.7 + 4.0 / 60.0, "and it is running 0.7 s later (%.2f s)" % s2)
+
 func _low_life_tests() -> void:
 	print("== closed test: low life shows through Berserk")
 	var full := FX3D.EDGE_ALPHA

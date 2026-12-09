@@ -1305,6 +1305,11 @@ const WARDEN_MAX := 3
 const WARDEN_GAP := 25.0            # at most one new Warden per WARDEN_GAP s
 const MORTAR_MAX := 6
 const MORTAR_GAP := 3.0             # seconds between a Mortar's volleys (its ai_t)
+const MORTAR_FIRST := 1.0           # a new Mortar's first volley comes this long after it is first on screen
+## Life a foe gains when it takes the role (sw.scale_hp, once: a foe cannot take a role twice). A Warden keeps its elite's life.
+## Act I's Hunter keeps x1 (a first run must not get harder; closed-test ruling R8): its x3 starts in Act II.
+const ROLE_LIFE := {"mortar": 5.0, "firebrand": 5.0, "hunter": 3.0}
+const HUNTER_LIFE_ACT1 := 1.0
 const MORTAR_SHELLS := 5
 const MORTAR_R := 55.0
 const MORTAR_ARM := 1.2
@@ -1344,6 +1349,7 @@ var role_uids: Array[int] = []      # Wardens, Mortars and Firebrands (their rol
 var _ward_t := 0.0
 var _warden_next := 0.0
 var _hunter_next := 0.0
+var _mortar_new := {}               # Mortar uid -> true until it has been on screen (its first volley waits for that)
 var _fire_from := {}                # Firebrand uid -> where its charge began
 
 func threat_t() -> float:
@@ -1413,15 +1419,19 @@ func make_warden(i: int) -> bool:
 
 func make_mortar(i: int) -> bool:
 	if not _role_ok(i, Content.E.SPITTER): return false
+	sw.scale_hp(i, ROLE_LIFE.mortar)
 	sw.set_flags(i, sw.flags[i] | Swarm.F_MORTAR)
-	sw.set_ai(i, sw.ai_s[i], MORTAR_GAP)
+	sw.set_ai(i, sw.ai_s[i], MORTAR_FIRST)
+	_mortar_new[sw.uid[i]] = true
 	role_uids.append(sw.uid[i])
 	_threat_note("mortar")
 	return true
 
 func make_firebrand(i: int) -> bool:
 	if not _role_ok(i, Content.E.CHARGER): return false
+	sw.scale_hp(i, ROLE_LIFE.firebrand)
 	sw.set_flags(i, sw.flags[i] | Swarm.F_FIREBRAND)
+	sw.set_ai(i, sw.ai_s[i], 0.0)                     # no wait: its charge begins (Swarm.step_move) the first tick it is in range
 	role_uids.append(sw.uid[i])
 	_threat_note("firebrand")
 	return true
@@ -1429,6 +1439,7 @@ func make_firebrand(i: int) -> bool:
 ## A Hunter: runner i runs to `waypoint` first (Swarm.step_move), then homes.
 func make_hunter(i: int, waypoint: Vector2) -> bool:
 	if not _role_ok(i, Content.E.RUNNER): return false
+	sw.scale_hp(i, ROLE_LIFE.hunter if stage >= 1 else HUNTER_LIFE_ACT1)
 	sw.set_flags(i, sw.flags[i] | Swarm.F_HUNTER)
 	sw.set_dir(i, waypoint)
 	sw.set_ai(i, 0, HUNT_T)
@@ -1474,13 +1485,18 @@ func _step_threats(dt: float) -> void:
 			if j < 0 or j >= sw.n or sw.uid[j] != u:          # gone: forget it (one dying this tick is reaped first)
 				role_uids.remove_at(k)
 				_fire_from.erase(u)
+				_mortar_new.erase(u)
 			k -= 1
 			continue
 		var f := sw.flags[i]
 		if (f & Swarm.F_WARDEN) != 0:
 			if pulse: _ward_pulse(i)
 		elif (f & Swarm.F_MORTAR) != 0:
-			if sw.ai_t[i] <= 0.0 and sw.freeze_t[i] <= 0.0 and on_screen(sw.pos[i]): _mortar_volley(i)     # R12
+			var seen := on_screen(sw.pos[i])
+			if _mortar_new.has(u):
+				if not seen: sw.set_ai(i, sw.ai_s[i], MORTAR_FIRST)     # its first volley counts from the first time it is on screen
+				else: _mortar_new.erase(u)
+			if sw.ai_t[i] <= 0.0 and sw.freeze_t[i] <= 0.0 and seen: _mortar_volley(i)     # R12
 		elif (f & Swarm.F_FIREBRAND) != 0:
 			_firebrand_step(i)
 		k -= 1

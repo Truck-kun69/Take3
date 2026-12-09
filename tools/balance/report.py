@@ -8,7 +8,8 @@ Then, per profile and act (all tiers), the Lockdowns (rows with a `lockdown` rec
 dropped (never started), of them for an open Whisperer or Rift Gate at 405 s (R36), deaths while one ran, ring stings in all
 and the most in one run. Then, per profile and act (all tiers), executions and Fury (rows with `executions`, Task 6):
 executions, Berserks started and Berserk seconds in all, their medians per run, the share of runs with an execution and
-with a Berserk, and Berserk's share of the time played. Plain stdlib.
+with a Berserk, and Berserk's share of the time played. Then the threats (rows with `threats`, Task 6): per profile and
+act, the median volleys per Mortar and lines per Firebrand over the runs that had one. Plain stdlib.
 """
 import glob
 import json
@@ -102,6 +103,32 @@ def fury_table(rows, prof):
     print(fury_line("**total**", rs))
 
 
+def ratio(r, num, den):
+    """A run's metrics.threats[num] / threats[den], or None when it never had a `den` (no Mortar, no Firebrand)."""
+    t = r.get("threats") or {}
+    return t.get(num, 0) / t[den] if t.get(den, 0) > 0 else None
+
+
+def threat_line(label, rs):
+    v = [x for x in (ratio(r, "volley", "mortar") for r in rs) if x is not None]
+    f = [x for x in (ratio(r, "line", "firebrand") for r in rs) if x is not None]
+    return "| %s | %d | %d | %s | %d | %s |" % (label, len(rs), len(v), fmt(med(v), "%.2f"), len(f), fmt(med(f), "%.2f"))
+
+
+def threat_table(rows, prof):
+    rs = [r for r in rows if r["prof"] == prof and "threats" in r]
+    if not rs:
+        return
+    print("\nThreats acting (%s, all tiers): volleys per Mortar and lines per Firebrand (metrics.threats), median over runs that had one\n" % prof)
+    print("| act | runs | with a Mortar | volleys/mortar | with a Firebrand | lines/firebrand |")
+    print("|---|---|---|---|---|---|")
+    for act in range(5):
+        ra = [r for r in rs if r["act"] == act]
+        if ra:
+            print(threat_line("A%d" % (act + 1), ra))
+    print(threat_line("**total**", rs))
+
+
 def main():
     rows = []
     for f in sorted(glob.glob(sys.argv[1] + "/s*.jsonl")):
@@ -127,6 +154,7 @@ def main():
             print(line("**total**", cell(rs)))
         lock_table(rows, prof)
         fury_table(rows, prof)
+        threat_table(rows, prof)
 
 
 main()
