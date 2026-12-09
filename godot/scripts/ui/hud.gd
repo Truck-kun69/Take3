@@ -192,6 +192,10 @@ func show_banner(t: String, s: String, c: Color, dur: float = 2.8) -> void:
 	banner_t.add_theme_color_override("font_color", c.lerp(Color("f6e7c8"), 0.35))
 	banner_dur = maxf(0.8, dur)
 	banner_time = banner_dur
+	_banner_col = c
+	_compacted = false
+	_apply_compact(false)
+	if _sub_live: _compact_banner()
 
 const ACT_BANNER_S := 3.5
 ## A campaign run opens on its act (Story): the title and, under it, the act's place in the story ("Act I · Where the
@@ -580,9 +584,24 @@ func stack_top() -> float:
 const BANNER_PUNCH := 6.0            # the banner grows 12% about 40 units down its box as it lands
 const BANNER_COMPACT_FONT := 36
 
-## While a subtitle is up under it the banner is just its title, smaller (no rule, no sub-line): the title, a two-line
-## subtitle and the gaps then fit the band at phone size (1560x720 UI: 147 units). Subtitles sets it each frame.
-func set_banner_compact(on: bool) -> void:
+## A banner that comes while a subtitle is up (or that a subtitle comes under) is compacted for the rest of its life: just its
+## title, smaller (no rule, no sub-line), so the title, a two-line subtitle and the gaps fit the band at phone size (1560x720
+## UI: 147 units). Its sub-line often holds the instruction, so it is posted once as a toast instead. The next banner starts
+## fresh. Subtitles tells us each frame whether one is up (showing or fading).
+var _sub_live := false
+var _compacted := false              # this banner has been compacted (it stays so)
+var _banner_col := Color.WHITE
+func set_subtitle_live(on: bool) -> void:
+	_sub_live = on
+	if on and banner_time > 0.0 and not _compacted: _compact_banner()
+
+func _compact_banner() -> void:
+	_compacted = true
+	_apply_compact(true)
+	var sub := banner_s.text
+	if sub != "": show_toast(sub, _banner_col)
+
+func _apply_compact(on: bool) -> void:
 	if on == _compact: return
 	_compact = on
 	banner_rule.visible = not on

@@ -100,7 +100,7 @@ func _on_end(info: Dictionary) -> void:
 
 func _process(dt: float) -> void:
 	if not manual_clock: step(dt)
-	if _band and hud != null and _panel != null: hud.set_banner_compact(is_showing() or _panel.visible)
+	if _band and hud != null and _panel != null: hud.set_subtitle_live(is_showing() or _panel.visible)
 	if _band and hud != null and _panel != null and absf(_panel.offset_top - hud.stack_top()) > 0.5: _layout()      # a banner came or went
 
 func step(dt: float) -> void:

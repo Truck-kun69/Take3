@@ -8550,6 +8550,51 @@ func _hud_cleanup_tests() -> void:
 			ok(co._panel.visible and cr.end.y <= band_end and cr.position.y >= row_bottom and not cr.intersects(plate) and not cr.intersects(xp) and not cr.intersects(bb),
 				"%s: with no banner or subtitle the tip sits at the band's top, clear of the top row (%s; band to %.0f; visible %s)" % [tag, str(cr), band_end, str(co._panel.visible)])
 			sv.queue_free()
+	# a banner's sub-line: posted once as a toast when a subtitle compacts the banner (it stays compact), else shown
+	UIKit.touch_mode = 1
+	UIKit.safe_override = Vector4(0, 0, 0, 0)
+	var svb := SubViewport.new()
+	svb.size = Vector2i(1560, 720)
+	svb.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(svb)
+	var wb := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 34})
+	var hb := Hud.new()
+	svb.add_child(hb)
+	var sb2 := Subtitles.new()
+	sb2.manual_clock = true
+	svb.add_child(sb2)
+	sb2.hud = hb
+	sb2.in_run = true
+	hb.bind(wb)
+	for k in 3: await get_tree().process_frame
+	hb.show_banner("A BARGAIN", "Step in to bank your hoard", Color.GOLD, 30.0)
+	for k in 3: await get_tree().process_frame
+	ok(_plates(hb).is_empty() and hb.banner_s.visible and hb.banner_rule.visible, "a banner with no subtitle live shows its sub-line and posts no toast (%d plates)" % _plates(hb).size())
+	sb2.exchange([["Warden", UIKit.TEXT, "A line said over the banner.", 2.0]])
+	sb2.step(0.5)
+	for k in 3: await get_tree().process_frame
+	var pl2 := _plates(hb)
+	ok(not hb.banner_s.visible and pl2.size() == 1 and _plate_text(pl2[0]) == "Step in to bank your hoard",
+		"a subtitle that comes under a live banner compacts it and posts exactly one toast with its sub-line (%s)" % str(pl2.map(_plate_text)))
+	sb2.step(30.0)                                   # the subtitle ends, the banner is still live
+	for k in 6: await get_tree().process_frame
+	sb2.exchange([["Warden", UIKit.TEXT, "Another line.", 2.0]])
+	sb2.step(0.5)
+	for k in 3: await get_tree().process_frame
+	ok(hb.banner_time > 0.0 and not hb.banner_s.visible and _plates(hb).size() == 1 and int(_plates(hb)[0].get_meta("n")) == 1,
+		"the banner stays compact once its subtitle has ended, and no second toast follows (%d plates)" % _plates(hb).size())
+	UIKit.clear(hb.toasts)
+	hb.show_banner("NEXT", "Find it before it fades", Color.GOLD, 30.0)
+	for k in 3: await get_tree().process_frame
+	pl2 = _plates(hb)
+	ok(not hb.banner_s.visible and pl2.size() == 1 and _plate_text(pl2[0]) == "Find it before it fades",
+		"a banner arriving while a subtitle is live is compact from the start, with its sub-line as a toast (%s)" % str(pl2.map(_plate_text)))
+	sb2.step(30.0)
+	for k in 6: await get_tree().process_frame
+	hb.show_banner("LATER", "Collect all three", Color.GOLD, 30.0)
+	for k in 3: await get_tree().process_frame
+	ok(hb.banner_s.visible and hb.banner_rule.visible, "the next banner starts fresh: full when no subtitle is live")
+	svb.queue_free()
 	# portrait keeps today's placement: the foot of the subtitle over the touch cluster, not the top band
 	UIKit.touch_mode = 1
 	UIKit.safe_override = Vector4(0, 0, 0, 0)
