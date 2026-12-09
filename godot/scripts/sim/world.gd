@@ -1308,9 +1308,9 @@ const WARDEN_GAP := 25.0            # at most one new Warden per WARDEN_GAP s
 const MORTAR_MAX := 6
 const MORTAR_GAP := 3.0             # seconds between a Mortar's volleys (its ai_t)
 const MORTAR_FIRST := 1.0           # a new Mortar's first volley comes this long after it is first on screen
+const ELITE_LIFE := 5.0             # an elite foe's life multiplier (spawn_foe)
 ## Life a foe gains when it takes the role (sw.scale_hp, once: a foe cannot take a role twice). A Warden keeps its elite's life.
 ## Act I's Hunter keeps x1 (a first run must not get harder; closed-test ruling R8): its x3 starts in Act II.
-const ELITE_LIFE := 5.0             # an elite foe's life multiplier (spawn_foe)
 const ROLE_LIFE := {"mortar": 5.0, "firebrand": 5.0, "hunter": 3.0}
 const HUNTER_LIFE_ACT1 := 1.0
 const MORTAR_SHELLS := 5
@@ -3639,7 +3639,7 @@ func _playlog(d: Dictionary, win: bool, quiet: bool) -> void:
 	pl["days"] = days.slice(maxi(0, days.size() - 60))
 	pl["minutes"] = float(pl.get("minutes", 0.0)) + t / 60.0
 	var runs: Dictionary = pl.get("runs", {})
-	var key := "%s A%d T%d" % [mode, stage + 1, torment]
+	var key := "%s A%d T%d" % ["daily" if daily else mode, stage + 1, torment]
 	var rw: Array = runs.get(key, [0, 0])
 	runs[key] = [int(rw[0]) + 1, int(rw[1]) + (1 if win else 0)]
 	pl["runs"] = runs
@@ -3778,7 +3778,7 @@ func bank_hoard(at: Vector2, drop: bool = true) -> Dictionary:
 	metrics.best_bank = maxf(float(metrics.get("best_bank", 0.0)), v)
 	if v > 0.0: metrics.best_mult = maxf(float(metrics.get("best_mult", 0.0)), hoard_mult)
 	if v > 0.0:
-		banner.emit("Hoard banked", "+%d gold   +%d Echoes   %d rare items   (x%.1f)" % [int(g), e, res.items, hoard_mult], Color("7fd8ff"))
+		banner.emit("Hoard banked", "+%d gold   +%d Echoes%s   %d rare items   (x%.1f)" % [int(g), e, " (cap reached)" if e == 0 and _bank_echoes >= HOARD_ECHO_MAX else "", res.items, hoard_mult], Color("7fd8ff"))
 	hoard = 0.0
 	hoard_mult = 1.0
 	return res
