@@ -8399,6 +8399,7 @@ func _closed_test_tests() -> void:
 		"decals and marks lie at zone_y per vertex (tzone), contact shadows (the hero's too) at stand_y's floor (tstand)")
 	v.w = null
 	v.queue_free()
+	_seal_exit_tests()
 
 ## The drawn height (the instance transform's y origin) of the foe with this uid in the view's last frame; NAN if not drawn.
 func _foe_drawn_y(v: WorldView3D, w: World, uid: int) -> float:
@@ -8409,3 +8410,36 @@ func _foe_drawn_y(v: WorldView3D, w: World, uid: int) -> float:
 	for j in range(v._start[kind], v._start[kind + 1]):
 		if v._order[j] == i: return v._fbk[kind][(j - v._start[kind]) * WorldView3D.FOE_STRIDE + 7]
 	return NAN
+
+## The closing seal's exit faces along the screen's long axis (it often faced off-screen), within 15 degrees, and the seal
+## has its own violet, apart from the Lockdown ring's and the Mortar's warning red.
+func _seal_exit_tests() -> void:
+	print("== closed test: the seal's exit")
+	var lim := cos(deg_to_rad(15.0)) - 0.0001
+	for portrait in [false, true]:
+		var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4208})
+		w.set_view(_poly(300, 650) if portrait else _poly(650, 300))
+		var bad := 0
+		var pos := 0
+		var neg := 0
+		var col_ok := true
+		for i in 100:
+			var z := w.add_seal()
+			var g := z.gap_dir
+			if absf(g.y if portrait else g.x) < lim: bad += 1
+			var s := g.y if portrait else g.x
+			if s > 0.0: pos += 1
+			else: neg += 1
+			if not (is_equal_approx(z.col.r, World.SEAL_COL.r) and is_equal_approx(z.col.g, World.SEAL_COL.g) and is_equal_approx(z.col.b, World.SEAL_COL.b)): col_ok = false
+			if not is_equal_approx(g.length(), 1.0): bad += 1
+		ok(bad == 0, "100 seals in a %s view: the gap lies within 15 degrees of the long axis (%d off)" % ["portrait" if portrait else "landscape", bad])
+		ok(pos > 10 and neg > 10, "both directions along it occur (%d, %d)" % [pos, neg])
+		ok(col_ok, "the seal's telegraph is SEAL_COL")
+	var w2 := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4209})
+	w2.set_view(PackedVector2Array())
+	ok(absf(w2.seal_gap_dir().x) >= cos(deg_to_rad(15.0)) - 0.0001, "with no view the gap faces along x (landscape)")
+	var wc := World.SEAL_COL
+	var hd := absf(wc.h - Content.WARN.h)
+	hd = minf(hd, 1.0 - hd)
+	var rd := Vector3(wc.r - Content.WARN.r, wc.g - Content.WARN.g, wc.b - Content.WARN.b).length()
+	ok(hd >= 0.25 or rd >= 0.3, "SEAL_COL is apart from Content.WARN (hue %.2f, rgb %.2f)" % [hd, rd])

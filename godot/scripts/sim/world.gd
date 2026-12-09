@@ -1332,6 +1332,8 @@ const SEAL_PCT := 0.18              # of max life a second in the band (a share 
 const MORTAR_TAG := "a Mortar's shell"
 const FIRE_TAG := "a Firebrand's flames"
 const SEAL_TAG := "the closing seal"
+const SEAL_COL := Color(0.62, 0.36, 1.0)  # the seal's own violet, apart from the Lockdown ring's and the Mortar's warning red (Content.WARN)
+const SEAL_JITTER := deg_to_rad(15.0)     # how far the gap may turn off the view's long axis
 const ROLE_FLAGS := Swarm.F_WARDEN | Swarm.F_MORTAR | Swarm.F_HUNTER | Swarm.F_FIREBRAND
 const ROLE_NEVER := Swarm.BOSSES | Swarm.F_ALLY
 const THREAT_NOTE := {"warden": "A Warden shields the foes around it: kill it first", "mortar": "Mortar shells: step out of the circles",
@@ -1535,9 +1537,9 @@ func _fire_line(a: Vector2, b: Vector2, dmg: float) -> Tele:
 ## The closing seal (Director._step_seal): a ring centred where the hero stands, harmless while it arms (SEAL_ARM, drawn),
 ## then for SEAL_SHRINK s it shrinks from SEAL_R0 to SEAL_R1, its SEAL_BAND-wide band burning SEAL_PCT of max life a second
 ## (dmg per 0.5 s tick, unscaled, no i-frames), then for SEAL_SLAM s the whole disc inside SEAL_R1 burns (R29). Never inside
-## its SEAL_GAP-wide gap, which faces a random way, past GAP_CORE from the centre.
+## its SEAL_GAP-wide gap, which faces along the screen's long axis (seal_gap_dir), past GAP_CORE from the centre.
 func add_seal() -> Tele:
-	var z := add_tele(1, pp, SEAL_R0, SEAL_ARM, SEAL_SHRINK + SEAL_SLAM, 0.0, true, false, -1, Color(Content.WARN, 0.5), SEAL_TAG)
+	var z := add_tele(1, pp, SEAL_R0, SEAL_ARM, SEAL_SHRINK + SEAL_SLAM, 0.0, true, false, -1, Color(SEAL_COL, 0.5), SEAL_TAG)
 	z.r2 = SEAL_R0 - SEAL_BAND
 	z.tick = 0.5
 	z.tk = z.tick
@@ -1546,11 +1548,26 @@ func add_seal() -> Tele:
 	z.iframes = false
 	z.shrink = (SEAL_R0 - SEAL_R1) / SEAL_SHRINK
 	z.slam = SEAL_SLAM
-	z.gap_dir = Vector2.from_angle(rng.randf() * TAU)
+	z.gap_dir = seal_gap_dir()
 	z.gap_ang = SEAL_GAP
 	_threat_note("seal")
 	Sfx.play("tele_boss")
 	return z
+
+## The closing seal's gap direction: a unit vector along the view's long axis (world x in landscape, y in portrait; either sign),
+## turned by up to SEAL_JITTER either way, so the way out is on screen when the seal arms (a random way often faced off it).
+## The view is view_poly's bounding box; with none (a headless sim) it is landscape.
+func seal_gap_dir() -> Vector2:
+	var portrait := false
+	if view_poly.size() >= 3:
+		var lo := view_poly[0]
+		var hi := view_poly[0]
+		for q in view_poly:
+			lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.y))
+			hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
+		portrait = (hi.y - lo.y) > (hi.x - lo.x)
+	var base := (PI * 0.5 if portrait else 0.0) + (PI if rng.randf() < 0.5 else 0.0)
+	return Vector2.from_angle(base + rng.randf_range(-SEAL_JITTER, SEAL_JITTER))
 
 ## Counts a threat in metrics.threats (the balance harness reads it); the first of each role in a run is named in a toast.
 func _threat_note(id: String) -> void:

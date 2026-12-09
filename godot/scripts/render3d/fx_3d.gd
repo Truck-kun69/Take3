@@ -900,6 +900,7 @@ func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner
 ## depth-tested, the pack hid 43-79% of it in 7 frozen fights; on top 89-97% shows and 0-2% of the hero is repainted.
 ## The pool stays under the bodies (on top it washed the hero's colour over the foes beside it).
 const HERO_RING_R := 34.0
+const SEAL_POST_R := 13.0               # the closing seal's gap-end posts
 func _decals() -> void:
 	_decal_used = 0
 	if not w.over and w.hp > 0.0:
@@ -933,6 +934,9 @@ func _decals() -> void:
 						_decal(z.pos, gb, 0, c, 1.0 - clampf(z.life / z.slam, 0.0, 1.0), World.GAP_CORE / z.r, false, 0.6, z.hostile, z.gap_ang * 0.5, calm)
 					else:
 						_decal(z.pos, gb, 1, c, prog, z.r2 / z.r, false, 0.6, z.hostile, z.gap_ang * 0.5, calm)
+					for sgn in [-1.0, 1.0]:                    # a post on each side of the way out (decals lie at zone_y per vertex)
+						var pd: Vector2 = z.gap_dir.rotated(sgn * z.gap_ang * 0.5)
+						_decal(z.pos + pd * (z.r + z.r2) * 0.5, Basis().scaled(Vector3(SEAL_POST_R, 1, SEAL_POST_R)), 0, Color(World.SEAL_COL, 0.95), 1.0, 0.0, false, 0.6, true)
 				else:
 					_circle(z.pos, z.r, 1, c, prog, z.r2 / z.r, false, z.hostile)
 			2:

@@ -406,6 +406,9 @@ func _draw_tele(c: Node2D, z: World.Tele) -> void:
 				c.draw_arc(z.pos, z.r2, span.x, span.y, segs, edge, 3.0)
 			elif z.gap_ang > 0.0:                           # the seal's slam: the whole disc, its gap clear only past GAP_CORE
 				c.draw_circle(z.pos, World.GAP_CORE, Color(col.r, col.g, col.b, col.a * 0.6))
+			if z.gap_ang > 0.0:                             # a post on each side of the way out
+				for sgn in [-1.0, 1.0]:
+					c.draw_circle(z.pos + z.gap_dir.rotated(sgn * z.gap_ang * 0.5) * mid, 13.0, Color(World.SEAL_COL, 0.95))
 		2:
 			var a2 := z.pos
 			var b := z.pos + z.dir * z.length
