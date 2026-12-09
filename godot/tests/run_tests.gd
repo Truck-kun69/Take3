@@ -8688,6 +8688,10 @@ func _role_life_tests() -> void:
 	var m0: float = w.sw.mhp[m]
 	ok(w.make_mortar(m) and is_equal_approx(w.sw.mhp[m], m0 * 5.0) and is_equal_approx(w.sw.hp[m], m0 * 5.0), "a Mortar has 5x its life")
 	ok(not w.make_mortar(m) and is_equal_approx(w.sw.mhp[m], m0 * 5.0), "and cannot take the role twice for more")
+	var we := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 613})
+	var em := we.spawn_foe(Content.E.SPITTER, we.pp + Vector2(200, 0), 1)
+	var em0: float = we.sw.mhp[em]
+	ok(we.make_mortar(em) and is_equal_approx(we.sw.mhp[em], em0 * maxf(1.0, World.ROLE_LIFE.mortar / World.ELITE_LIFE)), "an elite Mortar keeps the larger of its elite life and the role life, not the product (R11)")
 	var f := w.spawn_foe(Content.E.CHARGER, at + Vector2(0, 60), 0)
 	var f0: float = w.sw.mhp[f]
 	ok(w.make_firebrand(f) and is_equal_approx(w.sw.mhp[f], f0 * 5.0), "a Firebrand has 5x its life")

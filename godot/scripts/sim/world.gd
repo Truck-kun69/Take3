@@ -1267,7 +1267,7 @@ func spawn_foe(k: int, at: Vector2 = Vector2.INF, elite: int = -1, extra_flags: 
 		af = _roll_affix()
 		if mode == "rift" or (mode == "atlas" and int(node.tier) >= 4):
 			af |= _roll_affix()
-	var h := float(e.hp) * hp_mult() * (5.0 if el else 1.0) * hp_m
+	var h := float(e.hp) * hp_mult() * (ELITE_LIFE if el else 1.0) * hp_m
 	var s := float(e.spd) * spd_mult() * randf_range(0.92, 1.08) * (1.4 if (af & Content.Aff.HASTED) else 1.0)
 	var r := float(e.r) * (1.35 if el else 1.0)
 	var d := float(e.dmg) * (1.4 if el else 1.0)
@@ -1310,6 +1310,7 @@ const MORTAR_GAP := 3.0             # seconds between a Mortar's volleys (its ai
 const MORTAR_FIRST := 1.0           # a new Mortar's first volley comes this long after it is first on screen
 ## Life a foe gains when it takes the role (sw.scale_hp, once: a foe cannot take a role twice). A Warden keeps its elite's life.
 ## Act I's Hunter keeps x1 (a first run must not get harder; closed-test ruling R8): its x3 starts in Act II.
+const ELITE_LIFE := 5.0             # an elite foe's life multiplier (spawn_foe)
 const ROLE_LIFE := {"mortar": 5.0, "firebrand": 5.0, "hunter": 3.0}
 const HUNTER_LIFE_ACT1 := 1.0
 const MORTAR_SHELLS := 5
@@ -1419,9 +1420,13 @@ func make_warden(i: int) -> bool:
 	_threat_note("warden")
 	return true
 
+## A foe takes a role's life (ruling R11): an elite already has x ELITE_LIFE, so it ends with the larger of the two, not the product.
+func _role_life(i: int, life: float) -> void:
+	sw.scale_hp(i, maxf(1.0, life / ELITE_LIFE) if (sw.flags[i] & Swarm.F_ELITE) != 0 else life)
+
 func make_mortar(i: int) -> bool:
 	if not _role_ok(i, Content.E.SPITTER): return false
-	sw.scale_hp(i, ROLE_LIFE.mortar)
+	_role_life(i, ROLE_LIFE.mortar)
 	sw.set_flags(i, sw.flags[i] | Swarm.F_MORTAR)
 	sw.set_ai(i, sw.ai_s[i], MORTAR_FIRST)
 	_mortar_new[sw.uid[i]] = true
@@ -1431,7 +1436,7 @@ func make_mortar(i: int) -> bool:
 
 func make_firebrand(i: int) -> bool:
 	if not _role_ok(i, Content.E.CHARGER): return false
-	sw.scale_hp(i, ROLE_LIFE.firebrand)
+	_role_life(i, ROLE_LIFE.firebrand)
 	sw.set_flags(i, sw.flags[i] | Swarm.F_FIREBRAND)
 	sw.set_ai(i, sw.ai_s[i], 0.0)                     # no wait: its charge begins (Swarm.step_move) the first tick it is in range
 	role_uids.append(sw.uid[i])
