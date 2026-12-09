@@ -28,6 +28,8 @@ var events_lbl: Label
 var combo_lbl: Label
 var banner_box: VBoxContainer
 var banner_t: Label
+var banner_rule: Control
+var _compact := false
 var banner_s: Label
 var banner_time := 0.0
 var toasts: VBoxContainer
@@ -109,10 +111,10 @@ func _ready() -> void:
 	banner_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART     # upright a long act title (DROWNED CATHEDRAL) is wider than the canvas
 	banner_box.add_child(banner_t)
-	var dv := UIKit.divider()
-	dv.custom_minimum_size = Vector2(520, 22)
-	dv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	banner_box.add_child(dv)
+	banner_rule = UIKit.divider()
+	banner_rule.custom_minimum_size = Vector2(520, 22)
+	banner_rule.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	banner_box.add_child(banner_rule)
 	banner_s = UIKit.label("", 21, UIKit.TEXT, false, "italic")
 	banner_s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_s.add_theme_constant_override("outline_size", 6)
@@ -575,7 +577,17 @@ func stack_top() -> float:
 	if banner_time > 0.0: return banner_box.position.y + banner_box.get_combined_minimum_size().y + BANNER_PUNCH + Subtitles.BAND_GAP
 	return top_row_bottom(_safe) + Subtitles.BAND_GAP
 
-const BANNER_PUNCH := 10.0           # the banner grows 12% about 40 units down its box as it lands
+const BANNER_PUNCH := 6.0            # the banner grows 12% about 40 units down its box as it lands
+const BANNER_COMPACT_FONT := 36
+
+## While a subtitle is up under it the banner is just its title, smaller (no rule, no sub-line): the title, a two-line
+## subtitle and the gaps then fit the band at phone size (1560x720 UI: 147 units). Subtitles sets it each frame.
+func set_banner_compact(on: bool) -> void:
+	if on == _compact: return
+	_compact = on
+	banner_rule.visible = not on
+	banner_s.visible = not on
+	banner_t.add_theme_font_size_override("font_size", BANNER_COMPACT_FONT if on else 46)
 
 ## The boss's name and bar (or a Lockdown's wave line): centred under the plate, and under the lantern, the event list or
 ## the streak where one of them shares its columns (by more than a sliver: sideways the event list's box reaches 3 units

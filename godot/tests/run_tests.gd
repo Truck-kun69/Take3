@@ -8514,6 +8514,8 @@ func _hud_cleanup_tests() -> void:
 			co._avoid(subs._panel, hud)
 			var sr := subs._panel.get_global_rect()
 			var cr := co._panel.get_global_rect()
+			br = hud.banner_box.get_global_rect()                    # the banner has shrunk to its title under a subtitle
+			bn_bottom = br.position.y + hud.banner_box.get_combined_minimum_size().y
 			var live: Array = [["banner", Rect2(br.position, Vector2(br.size.x, hud.banner_box.get_combined_minimum_size().y))], ["subtitles", sr]]
 			if co._panel.visible: live.append(["coach panel", cr])
 			print("   %s: row %.0f band_end %.0f banner %.0f..%.0f subtitle %.0f..%.0f coach h %.0f (alone under the banner: fits %s, with the subtitle: %s)" % [tag, row_bottom, band_end, br.position.y, bn_bottom, sr.position.y, sr.end.y, cr.size.y, str(tip_fits_b), str(co._panel.visible)])
@@ -8524,9 +8526,12 @@ func _hud_cleanup_tests() -> void:
 				for j in range(i + 1, live.size()):
 					ok(not r.intersects(live[j][1]), "%s: the %s and the %s do not overlap" % [tag, live[i][0], live[j][0]])
 			ok(sr.position.y >= bn_bottom, "%s: the subtitle stacks under the banner (%.0f >= %.0f)" % [tag, sr.position.y, bn_bottom])
-			if sz.y >= 1000:
-				ok(sr.end.y <= band_end and bn_bottom <= band_end, "%s: banner and subtitle lie in the band (end %.0f of %.0f)" % [tag, sr.end.y, band_end])
-				ok(not co._panel.visible, "%s: a 3-line tip that does not fit under the banner and the subtitle waits, hidden" % tag)
+			var bn_live: Rect2 = live[0][1]
+			ok(bn_live.end.y <= band_end and sr.end.y <= band_end and sr.position.y >= bn_live.end.y,
+				"%s: a live banner (%.0f..%.0f) and a 2-line subtitle (%.0f..%.0f) lie in the band (to %.0f), the subtitle under the banner" % [tag, bn_live.position.y, bn_live.end.y, sr.position.y, sr.end.y, band_end])
+			ok(sr.end.y <= hud.toasts.position.y and sr.end.y <= vs.y * 0.5 - BANNER_HERO_MARGIN,
+				"%s: the subtitle's foot (%.0f) is above the toast plates (%.0f) and the hero (centre %.0f less %.0f)" % [tag, sr.end.y, hud.toasts.position.y, vs.y * 0.5, BANNER_HERO_MARGIN])
+			ok(not co._panel.visible, "%s: a 3-line tip that does not fit under the banner and the subtitle waits, hidden" % tag)
 			# the banner ends: the tip, under the subtitle, fits and shows; the subtitle ends too: it moves up to the band's top
 			hud.banner_time = 0.0
 			await get_tree().process_frame
@@ -8535,14 +8540,14 @@ func _hud_cleanup_tests() -> void:
 			cr = co._panel.get_global_rect()
 			sr = subs._panel.get_global_rect()
 			var shown_after := co._panel.visible
-			if sz.y >= 1000:
-				ok(shown_after and cr.end.y <= band_end and cr.position.y >= sr.end.y and sr.position.y >= row_bottom,
-					"%s: once the banner ends the waiting tip shows under the subtitle, inside the band (%s, %s, band to %.0f)" % [tag, str(cr), str(sr), band_end])
+			# 1080 units: the tip fits under the 2-line subtitle (it shows); the shipping 720 units' band (158) holds only one of them: it waits
+			ok(shown_after == (sz.y >= 1000) and (not shown_after or (cr.end.y <= band_end and cr.position.y >= sr.end.y)) and sr.position.y >= row_bottom,
+				"%s: once the banner ends the tip %s under the subtitle (%s, %s, band to %.0f)" % [tag, "shows" if shown_after else "still waits", str(cr), str(sr), band_end])
 			subs.step(10.0)
 			await get_tree().process_frame
 			co._avoid(subs._panel, hud)
 			cr = co._panel.get_global_rect()
-			ok(co._panel.visible == (cr.end.y <= band_end) and cr.position.y >= row_bottom and not cr.intersects(plate) and not cr.intersects(xp) and not cr.intersects(bb),
+			ok(co._panel.visible and cr.end.y <= band_end and cr.position.y >= row_bottom and not cr.intersects(plate) and not cr.intersects(xp) and not cr.intersects(bb),
 				"%s: with no banner or subtitle the tip sits at the band's top, clear of the top row (%s; band to %.0f; visible %s)" % [tag, str(cr), band_end, str(co._panel.visible)])
 			sv.queue_free()
 	# portrait keeps today's placement: the foot of the subtitle over the touch cluster, not the top band
