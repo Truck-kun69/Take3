@@ -40,6 +40,7 @@ not to a copied text).
 
 ## APK size
 
+0.12.1: 149.91 MB (149,905,538 bytes), +0.01 MB: scripts, the About page and constants only; no new assets.
 0.12.0: 149.89 MB (149,893,099 bytes), +1.34 MB: the heavy score's stems and the title's own bed (+0.68 MB of Vorbis), one new effect (+43 KB of WAV), and about 0.6 MB of scripts and other data, not broken down; no new models or textures.
 0.11.8: 148.55 MB (148,549,038 bytes): menu frames at 2 texels a unit and the sheet crest (+0.29 MB of lossless PNG), a shorter click.
 0.11.7: 148.26 MB (148,262,120 bytes): bed and pulse stems at Vorbis q0 (-1.17 MB), two warning cues.

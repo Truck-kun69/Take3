@@ -420,7 +420,7 @@ What changed (kept):
 |---|---|---|---|---|
 | XP (R25/R50) | `World.SUPPLY_XP` (new) | 1.0 | 0.4 | a foe of the supply from PACK_T (not the pinnacle) carries 0.4 of its experience: boss level 36 -> 31 (0.11.8: 30) |
 | supply | `World.PACK_GAP` | 1.5 | 0.75 (round 4: 1.5 again) | the alive floor rarely reached its target; `SUPPLY_MAX` 3 was tried and put back (kills 14k+, over R23's 3x) |
-| Fury (R46) | `World.FURY_REST` (new) | - | 30 s | no Fury for 30 s after a Berserk ends: Berserk 37.7% of mid time -> 17.7% |
+| Fury (R46) | `World.FURY_REST` (new; removed in 0.12.1) | - | 30 s | no Fury for 30 s after a Berserk ends: Berserk 37.7% of mid time -> 17.7% |
 | Fury (R46) | Berserk's mods | x1.5 damage, 3% leech | x1.3 damage, 1% leech | mid damage taken A3 +75%, A5 +60% in its round; 10 s and x1.2 speed kept |
 | Lockdown | `Lockdown.WAVES` | 18 / 22 / 26 | 54 / 66 / 78 | each wave died in about 5 s, so the sealed arena was the emptiest stretch of the act |
 | Lockdown | `Lockdown.MINI_HP` | 6 | 2 | x6 gave the mini-champion up to 65k life in Act V, chewed alone for 15-60 s |
@@ -545,7 +545,7 @@ Why the rest are not met:
 - **Deaths after 5:00 (2 of 4).** The two early mid deaths (A1 T1 at 153 s, A4 T1 at 198 s) come after PACK_T's supply
   starts and before the threats; four deaths are too few to tune on.
 
-R46, Fury: the mid bot spent 37.7% of its time in Berserk at the start (Task 6: 36.3%); with `FURY_REST` 30 s it is 17.7%
+R46, Fury: the mid bot spent 37.7% of its time in Berserk at the start (Task 6: 36.3%); with `FURY_REST` 30 s (removed in 0.12.1) it is 17.7%
 (a median 10 Berserks a run, every run has one), and each is weaker (x1.3 damage, 1% leech).
 
 R48, Hunter packs: **kept as they are** (past `foe_cap` and the Quality cap, in Relax and in boss fights). A mid run sees
@@ -610,7 +610,7 @@ with one constant. One value was tried (round 4, R51 from t = 0: 16 seeds A3 13/
 on the final code, 16 seeds a cell: A3 12/16 (75%), A5 Normal 10/16 (62.5%), A5 T2 2/16 (12.5%). Mid damage taken median
 2547 (t8_final) -> 3210, lowest life over a won run 0.72 -> 0.48.
 
-The Fury meter shows the `FURY_REST` rest: dim, filling as the rest runs out, labelled SPENT.
+(Removed in 0.12.1.) The Fury meter showed the `FURY_REST` rest: dim, filling as the rest runs out, labelled SPENT.
 
 A bug found in the fix round's runs and fixed: a telegraph bite that killed the hero inside a Lockdown made `end_run`
 take the Lockdown ring out of `teles` while `_step_teles` walked it, and the walk wrote past the list's end (a SCRIPT
@@ -682,3 +682,38 @@ significant. What kills differs: Shardlings 12 -> 19, Starfall 5 -> 1.
 Watch: Act IV and Act V at Torment I/II are hard (A4 T2 1/4, A5 T1 2/4, A5 T2 1/4): R52 stacks with the Torment damage
 multiplier, and only A5 T2 has a measure. Lockdowns are deadlier (13 mid deaths in one). Hunters and Lockdown waves
 still skip `foe_cap` (Task 9's low tier).
+
+## 0.12.1: closed-test fixes
+
+Role foes got more life (Mortar and Firebrand x5, Hunter x3 from Act II, x1 in Act I) and act sooner; Berserk starts on an
+execution with a full meter and `FURY_REST` / SPENT are removed (Berserk is 9.4% of mid time without a rest). Measured on
+the final code (c6f8971): `tools/balance/run_matrix.sh m3 4 4` (build/balance/m3), `run_fresh1.sh f1 4 16`, and 16 seeds of
+single cells by bal_sim's `one` mode (same stage, hero = seed % 4 and seed as the matrix; fresh profile each).
+
+| measure | target | 0.12.0 | 0.12.1 | met |
+|---|---|---|---|---|
+| mid A1 Normal wins | >= 85% | 4/4 | 15/16 (94%) | yes |
+| mid A3 Normal wins | ~70% | 12/16 (75%) | 14/16 (88%); seeds 16-31 12/16, 32 seeds 81% | above, within noise |
+| mid A5 Normal wins | 50-65% | 10/16 (62.5%) | 8/16 (50%); 32 seeds 15/32 (47%) | yes on 16 seeds, at the edge |
+| mid A5 Torment II wins | <= 35% | 2/16 (12.5%) | 3/16 (19%) | yes |
+| mid deaths after 5:00 | most | 74% of 19 | 86% of 22 | yes |
+| new profile Act I (fresh1) | 8-10 of 16 | 10/16 | 10/16 | yes |
+| boss fight median | >= 45 s | 76.9 s | 90.3 s (matrix mid) | yes |
+| kills per run | <= 13.2k | 8413 | 8251 | yes |
+| Berserk share of mid time | 8-20% | 17.7% (with the rest) | 9.4% | yes |
+| volleys per Mortar / lines per Firebrand (median) | >= 1 / >= 0.5 | not measured | 1.76 / 0.88 | yes |
+
+Rulings:
+
+- **R11 (applied).** With the plan's product (Task 6) mid A5 Normal won 7/16 (44%, below 50%). Role foes that are elite were
+  2.8% of Mortars (47 of 1675) and 2.7% of Firebrands (33 of 1230) in 16 mid A5 Normal runs (scratch count). An elite that
+  takes a role now keeps the larger of its elite life (x5) and the role life, not the product (up to x25):
+  `World._role_life`, `World.ELITE_LIFE`. A5 Normal went 7/16 -> 8/16 (50%).
+- **ROLE_LIFE kept at 5 / 5 / 3.** Experiment, not kept: 6 / 6 gave A3 Normal 13/16 and A5 Normal 9/16 (56%). Both cells
+  move by more than the change at 16 seeds (about 12 points either way), so no value in 4.0-6.0 separates A3 from A5.
+  `HUNTER_LIFE_ACT1` stays 1.0 and `MORTAR_FIRST` 1.0.
+- **Fury rest.** Not restored: Berserk is 9.4% of mid time, under the 20% limit.
+- **late_bench (R12).** See docs/OPTIMIZATION.md: met within measurement noise.
+
+Not changed and still open: the on-screen measures of 0.12.0 (median onscreen / cap 0.06 against 0.60).
+

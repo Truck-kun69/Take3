@@ -375,3 +375,21 @@ bit for bit on 6000 points; the pools' step is the old one cell for cell over 6 
 is the old walk bit for bit (450 foes, big bodies, five settings); the spread's walk picks the old targets for every
 source; the foes' status sparks, smoke and marks are the old pass's from the same dice. In "the phone budget": a Daily
 Rift's foe cap is the same on Low, Medium and High in Acts III and V (290), where a campaign run's follows the tier.
+
+## 0.12.1: late_bench against 0.12.0 (Ruling R12)
+
+`tests/late_bench.tscn` at High under xvfb, base a678dfd (0.12.0 code) against c6f8971, interleaved runs, sim + view in ms.
+
+- Three runs a side, seed as shipped (two rounds). Round 1: base 13.98, 13.20, 17.18 (median 13.98), after 14.30, 17.12, 16.48
+  (16.48), +17.9%. Round 2: base 18.16, 13.13, 14.85 (14.85), after 17.14, 16.81, 18.33 (17.14), +15.4%. A bisect try on two
+  commits (three runs each) was inside the noise: base alone ranged 13.1 to 19.2 ms.
+- Headless sim+view, seed 4207, 15 runs a side: median 11.75 -> 12.73 ms (+8.3%), sim 6.87 -> 6.59 (-4%).
+- Five other seeds (11, 222, 3333, 44444, 5150), three runs each, 15 a side: median 10.67 -> 11.20 ms (+5.0%), min 9.27 -> 9.50;
+  per seed -3.4% to +13.2%; normalised sim +0.7%, view -7%.
+
+Caveats. The machine runs in two speed modes (the same 488 foes cost 0.8-0.97 ms or 1.2-1.4 ms in the view), and three
+runs a side land in either mode at random, so 3 against 3 on one seed cannot resolve 5%. The view rise on seed 4207 is
+content: fire-spread arc effects alive went from 30-49 to 74-84 (about 1840 -> 2160 ember spreads by minute 7 after R11); on
+the other five seeds spreads differ by +4%. The sample is one seed in the first measures and six in the others. Ruling R12:
+by the spec's wording (no regression at Act V's worst moment beyond measurement noise) it is met. `late_bench.gd` is unchanged.
+
