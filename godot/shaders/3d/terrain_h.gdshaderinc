@@ -25,6 +25,23 @@ float th(vec2 xz) {
 	return mix(mix(h00, h10, t.x), mix(h01, h11, t.x), t.y);
 }
 
+// WorldView3D.zone_y: where ground decals and marks lie, the ground, never below a liquid's surface (frozen or not;
+// water, lava or void)
+float tzone(vec2 xz) {
+	return terrain_l.y < 2.5 ? max(th(xz), terrain_l.x) : th(xz);
+}
+
+// WorldView3D.stand_y's floor for a body centred at c: the liquid's surface where c's cell is frozen (terrain_s R, read
+// for the cell, not blended) and the ground there lies under it; -1e4 (none) elsewhere, over the void (it never freezes)
+// and with no liquid
+float tstand(vec2 c) {
+	if (terrain_o.z < 2.0 || terrain_l.y > 1.5) return -1e4;
+	ivec2 q = ivec2(floor((c - terrain_o.xy) / terrain_o.w));
+	int n = int(terrain_o.z);
+	if (q.x < 0 || q.y < 0 || q.x >= n || q.y >= n) return -1e4;
+	return (texelFetch(terrain_s, q, 0).r > 0.0 && th(c) < terrain_l.x) ? terrain_l.x : -1e4;
+}
+
 // The model-space offset that a model basis b maps to a world-space lift of h straight up, without a
 // matrix inverse: for a basis whose columns are orthogonal (a rotation times a per-axis scale, which is
 // every transform that drapes geometry with th() here), B^-1 (0, h, 0) = h * (b[i].y / |b[i]|^2).

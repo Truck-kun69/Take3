@@ -105,6 +105,7 @@ const GROUND_SIZE := 2200.0
 var GROUND_Q := 20.0            # ground grid spacing, set per graphics tier (Quality.ground_q)
 var water: MeshInstance3D
 var water_mat: ShaderMaterial
+const WATER_PRIORITY := -1                # before every other transparent layer (they are all at 0 or above)
 var _cam_y := 0.0
 ## Fraction of a simulation tick since the latest one (FixedStep.alpha), set by Main after each frame's
 ## ticks. Moving things are drawn at prev.lerp(now, alpha) (World._snapshot); 1 draws the latest tick.
@@ -221,6 +222,11 @@ func _ready() -> void:
 	water_mat = ShaderMaterial.new()
 	water_mat.shader = load("res://shaders/3d/water.gdshader")
 	water.material_override = water_mat
+	# the liquid surface is the first see-through layer drawn. One plane sorted by its centre's depth, it drew over every
+	# decal, mark and contact shadow sorted behind it, though they lie on it or above it: a Lockdown ring's band vanished
+	# over a lake and its ice whenever the ring's centre lay farther from the camera than the plane's (round 6). It writes
+	# no depth, so a see-through layer under its surface (a wading body's contact shadow) now draws over it as well
+	water_mat.render_priority = WATER_PRIORITY
 	water.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(water)
 	var foe_shader: Shader = load("res://shaders/3d/foe.gdshader")
@@ -647,7 +653,7 @@ func _camera(dt: float) -> void:
 	_near_range(dist)
 	sun.directional_shadow_max_distance = SHADOW_DIST * dist / 600.0
 	var lead := Vector3(w.face.x, 0, w.face.y) * 40.0 * w.mv
-	_cam_y = lerpf(_cam_y, ground_y(hero_p), minf(1.0, dt * 4.0))        # the camera rides the hills, smoothly
+	_cam_y = lerpf(_cam_y, stand_y(hero_p), minf(1.0, dt * 4.0))         # the camera rides the hills (and ice), smoothly
 	var tgt := Vector3(hero_p.x, _cam_y, hero_p.y) + lead                  # the drawn hero, not the latest tick
 	_cam_target = _cam_target.lerp(tgt, minf(1.0, dt * 6.0))
 	var pitch := deg_to_rad(52.0)
@@ -929,6 +935,24 @@ func ground_y(p: Vector2) -> float:
 	if w == null or w.terrain == null or not Quality.on("terrain"): return 0.0
 	return w.terrain.height(p)
 
+## What a body stands on at p: the ground, or the surface of a frozen liquid over it (ice on water, the obsidian crust on
+## lava; the void never freezes). Unfrozen shallows keep the wading height, the ground under the liquid. The hero, exiles
+## and bosses stand here; the foe loop (_write_foes) inlines the same test and blob.gdshader does it for contact shadows.
+## Round 6: on Act V's ice the hero stood on the lake bed, under ice drawn 95% opaque, and vanished.
+func stand_y(p: Vector2) -> float:
+	var g := ground_y(p)
+	if w == null or w.terrain == null: return g
+	var T := w.terrain
+	if g < T.level and T.liquid != "none" and T.is_frozen(p): return T.level
+	return g
+
+## Where a ground decal or mark lies at p: never below a liquid's surface, frozen or not (water, lava or void). The decal
+## and mark shaders do the same per vertex (tzone() in terrain_h.gdshaderinc).
+func zone_y(p: Vector2) -> float:
+	var g := ground_y(p)
+	if w == null or w.terrain == null or w.terrain.liquid == "none": return g
+	return maxf(g, w.terrain.level)
+
 ## Biome dressing, one 640-unit chunk at a time: the layout is PropLayout's (shared with Terrain, which
 ## blocks movement at its solid props); this turns it into transforms on the drawn ground. Bushes and
 ## grass scale with the tier's prop density; the solid props never do. Every prop sinks 1 unit into the
@@ -1184,6 +1208,10 @@ func _write_foes(buf: PackedFloat32Array, k: int, sw: Swarm, pp: Vector2) -> int
 	var hn := _hn
 	var hox := _hox
 	var hoz := _hoz
+	# stand_y, inlined: a foe on a frozen cell stands on the liquid's surface. Only a foe whose ground lies under the surface
+	# looks its cell up; with no ice at all (or no liquid) nothing does
+	var ice := w.terrain.frozen
+	var lv := w.terrain.level if w.terrain.liquid != "none" and not ice.is_empty() else -INF
 	# the swarm's arrays and the clocks through locals: a member read on another object is a lookup per use,
 	# and this loop made a dozen of them per foe (0.10.4)
 	var order := _order
@@ -1227,6 +1255,7 @@ func _write_foes(buf: PackedFloat32Array, k: int, sw: Swarm, pp: Vector2) -> int
 			gy = lerpf(ga, lerpf(hd[kk + hn], hd[kk + hn + 1], fx - ix), fz - iz)
 		else:
 			gy = ground_y(p)
+		if gy < lv and ice.has(Vector2i(floori(p.x * INV_CELL), floori(p.y * INV_CELL))): gy = lv
 		var o := n * FOE_STRIDE
 		var s := RAD[i] * unit
 		# basis columns: x = (dir.x, 0, dir.y) * s (model +X faces the heading), y = up * s, z = (-dir.y, 0, dir.x) * s
@@ -1297,7 +1326,7 @@ const CORPSE_LIFE := 3.6
 func add_corpse(kind: int, pos: Vector2, dir: Vector2, rad: float, seed_v: int) -> void:
 	if kind == Content.E.BOSS or kind == Content.E.HERALD or kind == Content.E.EXILE: return
 	if corpses.size() >= 140: corpses.pop_front()
-	corpses.append([kind, pos, dir if dir != Vector2.ZERO else Vector2.RIGHT, rad, time, seed_v % 64, ground_y(pos)])
+	corpses.append([kind, pos, dir if dir != Vector2.ZERO else Vector2.RIGHT, rad, time, seed_v % 64, stand_y(pos)])     # falls where it stood
 	Diag.first("corpse")
 
 ## Expires old corpses and counts the rest per kind (they share their kind's MultiMesh).
@@ -1365,7 +1394,7 @@ func _aura(p: Vector2, r: float, c: Color) -> void:
 	if _aura_n >= 64: return
 	Diag.first("elite aura")
 	var mm := _aura_mm.multimesh
-	mm.set_instance_transform(_aura_n, Transform3D(Basis().scaled(Vector3(r, 1, r)), Vector3(p.x, 0.8 + ground_y(p), p.y)))
+	mm.set_instance_transform(_aura_n, Transform3D(Basis().scaled(Vector3(r, 1, r)), Vector3(p.x, 0.8 + stand_y(p), p.y)))
 	mm.set_instance_color(_aura_n, c)
 	_aura_n += 1
 
@@ -1425,7 +1454,7 @@ func _hero(dt: float) -> void:
 	hero.visible = not hide_hero
 	# contact shadow under the hero on every tier (Low has no shadow maps): it shrinks and fades as the
 	# hero rises, so a jump reads as height above the ground
-	var g := ground_y(hero_p)
+	var g := stand_y(hero_p)                 # the ground, or the ice it stands on
 	var lift := clampf((hero_y - g) / JUMP_ARC, 0.0, 1.0)
 	var br := HERO_BLOB_R * (1.0 - 0.35 * lift)
 	_hero_blob.transform = Transform3D(Basis().scaled(Vector3(br, br, 1.0)), Vector3(hero_p.x, hero_p.y, 0.0))
@@ -1438,7 +1467,8 @@ func _hero(dt: float) -> void:
 	_was_air = _hero_jp >= 0.0
 
 ## Jumps: from the take-off ground height to the landing ground height, plus a parabola JUMP_ARC high at
-## the apex, never below the ground under the hero (a ridge on the way lifts the hero over it).
+## the apex, never below the ground under the hero (a ridge on the way lifts the hero over it). Every height is
+## stand_y's: on ice, the ice's surface.
 const JUMP_ARC := 58.0
 const HERO_BLOB_R := 17.0
 var _hero_blob: MeshInstance3D
@@ -1454,10 +1484,10 @@ func jump_drawn() -> float:
 	return clampf(1.0 - lerpf(t0, t1, alpha) / World.JUMP_TIME, 0.0, 1.0)
 
 func _hero_height(jp: float) -> float:
-	var g := ground_y(hero_p)
+	var g := stand_y(hero_p)
 	if jp < 0.0: return g
 	var jh := 4.0 * jp * (1.0 - jp) * JUMP_ARC
-	return maxf(lerpf(ground_y(w.jump_from), ground_y(w.jump_to), jp) + jh, g + 2.0)
+	return maxf(lerpf(stand_y(w.jump_from), stand_y(w.jump_to), jp) + jh, g + 2.0)
 
 var exile_rigs := {}
 func _exiles(dt: float) -> void:
@@ -1480,7 +1510,7 @@ func _exiles(dt: float) -> void:
 		rig.animate({"pos": at, "face": to.normalized(), "mv": 1.0 if w.sw.freeze_t[i] <= 0.0 else 0.0, "ph": time * 9.0 + u, "cast_age": fmod(time + u, 1.6),
 			"vel": w.sw.spd[i] if w.sw.freeze_t[i] <= 0.0 else 0.0,
 			"cast_dir": to.normalized(), "roll": -1.0, "hit": clampf(w.sw.flash[i] * 10.0, 0, 1), "dead": false, "t": time}, dt)
-		rig.position.y += ground_y(at)
+		rig.position.y += stand_y(at)
 	for u in exile_rigs.keys():
 		if not alive.has(u):
 			exile_rigs[u].queue_free()
@@ -1512,7 +1542,7 @@ func _bosses(dt: float) -> void:
 		var bat := lerp_pos(w.sw.prev[i], w.sw.pos[i])
 		rig.animate({"pos": bat, "face": (hero_p - bat).normalized(), "hp_frac": w.sw.hp[i] / w.sw.mhp[i], "flash": w.sw.flash[i],
 			"t": time, "dt": dt, "attack": atk, "phase": w.bosses.herald_phase()})
-		rig.position.y += ground_y(bat)
+		rig.position.y += stand_y(bat)
 	for u in boss_rigs.keys():
 		if not alive.has(u):
 			var rig2: BossRig = boss_rigs[u]
@@ -1538,7 +1568,7 @@ func _bosses(dt: float) -> void:
 			"attack": false, "phase": 0, "dead": true, "fade": float(e[1]) / total})
 		var sink := clampf((BOSS_SINK - float(e[1])) / BOSS_SINK, 0.0, 1.0)
 		# set, never added to: animate() put the rig at y 0, and the fall is measured from the ground under it
-		r3.position.y = ground_y(bp) - sink * sink * 100.0 * r3.scale.y
+		r3.position.y = stand_y(bp) - sink * sink * 100.0 * r3.scale.y
 
 # ================================================================= dynamic light pool
 func _assign_lights() -> void:

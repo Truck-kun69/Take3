@@ -13,9 +13,9 @@ instance uniform float calm = 0.0;       // 1: no pulse (the reduce-flashing opt
 uniform float time = 0.0;
 #include "res://shaders/3d/terrain_h.gdshaderinc"
 void vertex() {
-	// each corner drapes onto the terrain (telegraphs and rings follow hills and sit on ice)
+	// each corner drapes onto the terrain (telegraphs and rings follow hills, and lie on any liquid's surface or its ice)
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	VERTEX += lift(mat3(MODEL_MATRIX), max(th(w.xz), terrain_l.y < 2.5 ? terrain_l.x : -1e4) + 0.5);
+	VERTEX += lift(mat3(MODEL_MATRIX), tzone(w.xz) + 0.5);
 }
 void fragment() {
 	vec2 p = (UV - 0.5) * 2.0;

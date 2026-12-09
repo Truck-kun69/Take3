@@ -66,6 +66,9 @@ func _ready() -> void:
 		_look_render_tests()
 		_look_vfx_tests()
 		_look_art2_tests()
+		_closed_test_tests()
+	elif "closed" in args:
+		_closed_test_tests()
 	elif "intensity" in args:
 		_intensity_tests()
 		await _classic_view_tests()
@@ -8303,3 +8306,106 @@ func _look_vfx_tests() -> void:
 	ok(p1 == p0 and p1.prev == Vector2.INF, "a pooled shot starts with no previous position (it was drawn from its last life's)")
 	v.w = null
 	v.queue_free()
+
+# ================================================================= 0.12.1: fit for the closed test
+## docs/superpowers/specs/2026-12-09-closed-test-fixes-design.md. Standing on liquids: a body on a frozen cell (ice over
+## water, an obsidian crust over lava) stands on its surface, not on the bed under it (it vanished under the ice, drawn
+## 95% opaque); unfrozen shallows keep their wading height. Ground decals and zones never lie below a liquid's surface.
+func _closed_test_tests() -> void:
+	print("== closed test: standing on liquids")
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4207})
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w.weapons.clear()
+	var T := w.terrain
+	# Act V's nearest DEEP, SHALLOW and LAND cells to the start (cell_type), their ground at the cell centre
+	var found := {}
+	var best_d := {}
+	for cy in range(-60, 61):
+		for cx in range(-60, 61):
+			var t := T.cell_type(cx, cy)
+			var d := cx * cx + cy * cy
+			if t == Terrain.CLIFF or d >= int(best_d.get(t, 1 << 30)): continue
+			var p := (Vector2(cx, cy) + Vector2(0.5, 0.5)) * Terrain.CELL
+			if t == Terrain.DEEP and T.height(p) >= T.level: continue
+			if t == Terrain.LAND and T.height(p) <= T.level + 1.0: continue
+			best_d[t] = d
+			found[t] = p
+	ok(found.has(Terrain.DEEP) and found.has(Terrain.SHALLOW) and found.has(Terrain.LAND) and T.liquid == "water",
+		"Act V has deep water, shallows and dry land near the start (%s)" % str(found))
+	if found.size() < 3: return
+	var deep: Vector2 = found[Terrain.DEEP]
+	var shallow: Vector2 = found[Terrain.SHALLOW]
+	var dry: Vector2 = found[Terrain.LAND]
+	var v := WorldView3D.new()
+	add_child(v)
+	v.bind(w)
+	v._process(1.0 / 60.0)                          # composes the height window around the hero
+	var bed := v.ground_y(deep)
+	ok(bed < T.level - 1.0, "the deep cell's bed lies under the surface (%.1f, surface %.1f)" % [bed, T.level])
+	T.freeze(deep, 40.0, 30.0)
+	ok(T.is_frozen(deep) and absf(v.stand_y(deep) - T.level) < 0.001, "stand_y on a frozen deep cell is the surface (%.2f, level %.2f)" % [v.stand_y(deep), T.level])
+	T.frozen.erase(T.cell_of(deep))
+	ok(not T.is_frozen(deep) and absf(v.stand_y(deep) - bed) < 0.001, "and the bed the moment that cell thaws (frozen.erase): %.2f" % v.stand_y(deep))
+	ok(absf(v.stand_y(dry) - v.ground_y(dry)) < 0.001, "stand_y on dry land is ground_y")
+	ok(absf(v.stand_y(shallow) - v.ground_y(shallow)) < 0.001 and v.ground_y(shallow) < T.level, "unfrozen shallows keep the wading height (%.2f under %.2f)" % [v.stand_y(shallow), T.level])
+	T.freeze(shallow, 4.0, 30.0)
+	ok(absf(v.stand_y(shallow) - T.level) < 0.001, "frozen shallows lift a body to the surface")
+	T.frozen.clear()
+	T.frozen[T.cell_of(deep)] = 30.0
+	T.liquid = "none"
+	ok(absf(v.stand_y(deep) - bed) < 0.001, "stand_y with liquid \"none\" is ground_y, even on a cell marked frozen")
+	ok(absf(v.zone_y(deep) - bed) < 0.001, "and so is zone_y")
+	T.liquid = "water"
+	T.frozen.clear()
+	ok(v.zone_y(deep) >= T.level and absf(v.zone_y(deep) - T.level) < 0.001, "zone_y over unfrozen deep water is its surface (%.2f, level %.2f)" % [v.zone_y(deep), T.level])
+	ok(v.zone_y(shallow) >= T.level and absf(v.zone_y(dry) - v.ground_y(dry)) < 0.001, "over the shallows too; over dry land the ground")
+	# the hero: on the ice, its body and its contact shadow stand on the surface (a standing shadow, not a jump's)
+	T.freeze(deep, 40.0, 30.0)
+	w.pp = deep
+	w.prev_pp = deep
+	var fi := w.spawn_foe(Content.E.GRUNT, deep, 0, 0, 50.0)
+	var fu := w.sw.uid[fi] if fi >= 0 else -1
+	v._process(1.0 / 60.0)
+	ok(absf(v.hero_y - T.level) < 0.001, "the hero on a frozen deep cell is drawn on the ice (%.2f, level %.2f, bed %.2f)" % [v.hero_y, T.level, bed])
+	ok(absf(float(v._hero_blob_mat.get_shader_parameter("strength")) - 0.55) < 0.001 and absf(v._hero_blob.transform.basis.x.x - WorldView3D.HERO_BLOB_R) < 0.001,
+		"its contact shadow is a standing one: full size and strength (not shrunk as if it jumped)")
+	var fy := _foe_drawn_y(v, w, fu)
+	ok(fi >= 0 and absf(fy - T.level) < 0.001, "a foe on the same ice is drawn on it (%.2f)" % fy)
+	v.add_corpse(Content.E.GRUNT, deep, Vector2.RIGHT, 12.0, 3)
+	ok(absf(float(v.corpses[-1][6]) - T.level) < 0.001, "and falls on the ice when it dies (its corpse at %.2f)" % float(v.corpses[-1][6]))
+	T.frozen.clear()
+	v._process(1.0 / 60.0)
+	fy = _foe_drawn_y(v, w, fu)
+	ok(absf(v.hero_y - bed) < 0.001 and absf(fy - bed) < 0.001, "the frame the ice thaws both drop to the bed, never above the surface (hero %.2f, foe %.2f)" % [v.hero_y, fy])
+	w.pp = shallow
+	w.prev_pp = shallow
+	w.sw.pos[fi] = shallow
+	w.sw.prev[fi] = shallow
+	v._process(1.0 / 60.0)
+	fy = _foe_drawn_y(v, w, fu)
+	ok(absf(v.hero_y - v.ground_y(shallow)) < 0.001 and absf(fy - v.ground_y(shallow)) < 0.001, "in unfrozen shallows the hero and the foe wade (ground_y)")
+	# drawing: the liquid plane is one see-through layer sorted by its centre's depth; it drew over a Lockdown ring whose
+	# centre lay farther from the camera (the band vanished over the lake). It now comes first, under everything on it
+	var wp := v.water_mat.render_priority
+	var layers: Array[Material] = [v.fx.decal_mat, v.fx.decal_top_mat, v.fx.marks_mm.material_override, v._blob_mm.material_override, v._hero_blob_mat,
+		v._aura_mm.material_override, v.fx.glow_mm.material_override, v.env_fx.fog_mat]
+	ok(wp < 0 and layers.all(func(m: Material) -> bool: return m.render_priority > wp),
+		"the liquid surface draws before the decals, marks, contact shadows, auras, glows and fog over it (priority %d)" % wp)
+	var inc: String = (load("res://shaders/3d/decal.gdshaderinc") as ShaderInclude).code
+	var mark_sh: String = (v.fx.marks_mm.material_override as ShaderMaterial).shader.code
+	var blob_sh: String = (v._blob_mm.material_override as ShaderMaterial).shader.code
+	ok(inc.contains("tzone(w.xz) + 0.5") and mark_sh.contains("tzone(w.xz) - tzone(MODEL_MATRIX[3].xz)") and blob_sh.contains("tstand(MODEL_MATRIX[3].xy)")
+		and v._hero_blob_mat.shader == (v._blob_mm.material_override as ShaderMaterial).shader,
+		"decals and marks lie at zone_y per vertex (tzone), contact shadows (the hero's too) at stand_y's floor (tstand)")
+	v.w = null
+	v.queue_free()
+
+## The drawn height (the instance transform's y origin) of the foe with this uid in the view's last frame; NAN if not drawn.
+func _foe_drawn_y(v: WorldView3D, w: World, uid: int) -> float:
+	var i := w.sw.index_of(uid)
+	if i < 0: return NAN
+	var kind := w.sw.kind[i]
+	if kind >= v._fbk.size(): return NAN
+	for j in range(v._start[kind], v._start[kind + 1]):
+		if v._order[j] == i: return v._fbk[kind][(j - v._start[kind]) * WorldView3D.FOE_STRIDE + 7]
+	return NAN

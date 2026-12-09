@@ -9,7 +9,7 @@ extends Node3D
 ## Heights: every instance, spark, debris chip, light and event prop is placed in world space at
 ## view.ground_y(x, z) plus its own height, here on the CPU (the instanced shaders do no terrain lookup).
 ## Only geometry draped over the ground per vertex (decals, blood marks, lightning ribbons) still adds
-## th() in its vertex shader.
+## th() in its vertex shader (decals and marks tzone(): never below a liquid's surface, WorldView3D.zone_y).
 
 var view: WorldView3D
 var w: World
@@ -199,8 +199,9 @@ varying vec4 v_c;
 void vertex() {
 	v_c = INSTANCE_CUSTOM;
 	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	// the instance sits at ground_y(centre) + MARK_LIFT (CPU); each vertex follows the ground relative to it
-	VERTEX += lift(mat3(MODEL_MATRIX), th(w.xz) - th(MODEL_MATRIX[3].xz));
+	// the instance sits at zone_y(centre) + MARK_LIFT (CPU): the ground, never below a liquid's surface; each vertex
+	// follows the same relative to it (a mark on ice or over a lake lies on its surface, not on the bed under it)
+	VERTEX += lift(mat3(MODEL_MATRIX), tzone(w.xz) - tzone(MODEL_MATRIX[3].xz));
 }
 void fragment() {
 	vec2 p = (UV - 0.5) * 2.0;
@@ -475,7 +476,7 @@ func _debris(p: Vector3, v: Vector3, c: Color, size: float, life: float = -1.0) 
 	d_n += 1
 
 ## One persistent mark ([pos, angle, size, kind, time]) as a marks_mm instance: its centre gy + MARK_LIFT
-## (gy = view.ground_y under it); the marks shader drapes the rest of it relative to that centre.
+## (gy = view.zone_y under it); the marks shader drapes the rest of it relative to that centre.
 static func mark_xform(m: Array, gy: float) -> Transform3D:
 	var s: float = m[2]
 	return Transform3D(Basis(Vector3.UP, m[1]).scaled(Vector3(s, 1, s)), Vector3(m[0].x, gy + MARK_LIFT, m[0].y))
@@ -988,7 +989,7 @@ func _decals() -> void:
 		var a := clampf(1.0 - age / 20.0, 0.0, 1.0)
 		if a <= 0.0: continue
 		var s: float = m[2]
-		marks_mm.multimesh.set_instance_transform(n, mark_xform(m, view.ground_y(m[0])))
+		marks_mm.multimesh.set_instance_transform(n, mark_xform(m, view.zone_y(m[0])))
 		var mc := Color(0.32, 0.02, 0.03) if m[3] == 0 else (Color(0.05, 0.04, 0.04) if m[3] == 1 else Color(0.12, 0.1, 0.09))
 		mm.set_instance_color(n, mc)
 		mm.set_instance_custom_data(n, Color(a * 0.75, float(m[1]), 0, 0))
