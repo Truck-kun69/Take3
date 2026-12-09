@@ -6509,6 +6509,61 @@ func _world(cfg: Dictionary) -> World:
 	_worlds.append(w)
 	return w
 
+func _save_backup_and_playlog_tests() -> void:
+	print("== closed test: save backup, play log")
+	var keep_path: String = Save.path
+	var keep_data: Dictionary = Save.data
+	var base := "user://test_backup_profile.json"
+	var abs_base := ProjectSettings.globalize_path(base)
+	for sfx in ["", ".bak", ".tmp"]: DirAccess.remove_absolute(abs_base + sfx)
+	Save.path = base
+	Save.data = Save.defaults()
+	Save.data.gold = 111
+	Save.flush()
+	ok(not FileAccess.file_exists(base + ".bak"), "the first save makes no backup")
+	Save.data.gold = 222
+	Save.flush()
+	ok(FileAccess.file_exists(base + ".bak") and int(JSON.parse_string(FileAccess.get_file_as_string(base + ".bak")).gold) == 111, "a second save keeps the first as .bak")
+	ok(int(JSON.parse_string(FileAccess.get_file_as_string(base)).gold) == 222, "the main profile holds the newest save")
+	var f := FileAccess.open(base, FileAccess.WRITE)
+	f.store_string("{ not json")
+	f.close()
+	Save.load_profile()
+	ok(int(Save.data.gold) == 111, "a corrupt profile loads the backup's gold (%s)" % str(Save.data.gold))
+	f = FileAccess.open(base + ".bak", FileAccess.WRITE)
+	f.store_string("[1, 2")
+	f.close()
+	Save.load_profile()
+	ok(int(Save.data.gold) == 0, "a corrupt profile and backup load the defaults")
+	for sfx in ["", ".bak", ".tmp"]: DirAccess.remove_absolute(abs_base + sfx)
+	Save.path = keep_path
+	# the play log
+	Save.data = Save.defaults()
+	ok(Save.data.has("playlog"), "defaults hold a playlog")
+	ok(Diag.report_text().contains("no runs yet"), "an empty profile's report says no runs yet")
+	var w1 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 81})
+	w1.t = 120.0
+	w1.end_run(true)
+	var w2 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 82, "torment": 1})
+	w2.t = 60.0
+	w2.killer = "brute"
+	w2.end_run(false)
+	var pl: Dictionary = Save.data.playlog
+	ok(pl.runs.get("campaign A1 T0", []) == [1, 1], "the A1 T0 win is logged (%s)" % str(pl.runs))
+	ok(pl.runs.get("campaign A3 T1", []) == [1, 0], "the A3 T1 death is logged (%s)" % str(pl.runs))
+	ok(int(pl.deaths.get("brute", 0)) == 1 and pl.deaths.size() == 1, "the death is logged by cause")
+	ok(pl.days.size() == 1 and absf(float(pl.minutes) - 3.0) < 0.01, "one day and the run minutes are logged (%s, %s)" % [str(pl.days), str(pl.minutes)])
+	var rep := Diag.report_text()
+	ok(rep.contains("-- play log --") and rep.contains("campaign A3 T1: runs 1, wins 0") and rep.contains("brute 1"), "the report holds the play log")
+	print(rep.substr(rep.find("-- play log --")).get_slice("-- this session --", 0))
+	var many: Array = []
+	for i in 70: many.append("2000-01-%02d" % (i % 28 + 1))
+	Save.data.playlog.days = many
+	var w3 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 83})
+	w3.end_run(true)
+	ok(Save.data.playlog.days.size() == 60, "the play log keeps the newest 60 days")
+	Save.data = keep_data
+
 # ================================================================= the Camp (0.11.0)
 ## docs/superpowers/specs/2026-11-25-camp-tutorial-crafting-design.md: materials, the Weaponsmith, the Salvager's
 ## bench, the Fusion Furnace (gear and weapon pairs), the Trader, and the run's ore.
@@ -8441,6 +8496,7 @@ func _meta_pull_tests() -> void:
 	Save.data = keep
 
 func _closed_test_tests() -> void:
+	_save_backup_and_playlog_tests()
 	await _hud_cleanup_tests()
 	await _low_life_tests()
 	_fury_execution_tests()

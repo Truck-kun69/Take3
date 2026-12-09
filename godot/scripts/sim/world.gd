@@ -3594,6 +3594,7 @@ func end_run(win: bool, quiet: bool = false) -> void:
 	d.stats.champions = int(d.stats.get("champions", 0)) + champions_slain
 	d.stats["lockdowns"] = int(d.stats.get("lockdowns", 0)) + lockdown.cleared          # the skill goals of wisp, arc and aura
 	d.stats["executions"] = int(d.stats.get("executions", 0)) + int(metrics.executions)
+	_playlog(d, win, quiet)
 	if not win and not quiet:
 		d.stats.deaths = int(d.stats.deaths) + 1
 		bosses.on_player_death()
@@ -3622,6 +3623,27 @@ func end_run(win: bool, quiet: bool = false) -> void:
 	if quiet: return
 	Sfx.play("win" if win else "lose")
 	ended.emit(win)
+
+## The closed test's play log (Save.data.playlog, shown by Diag.report_text): today once in days (newest 60), the run's
+## minutes, runs and wins per "<mode> A<act> T<torment>", and the cause of a death (killer, "unknown" when none).
+func _playlog(d: Dictionary, win: bool, quiet: bool) -> void:
+	var pl: Dictionary = d.get("playlog", {})
+	var today := Time.get_date_string_from_system()
+	var days: Array = pl.get("days", [])
+	if not days.has(today): days.append(today)
+	pl["days"] = days.slice(maxi(0, days.size() - 60))
+	pl["minutes"] = float(pl.get("minutes", 0.0)) + t / 60.0
+	var runs: Dictionary = pl.get("runs", {})
+	var key := "%s A%d T%d" % [mode, stage + 1, torment]
+	var rw: Array = runs.get(key, [0, 0])
+	runs[key] = [int(rw[0]) + 1, int(rw[1]) + (1 if win else 0)]
+	pl["runs"] = runs
+	if not win and not quiet:
+		var deaths: Dictionary = pl.get("deaths", {})
+		var cause := killer if killer != "" else "unknown"
+		deaths[cause] = int(deaths.get(cause, 0)) + 1
+		pl["deaths"] = deaths
+	d["playlog"] = pl
 
 # ================================================================= the lantern (darkness meter)
 ## Light fades over the run and kills relight it: a hero who keeps killing keeps the dark back;

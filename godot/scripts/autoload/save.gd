@@ -54,26 +54,40 @@ func defaults() -> Dictionary:
 		"trader": {"day": "", "rolls": 0, "stock": []},
 		"tutorial": {"on": true, "done": []}, "camp_seen": false, "modes_seen": false,
 		"new_items": [],                                 # uids of stash finds not yet seen on the Gear page (World.stash_add)
+		"playlog": {"days": [], "minutes": 0.0, "runs": {}, "deaths": {}},   # the closed test's play log (Diag.report_text): days, minutes, runs per mode/act/Torment as [runs, wins], deaths by cause
 		"seen_version": "",                              # the last version whose "What's new" this profile saw (WhatsNew)
 	}
 
 func load_profile() -> void:
 	data = defaults()
-	if not FileAccess.file_exists(path):
-		return
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		return
-	var parsed = JSON.parse_string(f.get_as_text())
-	f.close()
+	var parsed = _read_profile(path)
 	if typeof(parsed) != TYPE_DICTIONARY:
-		push_warning("profile unreadable, starting fresh")
-		return
+		if not FileAccess.file_exists(path + ".bak"):
+			if FileAccess.file_exists(path): push_warning("profile unreadable, starting fresh")
+			return
+		parsed = _read_profile(path + ".bak")
+		if typeof(parsed) != TYPE_DICTIONARY:
+			Diag.mark("warning: profile and its backup both unreadable, starting fresh")
+			push_warning("profile unreadable, starting fresh")
+			return
+		if FileAccess.file_exists(path): Diag.mark("warning: profile unreadable, loaded the backup (profile.json.bak)")
 	_merge(data, parsed)
 	# a profile saved before the default became 1 keeps what it had: off (one that chose a setting saved it)
 	if not ((parsed.get("options", {}) as Dictionary).has("auto_salvage")): data.options.auto_salvage = 0
 	_veteran(parsed)
 	_normalise()
+
+## The parsed profile at p, or null when the file is missing, cannot be opened or is not a dictionary.
+func _read_profile(p: String):
+	if not FileAccess.file_exists(p):
+		return null
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null:
+		return null
+	var j := JSON.new()                                     # not parse_string: that logs an engine error for each bad file
+	var e := j.parse(f.get_as_text())
+	f.close()
+	return j.data if e == OK and typeof(j.data) == TYPE_DICTIONARY else null
 
 ## A profile from before the coach (0.11.0) that has played two runs or more starts with the tutorial tips off.
 func _veteran(src: Dictionary) -> void:
@@ -176,6 +190,12 @@ func flush() -> void:
 		return
 	f.store_string(JSON.stringify(data))
 	f.close()
+	# keep the previous good profile as <path>.bak; if that move fails the new profile is still written
+	if FileAccess.file_exists(path):
+		var bak := path + ".bak"
+		if FileAccess.file_exists(bak): DirAccess.remove_absolute(bak)
+		var e := DirAccess.rename_absolute(path, bak)
+		if e != OK: Diag.mark("warning: profile backup failed (error %d)" % e)
 	var d := DirAccess.open("user://")
 	if d:
 		d.rename(tmp.get_file(), path.get_file())

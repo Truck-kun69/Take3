@@ -158,6 +158,7 @@ func report_text() -> String:
 		var parts := PackedStringArray()
 		for x in st.results: parts.append("%s %s" % [x.get("f", "?"), "CRASHED" if x.get("crash", false) else "%s FPS" % x.get("fps", "?")])
 		r.append("self-test: %s%s" % [", ".join(parts), "" if st.get("bad", []).is_empty() else "; switched off: " + ", ".join(st.bad)])
+	r.append_array(_playlog_lines())
 	if FileAccess.file_exists(PREV):
 		r.append("-- the last session that crashed%s --" % (" (the one before this)" if crashed_last else ""))
 		r.append_array(_tail(FileAccess.get_file_as_string(PREV), 60))
@@ -165,6 +166,31 @@ func report_text() -> String:
 		r.append("-- this session --")
 		r.append_array(_tail(FileAccess.get_file_as_string(PATH), 40))
 	return "\n".join(r)
+
+## The play log block: days played, minutes, runs and wins per mode/act/Torment, deaths by cause (most first).
+func _playlog_lines() -> PackedStringArray:
+	var r := PackedStringArray()
+	r.append("-- play log --")
+	var pl: Dictionary = Save.data.get("playlog", {})
+	var runs: Dictionary = pl.get("runs", {})
+	if runs.is_empty():
+		r.append("no runs yet")
+		return r
+	var days: Array = pl.get("days", [])
+	r.append("days played: %d (first %s, last %s)" % [days.size(), days[0] if days.size() > 0 else "?", days[days.size() - 1] if days.size() > 0 else "?"])
+	r.append("minutes played: %d" % roundi(float(pl.get("minutes", 0.0))))
+	var keys: Array = runs.keys()
+	keys.sort()
+	for k in keys:
+		r.append("%s: runs %d, wins %d" % [k, int(runs[k][0]), int(runs[k][1])])
+	var deaths: Dictionary = pl.get("deaths", {})
+	if not deaths.is_empty():
+		var ks: Array = deaths.keys()
+		ks.sort_custom(func(a, b): return int(deaths[a]) > int(deaths[b]) or (int(deaths[a]) == int(deaths[b]) and String(a) < String(b)))
+		var parts := PackedStringArray()
+		for k in ks: parts.append("%s %d" % [k, int(deaths[k])])
+		r.append("deaths by cause: " + ", ".join(parts))
+	return r
 
 static func _tail(text: String, n: int) -> PackedStringArray:
 	var lines := text.strip_edges().split("\n")
