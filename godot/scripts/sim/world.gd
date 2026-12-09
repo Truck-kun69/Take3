@@ -3236,19 +3236,16 @@ func _on_kill(i: int) -> void:
 ## hero within EXEC_R + its radius executes it. Never a boss flag (Swarm.BOSSES) or an echo. Every mode.
 const EXEC_R := 60.0
 const STAGGER_FRAC := 0.2
-## Fury: every kill adds FURY_PER_KILL (full at 150 in a chain), an execution FURY_EXEC more. Full, Berserk starts
-## (Content.BUFFS.berserk) and Fury returns to 0; none is gained in Berserk nor for FURY_REST s after it. It drains
-## FURY_DECAY a second once the combo has lapsed.
+## Fury: every kill adds FURY_PER_KILL (full at 150 in a chain), an execution FURY_EXEC more. A full meter waits (it reads
+## READY, fury_ready()) and does not drain; Berserk starts (Content.BUFFS.berserk) when the hero executes a staggered foe
+## with it full, and Fury returns to 0. None is gained in Berserk. A meter not full drains FURY_DECAY a second once the combo
+## has lapsed.
 const FURY_PER_KILL := 100.0 / 150.0
 const FURY_EXEC := 15.0
 const FURY_DECAY := 10.0
-## R46: after a Berserk ends no Fury comes for FURY_REST s. Without it the Task 6/8 bot spent 36-38% of the act in Berserk
-## (the meter refilled in about 10 s of the kill-matched supply), which made the game easier, not more aggressive.
-const FURY_REST := 30.0
 const ORB_HEAL := 0.05            # a health orb (collect "orb"): 5% of max life; an execution drops 3-5
 const EXEC_HAPTIC_MS := 30
 var fury := 0.0
-var fury_rest := 0.0              # seconds of FURY_REST left (set while Berserk runs, counted down after it)
 
 ## The foe step: foe i's stagger follows its life (a Vampiric bite can lift it back out), and the hero in reach executes it.
 ## Nothing once the run is over (R43: a death earlier in the same foe step ends it).
@@ -3272,7 +3269,8 @@ func execute(i: int) -> void:
 		var o := add_pick(at + Vector2.from_angle(TAU * k / n) * 18.0, "orb", 0.0, null, 20.0)
 		o.mag = true                  # they fly to the hero, who stands within reach
 	charge_ult(8.0)
-	_add_fury(FURY_EXEC)
+	if fury_ready(): _start_berserk()
+	else: _add_fury(FURY_EXEC)
 	hitstop = maxf(hitstop, 0.08)
 	shake = minf(1.0, shake + 0.3)   # the view scales shake by Options' screen shake
 	metrics.executions += 1
@@ -3284,27 +3282,29 @@ func execute(i: int) -> void:
 func berserk() -> bool:
 	return buffs.has("berserk")
 
-## No Fury once the run is over (R43): kills reaped after a death in the same tick would refill it to a Berserk (and
-## the music's force) that end_run had cleared.
-func _add_fury(v: float) -> void:
-	if over or berserk() or fury_rest > 0.0: return
-	fury = minf(100.0, fury + v)
-	if fury >= 100.0 - 1.0e-4:      # R15: 150 kills of 100/150 sum to 99.99999...
-		fury = 0.0
-		buffs.add("berserk")
-		metrics.berserks += 1
-		toast.emit("Berserk", Content.col(Content.BUFFS.berserk.col))
-		Sfx.play("pick_power", 0.7)
+## The meter is full and Berserk is not running: the next execution starts it. The meter is a float sum, so full is
+## within 1e-4 of 100 (R15: 150 kills of 100/150 sum to 99.99999...).
+func fury_ready() -> bool:
+	return not over and not berserk() and fury >= 100.0 - 1.0e-4
 
-## After the combo update in _step: Fury drains once the chain has lapsed; Berserk's seconds are counted (bal_sim); the
-## rest after a Berserk (FURY_REST) is held full while it runs and counts down once it ends.
+## No Fury once the run is over (R43): kills reaped after a death in the same tick would refill the meter that end_run
+## had cleared. A full meter only waits: Berserk starts in execute.
+func _add_fury(v: float) -> void:
+	if over or berserk(): return
+	fury = minf(100.0, fury + v)
+
+func _start_berserk() -> void:
+	fury = 0.0
+	buffs.add("berserk")
+	metrics.berserks += 1
+	toast.emit("Berserk", Content.col(Content.BUFFS.berserk.col))
+	Sfx.play("pick_power", 0.7)
+
+## After the combo update in _step: an unfilled meter drains once the chain has lapsed (a READY one waits for its
+## execution); Berserk's seconds are counted (bal_sim).
 func _step_fury(dt: float) -> void:
-	if combo_t <= 0.0 and fury > 0.0: fury = maxf(0.0, fury - FURY_DECAY * dt)
-	if berserk():
-		metrics.berserk_s += dt
-		fury_rest = FURY_REST
-	elif fury_rest > 0.0:
-		fury_rest = maxf(0.0, fury_rest - dt)
+	if combo_t <= 0.0 and fury > 0.0 and not fury_ready(): fury = maxf(0.0, fury - FURY_DECAY * dt)
+	if berserk(): metrics.berserk_s += dt
 
 func _ethereal(k: int, at: Vector2) -> void:
 	var j := sw.add(k, at, 80.0 * lvl, 150.0, 12.0, 0.0, 0.0, Swarm.F_ALLY, 0)

@@ -22,10 +22,13 @@ const STEPS := {
 	"ult": {"touch": "Your ultimate is charged: tap ULT.", "keys": "Your ultimate is charged: press R.", "ring": "ult"},
 	"loot": {"touch": "Gear found. Equip it from the pause menu (Gear), or at the Camp after the run.", "keys": "Gear found. Equip it from the pause menu (Gear), or at the Camp after the run.", "ring": ""},
 	"gate": {"touch": "Step into the Rift Gate to bank your hoard. Fall first and it is lost.", "keys": "Step into the Rift Gate to bank your hoard. Fall first and it is lost.", "ring": ""},
+	"execute": {"touch": "An elite is staggered: walk into it to execute it.", "keys": "An elite is staggered: walk into it to execute it.", "ring": ""},
+	"fury": {"touch": "Fury reads READY: execute a staggered elite to go Berserk.", "keys": "Fury reads READY: execute a staggered elite to go Berserk.", "ring": ""},
+	"lockdown": {"touch": "The rift has sealed you in: break three waves and the seal opens on a chest.", "keys": "The rift has sealed you in: break three waves and the seal opens on a chest.", "ring": ""},
 }
 const LOOT_AUTO := "Better gear equips itself. See every find in Pause > Gear."
-const ORDER := ["move", "fight", "goal", "shards", "roll", "flask", "flask2", "jump", "ult", "loot", "gate"]
-const CONTEXT := ["flask", "gate", "ult", "flask2", "loot"]  # these wait for their moment, and take the stage when it comes
+const ORDER := ["move", "fight", "goal", "shards", "roll", "flask", "flask2", "jump", "ult", "loot", "gate", "execute", "fury", "lockdown"]
+const CONTEXT := ["flask", "gate", "ult", "flask2", "loot", "execute", "fury", "lockdown"]  # these wait for their moment, and take the stage when it comes
 const LEVELUP := "levelup"                         # taught on the level-up page (Screens.show_levelup; main's "pick")
 const SHOW_MAX := 12.0
 const SNOOZE := 25.0
@@ -76,6 +79,7 @@ var _ult_prev := 0.0
 var _ulted := false
 var _item := false
 var _bank0 := 0
+var _ex0 := 0
 var _panel: PanelContainer
 var _body: Label
 var _anim := 0.0
@@ -219,6 +223,15 @@ func _ready_for(id: String, d: Dictionary) -> bool:
 		"ult": return w.ult >= 100.0
 		"loot": return _item
 		"gate": return gate_open()
+		"execute": return _staggered_in_view()
+		"fury": return w.fury_ready()
+		"lockdown": return w.lockdown.active
+	return false
+
+## A staggered foe (an elite or champion under a fifth of its life) inside the visible area.
+func _staggered_in_view() -> bool:
+	for i in w.sw.n:
+		if (w.sw.flags[i] & Swarm.F_STAGGER) != 0 and w.sw.hp[i] > 0.0 and w.on_screen(w.sw.pos[i]): return true
 	return false
 
 func _done(id: String) -> bool:
@@ -234,6 +247,9 @@ func _done(id: String) -> bool:
 		"jump": return w.jump_t > 0.0
 		"ult": return _ulted or w.ult < 100.0
 		"loot": return shown_t > INFO_T
+		"execute": return w.metrics.executions > _ex0 or shown_t > INFO_T
+		"fury": return w.berserk() or shown_t > INFO_T
+		"lockdown": return shown_t > INFO_T
 	return true
 
 func _start(id: String) -> void:
@@ -247,6 +263,7 @@ func _start(id: String) -> void:
 	_drank2 = false
 	_ulted = false
 	_bank0 = int(w.metrics.get("banked", 0))
+	_ex0 = int(w.metrics.executions)
 	if id == "move": _moved = 0.0
 	_show_panel(prompt(id, _touch_ui(), w))
 

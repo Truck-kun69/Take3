@@ -680,10 +680,9 @@ class Globe extends Control:
 		m.set_shader_parameter("time", Time.get_ticks_msec() / 1000.0)
 
 
-## The Fury meter (spec D): the chain's fill in Berserk's red, labelled FURY; in Berserk, BERSERK over its seconds
-## draining; after it (R46, World.FURY_REST), SPENT over a dim fill that grows back as the rest runs out, so the empty
-## meter does not read as broken while kills cannot fill it. Shown only while Fury builds, Berserk runs or the rest
-## counts down, and never once the run is over. `state` is what it shows ("", "fury", "berserk", "rest").
+## The Fury meter (spec D): the chain's fill in Berserk's red, labelled FURY; full, READY (the next execution starts
+## Berserk); in Berserk, BERSERK over its seconds draining. Shown only while Fury builds or Berserk runs, and never once
+## the run is over. `state` is what it shows ("", "fury", "ready", "berserk").
 class FuryBar extends Control:
 	var w: World
 	var state := ""
@@ -694,32 +693,32 @@ class FuryBar extends Control:
 		state = ""
 		if w != null and not w.over:
 			if w.berserk(): state = "berserk"
-			elif w.fury_rest > 0.0: state = "rest"
+			elif w.fury_ready(): state = "ready"
 			elif w.fury > 0.0: state = "fury"
 		var on := state != ""
 		if on != visible: visible = on
 		if on: queue_redraw()
+	## The words on the meter now.
+	func label() -> String:
+		if w == null: return "FURY"
+		return "BERSERK" if w.berserk() else ("READY" if w.fury_ready() else "FURY")
 	func _draw() -> void:
 		if w == null: return
 		var col := Content.col(Content.BUFFS.berserk.col)
 		var bz := w.berserk()
-		var rest := not bz and w.fury_rest > 0.0
 		var frac := w.fury / 100.0
 		if bz: frac = w.buffs.remaining("berserk") / float(Content.BUFFS.berserk.dur)
-		elif rest: frac = 1.0 - w.fury_rest / World.FURY_REST
-		var fill := col
-		if bz: fill = col.lightened(0.2)
-		elif rest: fill = Color(col.darkened(0.55), 0.6)
+		var fill := col.lightened(0.2) if bz else col
 		var r := Rect2(Vector2.ZERO, size)
 		draw_rect(r, Color(0.03, 0.02, 0.02, 0.82))
 		draw_rect(Rect2(Vector2(3, 3), Vector2((size.x - 6) * clampf(frac, 0.0, 1.0), size.y - 6)), fill)
 		draw_rect(r, Color("c99a50"), false, 1.5)
 		var f := UIKit.font("display")
 		var fs := UIKit.MIN_TEXT
-		var txt := "BERSERK" if bz else ("SPENT" if rest else "FURY")
+		var txt := label()
 		var at := Vector2((size.x - f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x) * 0.5, (size.y + f.get_ascent(fs) - f.get_descent(fs)) * 0.5)
 		draw_string_outline(f, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 4, Color(0, 0, 0, 0.9))
-		draw_string(f, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("f6e7c8", 0.6) if rest else Color("f6e7c8"))
+		draw_string(f, at, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color("f6e7c8"))
 
 
 ## Bottom action bar: four bronze slots with an icon glyph, cooldown sweep, charge fill and key hint.
