@@ -10,7 +10,7 @@ const NOTES := {
 		["A cleaner screen", "Tips and subtitles stay out of the fight, repeated messages merge, and fewer damage numbers pile up."],
 		["Fury and low life", "The low-life warning shows through Berserk. A full meter starts Berserk on an execution, and Brask teaches it."],
 		["Mortars and Firebrands act", "They have more life and act sooner, so you see their shells and fire lines before they fall."],
-		["Echoes, saves and About", "A run keeps at most 6 hoard Echoes, and three unlocks are now skill goals. Copy report adds a save backup and a play log, and an About page lists licences."],
+		["Echoes, saves and About", "A run keeps at most 6 hoard Echoes, and three unlocks are now skill goals. Your save keeps a backup copy, and Copy report adds a play log. An About page lists licences."],
 	],
 	"0.12.0": [
 		["More foes reach you", "From 2:00 they come in packs, many of them ahead of you, supply follows your kills, and weapons aim at what you can see."],

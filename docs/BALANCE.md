@@ -693,8 +693,8 @@ single cells by bal_sim's `one` mode (same stage, hero = seed % 4 and seed as th
 | measure | target | 0.12.0 | 0.12.1 | met |
 |---|---|---|---|---|
 | mid A1 Normal wins | >= 85% | 4/4 | 15/16 (94%) | yes |
-| mid A3 Normal wins | ~70% | 12/16 (75%) | 14/16 (88%); seeds 16-31 12/16, 32 seeds 81% | above, within noise |
-| mid A5 Normal wins | 50-65% | 10/16 (62.5%) | 8/16 (50%); 32 seeds 15/32 (47%) | yes on 16 seeds, at the edge |
+| mid A3 Normal wins | ~70% | 12/16 (75%) | 14/16 (88%); seeds 16-31 12/16, 32 seeds 81% | above (R13: accepted) |
+| mid A5 Normal wins | 50-65% | 10/16 (62.5%) | 8/16 (50%); 32 seeds 15/32 (47%) | at the floor: 50% on 16, 47% on 32 |
 | mid A5 Torment II wins | <= 35% | 2/16 (12.5%) | 3/16 (19%) | yes |
 | mid deaths after 5:00 | most | 74% of 19 | 86% of 22 | yes |
 | new profile Act I (fresh1) | 8-10 of 16 | 10/16 | 10/16 | yes |
