@@ -167,6 +167,7 @@ const DECEL_T := 0.05
 const ACTION_BUFFER := 0.12
 var ult_buffer := 0.0
 var flask_buffer := [0.0, 0.0]
+var _flask_named := {}          # flask ids whose toast this run has said
 const ROLL_TIME := 0.26
 var roll_perfect_used := false
 var ult := 0.0
@@ -884,7 +885,8 @@ func use_flask(f: int) -> bool:
 		return false
 	fl.c -= fl.cost
 	Sfx.play("flask")
-	if f == 1:                                          # flask 2 is a different one each run: say which, and what it did
+	if f == 1 and not _flask_named.has(fl.id):         # flask 2 is a different one each run: say which, and what it did, the first time
+		_flask_named[fl.id] = true
 		toast.emit("%s: %s" % [Content.FLASK_NAME.get(fl.id, String(fl.id)), Content.FLASK_EFFECT.get(fl.id, "")],
 			Content.col(Content.BUFFS[fl.id].col) if Content.BUFFS.has(fl.id) else el(Content.El.FIRE))
 	match fl.id:
@@ -3318,8 +3320,9 @@ func _burst(at: Vector2, col: Color, n: int, spd: float) -> void:
 		bursts.append([at, col, n, spd])
 
 ## tier: 0 normal, 1 crit, 2 reaction damage, 3 reaction label, 4 DoT tick. At most MAX_TEXTS live at once:
-## past ~30 the numbers overlap into an unreadable cloud that hides the hero and the telegraphs.
-const MAX_TEXTS := 32
+## past ~12 the numbers overlap into an unreadable cloud that hides the hero and the telegraphs.
+const MAX_TEXTS := 12
+const REACT_LABEL_NEAR := 160.0
 func _text(at: Vector2, v: float, col: Color, tier: int, u: int, label: String = "") -> void:
 	var opt := int(Save.opt("dmg_numbers"))
 	if opt == 0 or (opt == 1 and tier != 1 and tier != 3):
@@ -3329,6 +3332,11 @@ func _text(at: Vector2, v: float, col: Color, tier: int, u: int, label: String =
 		if e.t < 0.12 and e.tier == tier:
 			e.v += v
 			return
+	if tier == 3 and label != "":                # a reaction name already up nearby: that one starts over, none is added
+		for t3: Dictionary in texts:
+			if t3.tier == 3 and t3.label == label and (t3.pos as Vector2).distance_to(at) < REACT_LABEL_NEAR:
+				t3.t = 0.0
+				return
 	if texts.size() >= MAX_TEXTS:
 		# full: a new plain number is simply not shown (O(1); in a big fight hundreds arrive per tick). A crit
 		# or a reaction name takes the place of the oldest plain number, or of the oldest entry if none is left

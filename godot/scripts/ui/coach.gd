@@ -135,12 +135,18 @@ func _process(dt: float) -> void:
 	tick(dt)
 	_anim += dt
 	if active != "" and _ring_at().z > 0.0: queue_redraw()
-	# a subtitle taller than Subtitles.RUN_ROOM (four lines upright) pushes the panel up, so the two never overlap
-	if _panel != null and _panel.visible and UIKit.is_touch():
-		var y := _base_y
-		var sp: Control = main.subtitles._panel if main.get("subtitles") != null else null
-		if sp != null and sp.visible: y = minf(_base_y, sp.get_global_rect().position.y - 8.0 - _panel.size.y)
-		_panel.position.y = y
+	if _panel != null and _panel.visible:
+		_avoid(main.subtitles._panel if main.get("subtitles") != null else null)
+
+## Landscape: the panel's top is the band's (under the top HUD row) or, when a subtitle is up there, under it. Touch
+## upright: a subtitle taller than Subtitles.RUN_ROOM (four lines) pushes the panel up, so the two never overlap.
+func _avoid(sp: Control) -> void:
+	if _panel == null: return
+	var shown := sp != null and sp.visible
+	if get_viewport_rect().size.x >= get_viewport_rect().size.y:
+		_panel.position.y = maxf(_base_y, sp.get_global_rect().end.y + 8.0) if shown else _base_y
+	elif UIKit.is_touch():
+		_panel.position.y = minf(_base_y, sp.get_global_rect().position.y - 8.0 - _panel.size.y) if shown else _base_y
 
 ## One step of the coach's watch: the trackers, then the prompt on screen (finished? stepped aside?) or the next.
 func tick(dt: float) -> void:
@@ -267,8 +273,9 @@ func _show_panel(txt: String) -> void:
 	# lines; with a keyboard under it (its foot is 196 units up, 330 upright) and over the bottom edge
 	var m := UIKit.safe_margins(vs)
 	var foot := vs.y - Subtitles.run_foot(vs, m) - Subtitles.RUN_ROOM if UIKit.is_touch() else vs.y - m.w - (96.0 if vs.x >= 820.0 else 236.0)
-	_panel.position = Vector2((vs.x - wdt) * 0.5, foot - h)
 	_base_y = foot - h
+	if vs.x >= vs.y: _base_y = Hud.top_row_bottom(m) + Subtitles.BAND_GAP      # landscape: off the fight, under the top row
+	_panel.position = Vector2((vs.x - wdt) * 0.5, _base_y)
 	_panel.modulate.a = 0.0
 	create_tween().tween_property(_panel, "modulate:a", 1.0, 0.25)
 

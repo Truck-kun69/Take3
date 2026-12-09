@@ -66,9 +66,9 @@ func _ready() -> void:
 		_look_render_tests()
 		_look_vfx_tests()
 		_look_art2_tests()
-		_closed_test_tests()
+		await _closed_test_tests()
 	elif "closed" in args:
-		_closed_test_tests()
+		await _closed_test_tests()
 	elif "intensity" in args:
 		_intensity_tests()
 		await _classic_view_tests()
@@ -8312,6 +8312,7 @@ func _look_vfx_tests() -> void:
 ## water, an obsidian crust over lava) stands on its surface, not on the bed under it (it vanished under the ice, drawn
 ## 95% opaque); unfrozen shallows keep their wading height. Ground decals and zones never lie below a liquid's surface.
 func _closed_test_tests() -> void:
+	await _hud_cleanup_tests()
 	print("== closed test: standing on liquids")
 	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4207})
 	w.stats.set_source("t", [["invuln", "add", 1.0]])
@@ -8400,6 +8401,141 @@ func _closed_test_tests() -> void:
 	v.w = null
 	v.queue_free()
 	_seal_exit_tests()
+
+## 0.12.1 closed-test fixes, HUD clean-up: repeated toasts merge into one plate (at most 4), the world shows at most 12
+## damage texts and one of each reaction label nearby, the flask-2 toast is said once a flask per run, and in a landscape
+## run the coach's panel and the subtitles sit in a band under the top HUD row (timer, boss bar), the boss banner under the bar.
+func _plates(h: Hud) -> Array:
+	return h.toasts.get_children().filter(func(c: Node) -> bool: return not c.is_queued_for_deletion())
+
+func _plate_text(p: Node) -> String:
+	return (p.get_child(0) as Label).text
+
+func _hud_cleanup_tests() -> void:
+	print("== closed test: HUD clean-up")
+	var h := Hud.new()
+	add_child(h)
+	for k in 5: h.show_toast("Rift opens", Color.GOLD)
+	var pl := _plates(h)
+	ok(pl.size() == 1 and _plate_text(pl[0]) == "Rift opens  x5", "five equal toasts make one plate reading x5 (%d plates: %s)" % [pl.size(), str(pl.map(_plate_text))])
+	h.show_toast("Other", Color.RED)
+	pl = _plates(h)
+	ok(pl.size() == 2 and _plate_text(pl[1]) == "Other", "a different toast is a plate of its own (%s)" % str(pl.map(_plate_text)))
+	h.show_toast("Rift opens", Color.GOLD)
+	pl = _plates(h)
+	ok(pl.size() == 3 and _plate_text(pl[2]) == "Rift opens", "an equal toast that is not the newest plate does not merge into an older one (%s)" % str(pl.map(_plate_text)))
+	UIKit.clear(h.toasts)
+	h.show_toast("Gone", Color.GOLD)
+	for c in _plates(h): c.free()                    # the plate has faded and been freed
+	h.show_toast("Gone", Color.GOLD)
+	pl = _plates(h)
+	ok(pl.size() == 1 and _plate_text(pl[0]) == "Gone", "a toast equal to one whose plate was freed gives a new plate (%s)" % str(pl.map(_plate_text)))
+	UIKit.clear(h.toasts)
+	for k in 6: h.show_toast("Toast %d" % k, Color.GOLD)
+	pl = _plates(h)
+	ok(pl.size() == 4 and _plate_text(pl[0]) == "Toast 2" and _plate_text(pl[3]) == "Toast 5", "six different toasts leave 4 plates, the oldest dropped (%s)" % str(pl.map(_plate_text)))
+	h.queue_free()
+	# the world's texts
+	var w := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 31})
+	ok(World.MAX_TEXTS == 12, "at most 12 damage texts live at once (%d)" % World.MAX_TEXTS)
+	for k in 40: w._text(Vector2(k * 9.0, 0), 5.0, Color.WHITE, 0, 5000 + k)
+	ok(w.texts.size() <= 12, "40 hits leave at most 12 texts (%d)" % w.texts.size())
+	w.texts.clear()
+	w._text(Vector2(0, 0), 0.0, Color.ORANGE, 3, -1, "Scorch")
+	w._text(Vector2(50, 0), 0.0, Color.ORANGE, 3, -1, "Scorch")
+	ok(w.texts.size() == 1, "two equal reaction labels 50 units apart leave one (%d)" % w.texts.size())
+	w._text(Vector2(300, 0), 0.0, Color.ORANGE, 3, -1, "Scorch")
+	w._text(Vector2(0, 0), 0.0, Color.ORANGE, 3, -1, "Freeze")
+	ok(w.texts.size() == 3, "one 300 units away and a different label each get their own (%d)" % w.texts.size())
+	# flask 2's toast: the first drink of each flask id in a run only
+	var wf := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 32})
+	var says: Array = []
+	wf.toast.connect(func(t, _c): says.append(t))
+	for k in 3:
+		wf.flasks[1].c = 40.0
+		wf.use_flask(1)
+	ok(says.size() == 1, "drinking flask 2 three times says its toast once (%d)" % says.size())
+	var wf2 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 32})
+	var says2: Array = []
+	wf2.toast.connect(func(t, _c): says2.append(t))
+	wf2.flasks[1].c = 40.0
+	wf2.use_flask(1)
+	ok(says2.size() == 1, "a new run says it again (%d)" % says2.size())
+	# landscape layout: the coach's panel and the subtitles under the top row, the banner under the boss bar
+	var touch0 := UIKit.touch_mode
+	var safe0 := UIKit.safe_override
+	for sz in [Vector2i(2340, 1080), Vector2i(1560, 720)]:
+		for touch in [1, 0]:
+			UIKit.touch_mode = touch
+			UIKit.safe_override = Vector4(96, 0, 0, 0) if sz.x > 2000 else Vector4(0, 0, 0, 0)
+			var tag := "%dx%d %s" % [sz.x, sz.y, "touch" if touch == 1 else "keys"]
+			var vs := Vector2(sz)
+			var sv := SubViewport.new()
+			sv.size = sz
+			sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			add_child(sv)
+			var wl := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 33})
+			var hud := Hud.new()
+			sv.add_child(hud)
+			var co := Coach.new()
+			sv.add_child(co)
+			var subs := Subtitles.new()
+			subs.manual_clock = true
+			sv.add_child(subs)
+			subs.in_run = true
+			hud.bind(wl)
+			wl.bosses.spawn_stage_boss(false)
+			for k in 3: await get_tree().process_frame
+			co._show_panel("Drag the stick to move. Keep moving: the weapons fire on their own, and that is the whole of it.")
+			hud.show_banner("ACT ONE", "Where the first shard fell", Color.GOLD, 3.0)
+			for k in 3: await get_tree().process_frame
+			var plate := hud.top_plate.get_global_rect()
+			var xp := hud.xp_bar.get_global_rect()
+			var bb := hud.boss_bar.get_global_rect()
+			var row_bottom := maxf(plate.end.y, bb.end.y)
+			var band_end := row_bottom + 0.22 * vs.y
+			ok(hud.boss_bar.visible and bb.size.y > 0.0 and row_bottom <= Hud.top_row_bottom(UIKit.safe_margins(vs)),
+				"%s: the top HUD row (plate to boss bar) ends at %.0f, inside what the band keeps clear (%.0f)" % [tag, row_bottom, Hud.top_row_bottom(UIKit.safe_margins(vs))])
+			# the coach's panel alone, the subtitles alone, then (on the reference screen, which has the room) both
+			co._avoid(null)
+			var cr := co._panel.get_global_rect()
+			subs.exchange([["Warden", UIKit.TEXT, "A long line said over the fight, long enough to need two lines of text across the band, and then some more words.", 4.0]])
+			subs.step(0.5)
+			await get_tree().process_frame
+			await get_tree().process_frame
+			var sr := subs._panel.get_global_rect()
+			var rects := [["coach panel", cr], ["subtitles", sr]]
+			if sz.y >= 1000:
+				co._avoid(subs._panel)
+				var cr2 := co._panel.get_global_rect()
+				rects.append(["coach panel under a subtitle", cr2])
+				ok(not cr2.intersects(sr), "%s: with a subtitle up the coach panel moves clear of it" % tag)
+			for pair in rects:
+				var r: Rect2 = pair[1]
+				ok(r.size.y > 0.0 and r.position.y >= row_bottom and r.end.y <= band_end and not r.intersects(plate) and not r.intersects(xp) and not r.intersects(bb),
+					"%s: the %s %s lies in the band under the top row (%.0f..%.0f of %.0f..%.0f) and clear of the timer, XP bar and boss bar" % [tag, pair[0], str(r), r.position.y, r.end.y, row_bottom, band_end])
+			var br := hud.banner_box.get_global_rect()
+			ok(br.position.y >= bb.end.y and br.position.y >= sr.end.y, "%s: the banner's top (%.0f) is below the boss bar's bottom (%.0f) and the subtitle's (%.0f)" % [tag, br.position.y, bb.end.y, sr.end.y])
+			sv.queue_free()
+	# portrait keeps today's placement: the foot of the subtitle over the touch cluster, not the top band
+	UIKit.touch_mode = 1
+	UIKit.safe_override = Vector4(0, 0, 0, 0)
+	var svp := SubViewport.new()
+	svp.size = Vector2i(720, 1560)
+	svp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(svp)
+	var sp := Subtitles.new()
+	sp.manual_clock = true
+	svp.add_child(sp)
+	sp.in_run = true
+	sp.exchange([["Warden", UIKit.TEXT, "A line.", 2.0]])
+	sp.step(0.5)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	ok(sp._panel.get_global_rect().end.y > 1560.0 * 0.6, "portrait: the subtitle stays low, over the touch cluster (%s)" % str(sp._panel.get_global_rect()))
+	svp.queue_free()
+	UIKit.touch_mode = touch0
+	UIKit.safe_override = safe0
 
 ## The drawn height (the instance transform's y origin) of the foe with this uid in the view's last frame; NAN if not drawn.
 func _foe_drawn_y(v: WorldView3D, w: World, uid: int) -> float:

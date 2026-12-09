@@ -121,11 +121,14 @@ func shown_text() -> String:
 ## just above the touch cluster (RUN_FOOT_UP). Held sideways it used to sit 196 units up, across the playfield just
 ## under the hero (57-69% of the screen's height, 67% of its width). With a keyboard the action bar fills the bottom
 ## and it stays above it (RUN_FOOT_KEYS). The coach's panel sits RUN_ROOM (a three-line banner) above its foot.
+## Landscape (the game's shape): both leave the fight, in a band under the top HUD row (BAND_GAP under Hud.top_row_bottom),
+## the subtitle first and the coach's panel under it.
 const RUN_FOOT_SIDE := 34.0
 const RUN_FOOT_UP := 244.0
 const RUN_FOOT_KEYS := 196.0
 const RUN_W_SIDE := 0.58
 const RUN_ROOM := 112.0
+const BAND_GAP := 6.0           # landscape: the band under the top HUD row (Hud.top_row_bottom) where the subtitle and the coach's panel sit
 static func run_foot(vs: Vector2, m: Vector4) -> float:
 	if not UIKit.is_touch(): return m.w + (RUN_FOOT_KEYS if vs.x >= 820.0 else 330.0)
 	return m.w + (RUN_FOOT_SIDE if vs.x >= 820.0 else RUN_FOOT_UP)
@@ -136,7 +139,8 @@ func _layout() -> void:
 	var m := UIKit.safe_margins(vs)
 	var w := minf(vs.x - m.x - m.z - 48.0, 920.0)
 	var shift := 0.0
-	if in_run and UIKit.is_touch() and vs.x >= 820.0:
+	var band := in_run and vs.x >= vs.y
+	if in_run and UIKit.is_touch() and vs.x >= 820.0 and not band:
 		# centred in the safe area, not the screen: a camera cutout on the left-handed side shifts the touch buttons
 		w = minf(w, (vs.x - m.x - m.z) * RUN_W_SIDE)
 		shift = (m.x - m.z) * 0.5
@@ -145,7 +149,14 @@ func _layout() -> void:
 	_panel.offset_left = -w * 0.5 + shift
 	_panel.offset_right = w * 0.5 + shift
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	if in_run:
+	if band:
+		var top := Hud.top_row_bottom(m) + BAND_GAP
+		_panel.anchor_top = 0.0
+		_panel.anchor_bottom = 0.0
+		_panel.offset_top = top
+		_panel.offset_bottom = top
+		_panel.grow_vertical = Control.GROW_DIRECTION_END
+	elif in_run:
 		var lift := run_foot(vs, m)
 		_panel.anchor_top = 1.0
 		_panel.anchor_bottom = 1.0

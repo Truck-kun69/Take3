@@ -204,12 +204,36 @@ func act_banner(world: World, title_only: bool = false) -> void:
 	var sub := "" if title_only else String(a.subtitle)
 	show_banner(String(a.title), sub, Content.col(Content.STAGES[world.stage].acc), maxf(ACT_BANNER_S, VoiceBank.read_seconds(sub)))
 
+## The top HUD row's foot (the timer plate and, under it, the boss bar), from the safe area's top: the band the coach's
+## panel and the run's subtitles use sits under it. The plate ends 8 + ~72 down and the boss bar ~56 under that.
+const TOP_ROW_H := 136.0
+static func top_row_bottom(m: Vector4) -> float:
+	return m.y + TOP_ROW_H
+
+const MAX_PLATES := 4
+const TOAST_HOLD := 2.2
+## A toast is a dark plate with a coloured edge. The same text as the newest live plate does not stack another: that plate
+## reads "<text>  xN" and its time starts over. At most MAX_PLATES at once, the oldest dropped.
 func show_toast(t: String, c: Color) -> void:
-	if toasts.get_child_count() > 4:
-		toasts.get_child(0).queue_free()
+	var live: Array[Node] = []
+	for ch in toasts.get_children():
+		if not ch.is_queued_for_deletion(): live.append(ch)
+	if not live.is_empty():
+		var last: Node = live[live.size() - 1]
+		if String(last.get_meta("base", "")) == t:
+			var n := int(last.get_meta("n", 1)) + 1
+			last.set_meta("n", n)
+			((last as PanelContainer).get_child(0) as Label).text = "%s  x%d" % [t, n]
+			(last as PanelContainer).modulate.a = 1.0
+			_toast_life(last as PanelContainer, 0.0)
+			return
+	while live.size() >= MAX_PLATES:
+		live.pop_front().queue_free()
 	# a dark plate with a coloured edge, faded in (bare outlined text was hard to read over effects)
 	var pc := PanelContainer.new()
 	pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pc.set_meta("base", t)
+	pc.set_meta("n", 1)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.03, 0.025, 0.03, 0.72)
 	sb.border_width_left = 3
@@ -221,9 +245,17 @@ func show_toast(t: String, c: Color) -> void:
 	pc.add_child(l)
 	toasts.add_child(pc)
 	pc.modulate.a = 0.0
+	_toast_life(pc, 0.14)
+
+## The plate's life: fade in over `fade_in` (none on a merge), hold, fade out, free. Replaces any earlier tween on it.
+func _toast_life(pc: PanelContainer, fade_in: float) -> void:
+	if pc.has_meta("tw"):
+		var old: Tween = pc.get_meta("tw")
+		if old.is_valid(): old.kill()
 	var tw := create_tween()
-	tw.tween_property(pc, "modulate:a", 1.0, 0.14)
-	tw.tween_interval(2.2)
+	pc.set_meta("tw", tw)
+	if fade_in > 0.0: tw.tween_property(pc, "modulate:a", 1.0, fade_in)
+	tw.tween_interval(TOAST_HOLD)
 	tw.tween_property(pc, "modulate:a", 0.0, 0.45)
 	tw.tween_callback(pc.queue_free)
 
@@ -279,7 +311,6 @@ func _process(dt: float) -> void:
 		combo_lbl.size = Vector2(200, 0)
 		banner_box.pivot_offset = Vector2(vs.x * 0.5, 40.0)
 		banner_box.size = Vector2(vs.x, 0)
-		banner_box.position = Vector2(0, vs.y * 0.2)
 		toasts.position = Vector2(18 + m.x, vs.y * 0.4)
 		fps_lbl.position = Vector2(vs.x - 330 - m.z, vs.y - 70 - m.w)
 	# globes and bottom bar: values
@@ -355,6 +386,7 @@ func _process(dt: float) -> void:
 		combo_lbl.position = Vector2(vs.x - 216 - _safe.z, events_lbl.position.y + events_lbl.get_combined_minimum_size().y + 6)
 	if (boss_on or lock_on) and (plate_dirty or ev_dirty or combo_moved):
 		_place_boss(vs)
+	if relayout or plate_dirty or ev_dirty or combo_moved: _place_banner(vs)
 	# banner and toasts
 	var a := 0.0
 	if banner_time > 0.0:
@@ -527,6 +559,16 @@ func _fit_top(vs: Vector2) -> void:
 	var ey := PAUSE_SIDE + 22.0 + _safe.y                              # under the pause button
 	if lr.size.x > 0.0 and lr.end.x + 8.0 > ex: ey = maxf(ey, lr.end.y + 6.0)
 	events_lbl.position = Vector2(ex, ey)
+
+## The banner hangs a fifth of the way down, and never over the boss's name and bar when they hang lower (a short screen,
+## or the bar pushed down under the lantern or the event list). Landscape: under a three-line subtitle (Subtitles.RUN_ROOM) in
+## the band under the top row (the act's banner and its narrator's line come together at a run's start); lower, it would
+## sit on the hero.
+func _place_banner(vs: Vector2) -> void:
+	var y := vs.y * 0.2
+	if vs.x >= vs.y: y = maxf(y, top_row_bottom(_safe) + Subtitles.BAND_GAP + Subtitles.RUN_ROOM + 8.0)
+	if boss_box.visible: y = maxf(y, boss_box.position.y + boss_box.get_combined_minimum_size().y + 8.0)
+	banner_box.position = Vector2(0, y)
 
 ## The boss's name and bar (or a Lockdown's wave line): centred under the plate, and under the lantern, the event list or
 ## the streak where one of them shares its columns (by more than a sliver: sideways the event list's box reaches 3 units
