@@ -8429,6 +8429,20 @@ func _low_life_tests() -> void:
 		sc.append(h.life.scale.x)
 	ok(sc.max() - sc.min() > 0.01 and sc.min() >= 1.0, "at 20%% life the globe's scale pulses (%.3f..%.3f)" % [sc.min(), sc.max()])
 	h.queue_free()
+	# the edge that is drawn (edge_alpha, through berserk_alpha) follows the rule: a Berserk world at full and at 20% life
+	var fx := FX3D.new()
+	add_child(fx)
+	fx.bind(w)
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w._add_fury(100.0)
+	w.buffs.step(0.5)                           # past the 0.2 s fade-in
+	w.hp = w.max_hp
+	var e_full := fx.edge_alpha()
+	w.hp = w.max_hp * 0.2
+	var e_low := fx.edge_alpha()
+	ok(w.berserk() and absf(e_full - FX3D.EDGE_ALPHA) < 1e-3 and e_low > 0.0 and e_low <= 0.3 * e_full,
+		"the drawn Berserk edge is %.3f at full life and %.3f at 20%% life" % [e_full, e_low])
+	fx.queue_free()
 
 func _plates(h: Hud) -> Array:
 	return h.toasts.get_children().filter(func(c: Node) -> bool: return not c.is_queued_for_deletion())
