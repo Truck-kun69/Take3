@@ -6539,6 +6539,7 @@ func _save_backup_and_playlog_tests() -> void:
 	Save.path = keep_path
 	# the play log
 	Save.data = Save.defaults()
+	Save.data.options.sound = false                       # a win starts the real MusicDirector's stinger; one playing at exit is counted as leaked
 	ok(Save.data.has("playlog"), "defaults hold a playlog")
 	ok(Diag.report_text().contains("no runs yet"), "an empty profile's report says no runs yet")
 	var w1 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 81})
@@ -8455,6 +8456,7 @@ func _go_berserk_exec(w: World) -> void:
 func _meta_pull_tests() -> void:
 	print("== closed test: the meta pull lasts")
 	var keep: Dictionary = Save.data.duplicate(true)
+	Save.data.options.sound = false                       # a win starts the real MusicDirector's stinger; one playing at exit is counted as leaked
 	# hoard Echoes are capped per run (6); the Daily first clear's +3 comes after
 	var w := _world({"mode": "rift", "hero": 0, "gr": 1, "seed": 71})
 	ok(World.HOARD_ECHO_MAX == 6, "a run banks at most 6 hoard Echoes")
@@ -8474,6 +8476,7 @@ func _meta_pull_tests() -> void:
 	ok(w2.hoard_echoes == 9, "with the Daily first clear the run yields 9 (%d)" % w2.hoard_echoes)
 	# stats from a run
 	Save.data = Save.defaults()
+	Save.data.options.sound = false
 	ok(int(Save.data.stats.lockdowns) == 0 and int(Save.data.stats.executions) == 0, "a fresh profile reads 0 Lockdowns and 0 executions")
 	var w3 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 73})
 	w3.lockdown.cleared = 2
@@ -8481,6 +8484,7 @@ func _meta_pull_tests() -> void:
 	w3.end_run(false)
 	ok(int(Save.data.stats.lockdowns) == 2 and int(Save.data.stats.executions) == 4, "end_run adds the run's cleared Lockdowns and executions (%s)" % str(Save.data.stats))
 	Save.data = Save.defaults()
+	Save.data.options.sound = false
 	Save.data.stats.lockdowns = 1
 	var wu: Dictionary = {}
 	for u in Content.UNLOCKS: wu[u.w] = u
