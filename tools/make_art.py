@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Generate Shardfall's art kit (deterministic, re-runnable):
+"""Generate the art kit (deterministic, re-runnable):
 
-  godot/ui/logo.png          the SHARDFALL logo: forged-bronze Roman capitals with bevel, fractures and
-                              an ember glow, a falling rift crystal behind, and the RIFT SURVIVORS subtitle
+  (godot/ui/logo.png         now drawn by tools/make_logo.py)
   tools/emblem.png           the falling-shard emblem (source of godot/icon.png)
   godot/icon.png             512x512 app icon
   godot/ui/panel.png         9-slice panel: dark weathered slate with a double bronze rim and corner filigree
@@ -157,87 +156,7 @@ def crystal(w, h, cx, cy, length, width, tilt, seed):
     return layer
 
 
-# ============================================================================ logo
-def make_logo():
-    W, H = 2400, 1150
-    canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    # rift crystal falling behind the word, with a light trail and fragments (art pass 1: was clipped and thin)
-    cx, cy = W * 0.5, H * 0.47
-    trail = Image.new("L", (W, H), 0)
-    td = ImageDraw.Draw(trail)
-    for i in range(36):
-        k = i / 35
-        tx, ty = cx - 230 + 230 * k, cy - 470 + 300 * k
-        td.ellipse([tx - 8 - 30 * k, ty - 10, tx + 8 + 30 * k, ty + 10], fill=int(150 * k))
-    canvas = Image.alpha_composite(canvas, glow(trail, 30, RIFT, 1.0))
-    halo = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(halo).ellipse([cx - 150, cy - 200, cx + 150, cy + 160], fill=255)
-    canvas = Image.alpha_composite(canvas, glow(halo, 90, RIFT_V, 0.45))
-    canvas = Image.alpha_composite(canvas, glow(halo, 36, RIFT, 0.4))
-    canvas = Image.alpha_composite(canvas, crystal(W, H, cx, cy - 10, 700, 210, 0.42, 3))
-    frag = ImageDraw.Draw(canvas)
-    for i in range(26):
-        a = rng.uniform(0, math.tau)
-        d = rng.uniform(160, 520)
-        x, y = cx + math.cos(a) * d * 1.6, cy + math.sin(a) * d * 0.55
-        s = rng.uniform(4, 16)
-        frag.polygon([(x, y - s * 1.6), (x + s * 0.6, y), (x, y + s), (x - s * 0.6, y)], fill=(170, 225, 255, int(rng.uniform(90, 220))))
-    # the word
-    f = font("cinzel-latin-900-normal.woff2", 300)
-    word = "SHARDFALL"
-    track = 22
-    widths = [f.getbbox(ch)[2] - f.getbbox(ch)[0] for ch in word]
-    total = sum(widths) + track * (len(word) - 1)
-    x0, y0 = (W - total) / 2, H * 0.28
-    mask = Image.new("L", (W, H), 0)
-    md = ImageDraw.Draw(mask)
-    x = x0
-    for ch, cw in zip(word, widths):
-        bb = f.getbbox(ch)
-        md.text((x - bb[0], y0), ch, font=f, fill=255)
-        x += cw + track
-    big = mask.filter(ImageFilter.MaxFilter(15))
-    outline = mask.filter(ImageFilter.MaxFilter(7))
-    canvas = Image.alpha_composite(canvas, glow(big, 40, EMBER, 0.75))
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    shadow.putalpha(big.filter(ImageFilter.GaussianBlur(10)).point(lambda v: int(v * 0.9)))
-    canvas = Image.alpha_composite(canvas, ImageChops.offset(shadow, 0, 14))
-    rim = Image.new("RGBA", (W, H), (14, 9, 6, 255))
-    rim.putalpha(outline)
-    canvas = Image.alpha_composite(canvas, rim)
-    metal = metal_fill(mask, (255, 230, 170), (196, 140, 64), (92, 52, 22), GOLD_HI, grain=0.12, seed=2)
-    canvas = Image.alpha_composite(canvas, metal)
-    cracks = fractures((W, H), mask, 70, 5)
-    crack_layer = Image.new("RGBA", (W, H), (30, 14, 6, 255))
-    crack_layer.putalpha(cracks)
-    canvas = Image.alpha_composite(canvas, crack_layer)
-    ember_crack = Image.new("RGBA", (W, H), (255, 150, 60, 255))
-    ember_crack.putalpha(cracks.filter(ImageFilter.GaussianBlur(1.2)).point(lambda v: int(v * 0.45)))
-    canvas = Image.alpha_composite(canvas, ember_crack)
-    # subtitle flanked by ornamental rules
-    sf = font("cinzel-latin-700-normal.woff2", 74)
-    sub = "R I F T   S U R V I V O R S"
-    sb = sf.getbbox(sub)
-    sw = sb[2] - sb[0]
-    sy = H * 0.64
-    sub_mask = Image.new("L", (W, H), 0)
-    ImageDraw.Draw(sub_mask).text(((W - sw) / 2 - sb[0], sy), sub, font=sf, fill=255)
-    canvas = Image.alpha_composite(canvas, glow(sub_mask.filter(ImageFilter.MaxFilter(5)), 12, (0, 0, 0), 0.9))
-    canvas = Image.alpha_composite(canvas, metal_fill(sub_mask, (240, 236, 226), (186, 176, 160), (110, 100, 90), (255, 255, 255), 0.05, 4))
-    od = ImageDraw.Draw(canvas)
-    ly = sy + (sb[3] - sb[1]) / 2 + sb[1]
-    for side in (-1, 1):
-        xa = W / 2 + side * (sw / 2 + 40)
-        xb = W / 2 + side * (sw / 2 + 420)
-        od.line([(xa, ly), (xb, ly)], fill=BRONZE_L + (230,), width=4)
-        od.line([(xa, ly + 9), (xb - side * 90, ly + 9)], fill=BRONZE + (170,), width=2)
-        for xx, s in ((xa - side * 2, 15), (xb, 11)):
-            od.polygon([(xx, ly - s), (xx + s, ly), (xx, ly + s), (xx - s, ly)], fill=BRONZE_L + (255,), outline=BRONZE_D + (255,))
-    bbox = canvas.getbbox()
-    canvas = canvas.crop((max(0, bbox[0] - 30), max(0, bbox[1] - 30), min(W, bbox[2] + 30), min(H, bbox[3] + 30)))
-    # 1400px is plenty for the title screen (shown at most ~700px wide)
-    canvas.resize((LOGO_W, round(LOGO_W * canvas.size[1] / canvas.size[0])), Image.LANCZOS).save(OUT / "logo.png", optimize=True)
-    return canvas
+# The title logo is drawn by tools/make_logo.py (it reuses the helpers above).
 
 
 # ============================================================================ emblem / icon
@@ -491,11 +410,10 @@ if __name__ == "__main__":
         make_frames(int(sys.argv[sys.argv.index("--scale") + 1]), d)
         sys.exit(0)
     OUT.mkdir(parents=True, exist_ok=True)
-    logo = make_logo()
     emb = make_emblem(512)
     icon = emb.resize((512, 512), Image.LANCZOS)
     icon.save(ROOT / "godot" / "icon.png", optimize=True)
     make_frames(HD)
     make_orb_frame()
     make_slot()
-    print("logo", logo.size, "->", OUT)
+    print("kit ->", OUT, "(the logo: python3 tools/make_logo.py)")
