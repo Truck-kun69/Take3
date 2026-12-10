@@ -764,4 +764,4 @@ fight 97.6 s; median kills 5444.
 
 Lockdown deaths: 9/12 (75%). Lockdown timeouts: 9/26.
 
-late_bench base for 0.13: (the hash of the commit below, filled in by the next commit)
+late_bench base for 0.13: `0e31078` (0.12.2 game code with LATE_SEED).
