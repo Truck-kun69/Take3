@@ -25,6 +25,10 @@ const F_HUNTER := 2048    # a runner of a Hunter pack: it runs to its waypoint (
 const F_FIREBRAND := 4096 # a charger whose charge leaves a burning line
 const F_STAGGER := 8192   # an elite or champion under World.STAGGER_FRAC of its life: the hero walking into it executes it
 const F_STRAY := 16384    # outside the view (plus a margin) at the last straggler sweep
+const F_SHROUD := 32768   # 0.13: standing in a row's rift tear at the screen's edge until the row lifts (World.lift_foe)
+## No target for anything the hero does (aim, areas, projectiles, chains, contagion, executions, novas, ults, statuses,
+## pushes) and no contact: an ally, or a foe still shrouded. Ally behaviour (its steering, its drawing) tests F_ALLY alone.
+const NO_TARGET := F_ALLY | F_SHROUD
 
 var n := 0
 var pos := PackedVector2Array()
@@ -74,6 +78,9 @@ var ee_t := PackedFloat32Array()      # elemental equilibrium window
 var ee_el := PackedInt32Array()
 var dot_acc := PackedFloat32Array()
 var ward_t := PackedFloat32Array()    # seconds left of a Warden's ward: damage taken x WARD_TAKEN while > 0
+var off := PackedVector2Array()       # a shrouded foe's landing offset from the hero (step_move keeps it there)
+var rush_t := PackedFloat32Array()    # seconds left of the charge a lift starts (step_move: straight at the hero)
+var rush_k := 1.5                     # that charge's speed, x the foe's own (World.charge_k(), handed over each step)
 ## A warded foe takes this share of every hit and damage-over-time tick. Bosses and Wardens are never warded.
 const WARD_TAKEN := 0.3
 ## The boss flags (R39): never warded, staggered or executed, never moved by the straggler sweep, never given a role.
@@ -84,12 +91,13 @@ var _uid_next := 1
 var uid_index: Dictionary = {}        # uid -> index (kept current across swaps)
 
 func _init() -> void:
-	for a in ["pos", "prev", "kb", "sep", "dir"]:
+	for a in ["pos", "prev", "kb", "sep", "dir", "off"]:
 		var v: PackedVector2Array = get(a)
 		v.resize(CAP)
 		set(a, v)
 	for a in ["hp", "mhp", "shield", "spd", "rad", "dmg", "xp", "flash", "ai_t", "hit_t", "burn", "burn_t", "pois", "pois_t", "bleed", "bleed_t",
-			"chill_t", "shock_t", "freeze_t", "cond_t", "react_cd", "ee_t", "dot_acc", "born", "atk_t", "hit_at", "arc_t", "burn_dps", "burn_spread_cd", "ward_t"]:
+			"chill_t", "shock_t", "freeze_t", "cond_t", "react_cd", "ee_t", "dot_acc", "born", "atk_t", "hit_at", "arc_t", "burn_dps", "burn_spread_cd", "ward_t",
+			"rush_t"]:
 		var f: PackedFloat32Array = get(a)
 		f.resize(CAP)
 		set(a, f)
@@ -117,7 +125,7 @@ func add(k: int, p: Vector2, h: float, s: float, r: float, d: float, x: float, f
 	burn[i] = 0.0; burn_t[i] = 0.0; pois[i] = 0.0; pois_t[i] = 0.0; bleed[i] = 0.0; bleed_t[i] = 0.0
 	burn_stacks[i] = 0; burn_dps[i] = 0.0; burn_spread_cd[i] = 0.0; burn_gen[i] = 0
 	chill_t[i] = 0.0; shock_t[i] = 0.0; freeze_t[i] = 0.0; cond_t[i] = 0.0; react_cd[i] = 0.0; ee_t[i] = 0.0; ee_el[i] = -1; dot_acc[i] = 0.0
-	born[i] = clock; atk_t[i] = -9.0; hit_at[i] = -9.0; ward_t[i] = 0.0
+	born[i] = clock; atk_t[i] = -9.0; hit_at[i] = -9.0; ward_t[i] = 0.0; off[i] = Vector2.ZERO; rush_t[i] = 0.0
 	arc_t[i] = 0.5 + fmod(float(_uid_next) * 0.37, 3.5)          # staggered, so arcane packs do not volley in unison
 	uid[i] = _uid_next
 	uid_index[_uid_next] = i
@@ -137,6 +145,7 @@ func remove(i: int) -> void:
 		chill_t[i] = chill_t[l]; shock_t[i] = shock_t[l]; freeze_t[i] = freeze_t[l]; cond_t[i] = cond_t[l]; react_cd[i] = react_cd[l]
 		ee_t[i] = ee_t[l]; ee_el[i] = ee_el[l]; dot_acc[i] = dot_acc[l]
 		born[i] = born[l]; atk_t[i] = atk_t[l]; hit_at[i] = hit_at[l]; arc_t[i] = arc_t[l]; ward_t[i] = ward_t[l]
+		off[i] = off[l]; rush_t[i] = rush_t[l]
 		uid_index[uid[i]] = i
 	n = l
 
@@ -173,6 +182,14 @@ func set_speed(i: int, s: float) -> void: spd[i] = s
 func set_flags(i: int, f: int) -> void: flags[i] = f
 func set_ward(i: int, t: float) -> void: ward_t[i] = maxf(ward_t[i], t)
 func set_hp(i: int, v: float) -> void: hp[i] = v
+## The shroud (0.13): foe i stands at offset `o` from the hero (step_move), no target and inactive, until its row lifts.
+func shroud(i: int, o: Vector2) -> void:
+	flags[i] |= F_SHROUD
+	off[i] = o
+## The lift: the shroud clears and foe i charges the hero for `rush` seconds (0: it takes its kind's AI at once).
+func lift(i: int, rush: float) -> void:
+	flags[i] &= ~F_SHROUD
+	rush_t[i] = rush
 ## The share of damage foe i takes now: WARD_TAKEN while warded, else 1 (never reduced on a boss or a Warden).
 func ward_mul(i: int) -> float:
 	return WARD_TAKEN if ward_t[i] > 0.0 and (flags[i] & WARD_IMMUNE) == 0 else 1.0
@@ -228,7 +245,7 @@ func set_spread_cd(i: int, t: float) -> void: burn_spread_cd[i] = t
 func spread_sources(out: PackedInt32Array, max_gen: int, cd: float) -> int:
 	var c := 0
 	for i in n:
-		if burn_stacks[i] < 2 or burn_spread_cd[i] > 0.0 or burn_gen[i] >= max_gen or hp[i] <= 0.0 or (flags[i] & F_ALLY) != 0: continue
+		if burn_stacks[i] < 2 or burn_spread_cd[i] > 0.0 or burn_gen[i] >= max_gen or hp[i] <= 0.0 or (flags[i] & NO_TARGET) != 0: continue
 		burn_spread_cd[i] = cd
 		out[c] = i
 		c += 1
@@ -300,9 +317,16 @@ func tick_timers(dt: float) -> void:
 ## Movement toward `target`, plus separation and decaying knockback. AI states for spitters and
 ## chargers live in ai_s/ai_t. Returns nothing; shots requested by spitters are written into
 ## `shots_out` as [pos, dir, dmg] triples (flat Array) for World to spawn.
+## 0.13: a shrouded foe stands at target + off (no move, separation, AI or shot). A lifted one with rush_t left runs
+## straight at target at spd x rush_k, without separation, until rush_t runs out or it touches the hero (rad +
+## World.HERO_R), then takes its kind's AI; a Mortar's volley clock runs through it (its first volley counts from the lift).
 func step_move(dt: float, target: Vector2, shots_out: Array, slow_mul: float, terr: Terrain = null) -> void:
 	var decay := maxf(0.0, 1.0 - 8.0 * dt)
 	for i in n:
+		var fl := flags[i]
+		if (fl & F_SHROUD) != 0:
+			pos[i] = target + off[i]
+			continue
 		var p := pos[i]
 		var to := target - p
 		var d := to.length()
@@ -310,13 +334,23 @@ func step_move(dt: float, target: Vector2, shots_out: Array, slow_mul: float, te
 		var s := spd[i] * slow_mul
 		var v := m * s
 		var k := kind[i]
+		var rushing := false
+		if rush_t[i] > 0.0:
+			if d <= rad[i] + World.HERO_R:
+				rush_t[i] = 0.0
+			else:
+				rushing = true
+				rush_t[i] = maxf(0.0, rush_t[i] - dt)
 		if freeze_t[i] > 0.0:
 			v = Vector2.ZERO
 		else:
 			if chill_t[i] > 0.0:
 				s *= 0.65
 				v *= 0.65
-			if (flags[i] & F_GOBLIN) != 0:
+			if rushing:
+				v = m * s * rush_k
+				if (fl & F_MORTAR) != 0: ai_t[i] -= dt
+			elif (flags[i] & F_GOBLIN) != 0:
 				# flee: away from the player with a sideways weave
 				var side := Vector2(-m.y, m.x) * sin(ai_t[i] * 2.3 + float(uid[i]))
 				v = (-m + side * 0.8).normalized() * s
@@ -353,7 +387,7 @@ func step_move(dt: float, target: Vector2, shots_out: Array, slow_mul: float, te
 					v = dir[i] * 380.0 * slow_mul
 					if ai_t[i] <= 0.0:
 						ai_s[i] = 0; ai_t[i] = randf_range(2.0, 3.5)
-			if (flags[i] & (F_BOSS | F_HERALD)) == 0:
+			if not rushing and (flags[i] & (F_BOSS | F_HERALD)) == 0:
 				v += sep[i]
 		var np := p + (v + kb[i]) * dt
 		if terr != null and (flags[i] & (F_BOSS | F_HERALD | F_RIFTG)) == 0:
@@ -384,9 +418,11 @@ const SEP_SMALL_R := 18.0                 # the largest swarm foe (Shardhulk); b
 # held them), so a candidate costs three reads; a bucket that two cells of one foe's window share is walked once (a
 # stamp per bucket, where 0.10.4 stamped every candidate). The candidates, and the order their pushes add up in, are
 # the bucket walk's, so the result is bit-identical; big bodies stay out of the copy (they only ever push in their pass).
+## 0.13: a shrouded foe stands apart (its row was placed without overlaps): it is neither solved nor anyone's neighbour.
 func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2 = Vector2.ZERO, vis_r: float = INF) -> void:
 	var P := pos
 	var R := rad
+	var F := flags
 	var head := PackedInt32Array()
 	head.resize(SEP_TABLE)
 	head.fill(-1)
@@ -395,6 +431,7 @@ func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2
 	var used := PackedInt32Array()                # the buckets holding a small foe, in first-use order
 	var big := PackedInt32Array()
 	for i in n:
+		if (F[i] & F_SHROUD) != 0: continue
 		if R[i] > SEP_SMALL_R:
 			big.append(i)
 			continue
@@ -433,7 +470,7 @@ func cpu_separation(_grid: SpatialGrid = null, parity: int = -1, center: Vector2
 	var out := sep
 	for i in range(start, n, stride):
 		var p := P[i]
-		if p.distance_squared_to(center) > vr2:
+		if p.distance_squared_to(center) > vr2 or (F[i] & F_SHROUD) != 0:
 			out[i] = Vector2.ZERO
 			continue
 		var r := R[i]

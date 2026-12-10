@@ -67,8 +67,11 @@ func _ready() -> void:
 		_look_vfx_tests()
 		_look_art2_tests()
 		await _closed_test_tests()
+		_edge_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
+	elif "edge" in args:
+		_edge_tests()
 	elif "intensity" in args:
 		_intensity_tests()
 		await _classic_view_tests()
@@ -4674,7 +4677,7 @@ func _r60_react_ref(w: World, i: int, R: Dictionary, depth: int, echo: bool) -> 
 			var hl := w.grid.results.slice(0, c)
 			for q in hl.size():
 				var j := hl[q]
-				if j >= sw.n or (sw.flags[j] & Swarm.F_ALLY) != 0: continue
+				if j >= sw.n or (sw.flags[j] & Swarm.NO_TARGET) != 0: continue
 				if R.has("debuff"): sw.set_cond(j, float(R.debuff))
 				var kd := (sw.pos[j] - at).normalized()
 				_r60_hit_ref(w, j, float(R.dmg) * scale, spread_m, kd, float(R.get("kb", 0.0)), depth + 1)
@@ -4944,7 +4947,7 @@ func _r60_spread_targets_ref(sw: Swarm, i: int, res: PackedInt32Array, count: in
 	var kb2 := 0.0
 	for q in count:
 		var j := res[q]
-		if j == i or j >= sw.n or sw.hp[j] <= 0.0 or (sw.flags[j] & Swarm.F_ALLY) != 0 or sw.burn_stacks[j] >= s: continue
+		if j == i or j >= sw.n or sw.hp[j] <= 0.0 or (sw.flags[j] & Swarm.NO_TARGET) != 0 or sw.burn_stacks[j] >= s: continue
 		var key := float(sw.burn_stacks[j]) * 1e7 + src.distance_squared_to(sw.pos[j])
 		if a < 0 or key < ka:
 			b = a; kb2 = ka
@@ -9172,3 +9175,286 @@ func _seal_exit_tests() -> void:
 	hd = minf(hd, 1.0 - hd)
 	var rd := Vector3(wc.r - Content.WARN.r, wc.g - Content.WARN.g, wc.b - Content.WARN.b).length()
 	ok(hd >= 0.25 or rd >= 0.3, "SEAL_COL is apart from Content.WARN (hue %.2f, rgb %.2f)" % [hd, rd])
+
+# ================================================================= 0.13 goal 1: packs hold the edge
+## One tick of the foes and their roles, in World._step's order: the grid, the foe step, the threat step.
+func _edge_tick(w: World) -> void:
+	w.grid.build(w.sw)
+	w._step_foes(1.0 / 60.0)
+	w._step_threats(1.0 / 60.0)
+
+## A spot of terrain type `kind` (searched outward from the origin) and a walkable hero spot 165 units from it: [spot, hero],
+## or [] when the search finds none.
+func _edge_spot(w: World, kind: int) -> Array:
+	var T := w.terrain
+	for r in range(300, 4000, 32):
+		for k in 24:
+			var d := Vector2.from_angle(TAU * k / 24.0) * r
+			if T.type_at(d) != kind: continue
+			for j in 16:
+				var h := d + Vector2.from_angle(TAU * j / 16.0) * 165.0
+				if T.passable(h) and T.props_clear(h, World.HERO_R): return [d, h]
+	return []
+
+## Task 2 (0.13 goal 1, "The shroud" and "The charge"): a shrouded foe (Swarm.F_SHROUD) rides its landing offset from the
+## hero, cannot be targeted, hit or caught by anything the hero does (Swarm.NO_TARGET), deals no contact damage and does not
+## act. World.lift_foe starts it on walkable ground and sends it straight at the hero (Swarm.rush_t): a Mortar's first volley
+## comes 1 s after the lift, a Firebrand charges at once.
+func _edge_tests() -> void:
+	print("== 0.13: the shroud and the charge")
+	const DT := 1.0 / 60.0
+	ok(Swarm.F_SHROUD == 32768 and Swarm.NO_TARGET == (Swarm.F_ALLY | Swarm.F_SHROUD), "F_SHROUD is 32768 and NO_TARGET is F_ALLY | F_SHROUD")
+	var wk := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1300})
+	wk.sw.rush_k = 9.0
+	wk.step(DT)
+	ok(World.HOLD == 2.5 and World.CHARGE_K == 1.5 and World.CHARGE_T == 1.5 and wk.hold_s() == 2.5 and wk.charge_k() == 1.5 and wk.sw.rush_k == 1.5,
+		"HOLD 2.5, CHARGE_K 1.5, CHARGE_T 1.5; hold_s() and charge_k() return them; a step hands charge_k() to the swarm (%.2f)" % wk.sw.rush_k)
+
+	# ---- it rides the hero: its landing offset from pp every tick while the hero walks; a grunt dropped on its spot moves it not
+	var wr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1301})
+	wr.terrain = null
+	var off := Vector2(0.0, -165.0)
+	var ri := wr.spawn_foe(Content.E.GRUNT, wr.pp + off, 0)
+	wr.sw.shroud(ri, off)
+	var ru := wr.sw.uid[ri]
+	wr.spawn_foe(Content.E.GRUNT, wr.pp + off + Vector2(4.0, 0.0), 0)
+	var ride_dev := 0.0
+	for k in 60:
+		wr.pp += Vector2(100.0 / 60.0, 0.0)
+		_edge_tick(wr)
+		var i := wr.sw.index_of(ru)
+		ride_dev = maxf(ride_dev, wr.sw.pos[i].distance_to(wr.pp + off) if i >= 0 else INF)
+	ok(ride_dev <= 0.5, "a shrouded grunt rides its offset (0, -165) while the hero walks 100 units in 60 ticks, a grunt dropped on its spot (%.3f off at most)" % ride_dev)
+
+	# ---- no contact: a hero inside a shrouded brute for 2 s loses no life; the same brute unshrouded hurts
+	var lost := []
+	for shrouded in [true, false]:
+		var wc := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1302})
+		wc.terrain = null
+		wc.stats.set_source("t", [["max_hp", "add", 1.0e4]])
+		wc._refresh_max_hp()
+		wc.hp = wc.max_hp
+		var bi := wc.spawn_foe(Content.E.BRUTE, wc.pp + Vector2(10.0, 0.0), 0)
+		if shrouded: wc.sw.shroud(bi, Vector2(10.0, 0.0))
+		for k in 120:
+			_edge_tick(wc)
+			wc._contact()
+			wc._step_player_timers(DT)
+		lost.append(wc.max_hp - wc.hp)
+	ok(lost[0] == 0.0 and lost[1] > 0.0, "a hero overlapping a shrouded brute for 2 s loses no life (%.1f); the brute unshrouded takes %.1f" % lost)
+
+	# ---- not a target: alone on screen it is no weapon's aim in any aim mode, and the grid's nearest skips it by default
+	var wn := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1303})
+	wn.terrain = null
+	var ni := wn.spawn_foe(Content.E.GRUNT, wn.pp + Vector2(100.0, 0.0), 0)
+	wn.sw.shroud(ni, Vector2(100.0, 0.0))
+	wn.grid.build(wn.sw)
+	var aims := [wn.nearest_target(wn.pp, 520.0), wn.grid.nearest(wn.pp, 520.0, wn.sw)]
+	for m in 3:
+		wn.aim_mode = m
+		aims.append(wn._target(520.0))
+	wn.aim_mode = 0
+	wn.sw.lift(ni, 0.0)
+	var aims_lifted := [wn.nearest_target(wn.pp, 520.0), wn.grid.nearest(wn.pp, 520.0, wn.sw)]
+	ok(wn.sw.n == 1 and aims == [-1, -1, -1, -1, -1] and aims_lifted == [ni, ni],
+		"the only foe, shrouded, is no target: nearest_target, grid.nearest's default mask, aim modes 0-2 (%s); lifted, it is (%s)" % [str(aims), str(aims_lifted)])
+
+	# ---- the battery: every weapon at its top level, the hero's ult, a nova of every element, a burning foe beside each brute
+	# and 5 s of play hurt the control brute; the shrouded one comes through with full life, no status and no push
+	for h in 4:
+		var wb := _world({"mode": "campaign", "stage": 4, "hero": h, "seed": 1310 + h})
+		wb.stats.set_source("t", [["invuln", "add", 1.0]])
+		for id in Content.WEAPON_IDS:
+			if not wb.weapons.has(id): wb._take_weapon(id)
+			wb.weapons[id].lv = 5
+			wb.weapons[id].evo = true
+		var si := wb.spawn_foe(Content.E.BRUTE, wb.pp + Vector2(120.0, 0.0), 1)
+		var ci := wb.spawn_foe(Content.E.BRUTE, wb.pp + Vector2(-120.0, 0.0), 1)
+		for i in [si, ci]:
+			wb.sw.affix[i] = 0
+			wb.sw.shield[i] = 0.0
+		wb.sw.shroud(si, wb.sw.pos[si] - wb.pp)
+		var su := wb.sw.uid[si]
+		var cu := wb.sw.uid[ci]
+		for at in [wb.sw.pos[si], wb.sw.pos[ci]]:
+			var bj := wb.spawn_foe(Content.E.GRUNT, at + Vector2(0.0, 26.0), 0)
+			wb.sw.apply_status(bj, Content.El.FIRE, 5.0, 4.0)
+			wb.sw.set_burn(bj, 4, 20.0, 0, Contagion.BURN_TIME)
+		wb.grid.build(wb.sw)
+		wb.ult = 100.0
+		var ult_ok := wb.use_ult()
+		wb.nova_at(wb.pp, 400.0, 50.0, 31, Color.WHITE)
+		for k in 300: wb.step(DT)
+		var S := wb.sw
+		var s2 := S.index_of(su)
+		var c2 := S.index_of(cu)
+		var clean := s2 >= 0 and S.hp[s2] == S.mhp[s2] and S.freeze_t[s2] == 0.0 and S.shock_t[s2] == 0.0 and S.cond_t[s2] == 0.0 \
+			and S.chill_t[s2] == 0.0 and S.burn[s2] == 0.0 and S.burn_stacks[s2] == 0 and S.kb[s2] == Vector2.ZERO
+		var state := "gone" if s2 < 0 else "life %.0f/%.0f, freeze %.2f, shock %.2f, cond %.2f, chill %.2f, burn %.1f/%d, push %s" % [S.hp[s2], S.mhp[s2],
+			S.freeze_t[s2], S.shock_t[s2], S.cond_t[s2], S.chill_t[s2], S.burn[s2], S.burn_stacks[s2], str(S.kb[s2])]
+		ok(ult_ok and clean and (c2 < 0 or S.hp[c2] < S.mhp[c2]),
+			"%s: every weapon at its top level, the ult, a nova and burning neighbours for 5 s: the shrouded brute untouched (%s), the control hurt (%s)" % [Content.HEROES[h].name,
+			state, "slain" if c2 < 0 else "%.0f/%.0f" % [S.hp[c2], S.mhp[c2]]])
+
+	# ---- no execution: a shrouded elite under STAGGER_FRAC beside the hero is neither staggered nor executed
+	var we := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1320})
+	we.terrain = null
+	var xi := _fury_elite(we, we.pp + Vector2(30.0, 0.0), 0.1, 0)
+	we.sw.shroud(xi, Vector2(30.0, 0.0))
+	var xh := we.sw.hp[xi]
+	var ex0 := int(we.metrics.executions)
+	for k in 30: _edge_tick(we)
+	var staggered := (we.sw.flags[xi] & Swarm.F_STAGGER) != 0
+	we.sw.set_flags(xi, we.sw.flags[xi] | Swarm.F_STAGGER)
+	we.execute(xi)
+	ok(not staggered and int(we.metrics.executions) == ex0 and we.sw.hp[xi] == xh,
+		"a shrouded elite at 10%% life beside the hero: not staggered in 0.5 s (%s), execute() refuses it even when marked (%d executions, life %.1f of %.1f)" % [str(staggered),
+		int(we.metrics.executions) - ex0, we.sw.hp[xi], xh])
+
+	# ---- it does not act: a shrouded Mortar on screen with its volley due fires none in 5 s; a shrouded Warden wards nothing in 3 s
+	# (lifted, it wards); a shrouded spitter, an arcane elite with its shot and its orb due, fires nothing in 3 s (lifted, it does)
+	var wm := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1321})
+	wm.terrain = null
+	var mi := wm.spawn_foe(Content.E.SPITTER, wm.pp + Vector2(0.0, -150.0), 0)
+	var made_m := wm.make_mortar(mi)
+	wm.sw.shroud(mi, Vector2(0.0, -150.0))
+	wm._mortar_new.erase(wm.sw.uid[mi])                     # as if it had been seen already: only the shroud holds it
+	wm.sw.ai_t[mi] = -1.0
+	for k in 300: _edge_tick(wm)
+	var volleys := int((wm.metrics.threats as Dictionary).get("volley", 0))
+	ok(made_m and wm.on_screen(wm.sw.pos[mi]) and volleys == 0, "a shrouded Mortar on screen, its volley due, fires none in 5 s (%d)" % volleys)
+	var ww := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1322})
+	ww.terrain = null
+	var wi := ww.spawn_foe(Content.E.BRUTE, ww.pp + Vector2(0.0, -150.0), 0)
+	var made_w := ww.make_warden(wi)
+	ww.sw.shroud(wi, Vector2(0.0, -150.0))
+	var gi := ww.spawn_foe(Content.E.GRUNT, ww.pp + Vector2(40.0, -150.0), 0)
+	ww.sw.set_speed(gi, 0.0)
+	var ward_max := 0.0
+	for k in 180:
+		_edge_tick(ww)
+		ward_max = maxf(ward_max, ww.sw.ward_t[gi])
+	ww.sw.lift(wi, 0.0)
+	for k in 40: _edge_tick(ww)
+	ok(made_w and ward_max == 0.0 and ww.sw.ward_t[gi] > 0.0, "a shrouded Warden 40 from a grunt wards it not in 3 s (%.2f at most); lifted, it does (%.2f)" % [ward_max, ww.sw.ward_t[gi]])
+	var wsp := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1323})
+	wsp.terrain = null
+	var pi := wsp.spawn_foe(Content.E.SPITTER, wsp.pp + Vector2(0.0, -200.0), 1)
+	wsp.sw.affix[pi] = Content.Aff.ARCANE
+	wsp.sw.shroud(pi, Vector2(0.0, -200.0))
+	wsp.sw.ai_t[pi] = -1.0
+	wsp.sw.arc_t[pi] = 0.0
+	for k in 180: _edge_tick(wsp)
+	var shots := wsp.eshots.size()
+	wsp.sw.lift(pi, 0.0)
+	for k in 30: _edge_tick(wsp)
+	ok(shots == 0 and wsp.eshots.size() > 0, "a shrouded spitter, an arcane elite with its shot and its orb due, fires nothing in 3 s (%d); lifted, it does (%d)" % [shots, wsp.eshots.size()])
+
+	# ---- the lift: rush_t = CHARGE_T, straight at the hero at spd x CHARGE_K through a crowd (no separation), stopping at contact
+	var wl := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1330})
+	wl.terrain = null
+	var li := wl.spawn_foe(Content.E.GRUNT, wl.pp + Vector2(0.0, -165.0), 0)
+	wl.sw.shroud(li, Vector2(0.0, -165.0))
+	for k in 3: wl.spawn_foe(Content.E.GRUNT, wl.pp + Vector2(9.0 * (k - 1), -150.0 + 6.0 * k), 0)      # a crowd in its path
+	_edge_tick(wl)
+	wl.lift_foe(li)
+	var l_rush := wl.sw.rush_t[li]
+	var l_flags := wl.sw.flags[li]
+	var p0 := wl.sw.pos[li]
+	var d0 := p0.distance_to(wl.pp)
+	var axis := (wl.pp - p0).normalized()
+	var bend := 0.0
+	for k in 30:
+		_edge_tick(wl)
+		bend = maxf(bend, absf((wl.sw.pos[li] - p0).cross(axis)))
+	var drop := d0 - wl.sw.pos[li].distance_to(wl.pp)
+	var want := 0.5 * wl.sw.spd[li] * 1.5
+	ok(l_rush == 1.5 and (l_flags & Swarm.F_SHROUD) == 0, "lift_foe on a grunt: unshrouded, rush_t %.3f" % l_rush)
+	ok(absf(drop - want) <= 0.05 * want and bend < 0.5,
+		"its first 0.5 s of charge close %.1f on the hero (0.5 x spd x 1.5 = %.1f) along a straight line through a crowd (%.2f off it)" % [drop, want, bend])
+	var ci2 := wl.spawn_foe(Content.E.GRUNT, wl.pp + Vector2(60.0, 0.0), 0)
+	wl.sw.shroud(ci2, Vector2(60.0, 0.0))
+	_edge_tick(wl)
+	wl.lift_foe(ci2)
+	var steps := 0
+	while wl.sw.rush_t[ci2] > 0.0 and steps < 120:
+		_edge_tick(wl)
+		steps += 1
+	var dc := wl.sw.pos[ci2].distance_to(wl.pp)
+	var reach := wl.sw.rad[ci2] + World.HERO_R
+	ok(wl.sw.rush_t[ci2] == 0.0 and steps * DT < World.CHARGE_T - 0.5 and dc <= reach + 0.01 and dc > reach - 3.0 * wl.sw.spd[ci2] * DT,
+		"a grunt lifted 60 from the hero stops its charge at contact, %.2f s after the lift (%.1f from the hero, contact at %.1f)" % [steps * DT, dc, reach])
+
+	# ---- a Mortar at lift: its first volley MORTAR_FIRST (1 s) after the lift, not before; a Firebrand at lift: no rush, its own
+	# charge at once (the tear was its warning: no wind-up), and its burning line after
+	var wm2 := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1331})
+	wm2.terrain = null
+	var m2 := wm2.spawn_foe(Content.E.SPITTER, wm2.pp + Vector2(0.0, -165.0), 0)
+	wm2.make_mortar(m2)
+	wm2.sw.shroud(m2, Vector2(0.0, -165.0))
+	for k in 30: _edge_tick(wm2)
+	var v_shrouded := int((wm2.metrics.threats as Dictionary).get("volley", 0))
+	wm2.lift_foe(m2)
+	var first := -1
+	for k in 120:
+		_edge_tick(wm2)
+		if first < 0 and int((wm2.metrics.threats as Dictionary).get("volley", 0)) > 0: first = k + 1
+	ok(v_shrouded == 0 and first >= 60 and first <= 61,
+		"a Mortar shrouded 0.5 s on screen, then lifted: its first volley %d ticks (%.3f s) after the lift, at 1.0 s + one tick at most and not before" % [first, first * DT])
+	var wf := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1332})
+	wf.terrain = null
+	var f2 := wf.spawn_foe(Content.E.CHARGER, wf.pp + Vector2(0.0, -165.0), 0)
+	var made_f := wf.make_firebrand(f2)
+	wf.sw.shroud(f2, Vector2(0.0, -165.0))
+	for k in 30: _edge_tick(wf)
+	var f_ai := wf.sw.ai_s[f2]
+	wf.lift_foe(f2)
+	var f_rush := wf.sw.rush_t[f2]
+	var charging := false
+	for k in 2:
+		_edge_tick(wf)
+		if wf.sw.ai_s[f2] == 2: charging = true
+	var flames := 0
+	for k in 60:
+		_edge_tick(wf)
+	for z in wf.teles:
+		if z.tag == World.FIRE_TAG: flames += 1
+	ok(made_f and f_ai == 0 and f_rush == 0.0 and charging and flames == 1,
+		"a Firebrand shrouded 0.5 s does not wind up (ai_s %d); lifted, rush_t %.2f and ai_s 2 within two ticks (%s), then its burning line (%d)" % [f_ai, f_rush, str(charging), flames])
+
+	# ---- ground at lift (review focus 3): a member standing in deep water, in a cliff or inside a solid prop starts its charge on
+	# walkable ground clear of props, nearer the hero
+	var cases := []
+	var wd := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1333})
+	var spot := _edge_spot(wd, Terrain.DEEP)
+	if spot.is_empty(): ok(false, "a deep water spot for the lift's ground check (none found)")
+	else: cases.append([wd, spot[0], spot[1], "in deep water"])
+	var wcl := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1334})
+	_wall_ray(wcl.terrain, wcl.pp, Vector2(0.0, -1.0), 130.0, 200.0)
+	cases.append([wcl, wcl.pp + Vector2(0.0, -165.0), wcl.pp, "in a cliff"])
+	var wpr := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1335})
+	wpr.terrain.set_test_props(PackedFloat32Array([0.0, -165.0, 30.0, 1.0]))
+	cases.append([wpr, Vector2(0.0, -165.0), wpr.pp, "inside a solid prop"])
+	for cs in cases:
+		var wg: World = cs[0]
+		var at: Vector2 = cs[1]
+		wg.pp = cs[2]
+		var gj := wg.sw.add(Content.E.GRUNT, at, 10.0, 60.0, 11.0, 6.0, 1.0, 0, 0)
+		wg.sw.shroud(gj, at - wg.pp)
+		var bad_before := not (wg.terrain.passable(at) and wg.terrain.props_clear(at, 11.0))
+		wg.lift_foe(gj)
+		var q := wg.sw.pos[gj]
+		ok(bad_before and wg.terrain.passable(q) and wg.terrain.props_clear(q, wg.sw.rad[gj]) and q.distance_to(wg.pp) < at.distance_to(wg.pp),
+			"a member lifted %s starts its charge on walkable ground clear of props, toward the hero (%.0f from it, was %.0f)" % [cs[3], q.distance_to(wg.pp), at.distance_to(wg.pp)])
+
+	# ---- the harness: bal_sim's count_onscreen counts a shrouded foe on screen; count_shroud counts it as shrouded, until it lifts
+	var BS: GDScript = load("res://tests/bal_sim.gd")
+	var wh := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1336})
+	wh.terrain = null
+	var hi := wh.spawn_foe(Content.E.GRUNT, wh.pp + Vector2(0.0, -165.0), 0)
+	wh.sw.shroud(hi, Vector2(0.0, -165.0))
+	var on_n: int = BS.count_onscreen(wh)
+	var sh_n: int = BS.count_shroud(wh)
+	wh.sw.lift(hi, 0.0)
+	var sh_lifted: int = BS.count_shroud(wh)
+	ok(on_n == 1 and sh_n == 1 and sh_lifted == 0, "bal_sim counts a shrouded foe on screen (%d) and as shrouded (%d); lifted, not shrouded (%d)" % [on_n, sh_n, sh_lifted])

@@ -101,7 +101,7 @@ func densest(from: Vector2, rng: float, seen: bool = false) -> Vector2:
 	var best_d := INF
 	for q in range(0, c, step):
 		var i := cands[q]
-		if i >= sw.n or (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if i >= sw.n or (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 		var p := sw.pos[i]
 		var n := w.grid.query(p, ZONE_R, sw)
 		var d := p.distance_squared_to(from)
@@ -132,7 +132,7 @@ func cast_at(at: Vector2, spell_power: float) -> void:
 ## `dps` a second (the stronger of the old and new). A foe reaching MAX_BURN_STACKS asks for a conflagration.
 func ignite(i: int, add: int, gen: int, dps: float) -> void:
 	var sw := w.sw
-	if i < 0 or i >= sw.n or sw.hp[i] <= 0.0 or (sw.flags[i] & Swarm.F_ALLY) != 0: return
+	if i < 0 or i >= sw.n or sw.hp[i] <= 0.0 or (sw.flags[i] & Swarm.NO_TARGET) != 0: return
 	var was := sw.burn_stacks[i]
 	var s := mini(MAX_BURN_STACKS, was + add)
 	sw.set_burn(i, s, maxf(sw.burn_dps[i], dps), mini(sw.burn_gen[i], gen) if was > 0 else mini(gen, MAX_GEN), BURN_TIME)
@@ -289,5 +289,5 @@ func _foes_in(p: Vector2, r: float) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	for q in c:
 		var i := w.grid.results[q]
-		if i < sw.n and sw.hp[i] > 0.0 and (sw.flags[i] & Swarm.F_ALLY) == 0: out.append(i)
+		if i < sw.n and sw.hp[i] > 0.0 and (sw.flags[i] & Swarm.NO_TARGET) == 0: out.append(i)
 	return out

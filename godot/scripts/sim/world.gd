@@ -543,6 +543,7 @@ func _step(dt: float) -> void:
 		dt *= 0.4
 	t += dt
 	sw.clock = t
+	sw.rush_k = charge_k()
 	Sfx.listener = pp
 	terrain.step(dt)
 	if prof: _pp("terrain:step")
@@ -805,7 +806,7 @@ func _vault_slam(at: Vector2) -> void:
 	var hl := grid.results.slice(0, c)
 	for q in hl.size():
 		var i := hl[q]
-		if i >= sw.n or (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if i >= sw.n or (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 		hit(i, base * VAULT_K, em, (sw.pos[i] - at).normalized(), VAULT_KB, 0)
 	shatter(at, VAULT_R)
 	fx.append({"k": "crater", "pos": at, "r": VAULT_R, "col": Color("f0b94d"), "life": 0.5, "t": 0.0})
@@ -926,7 +927,7 @@ func use_ult() -> bool:
 		"warden": buffs.add("cyclone")
 		"spark":
 			for i in sw.n:
-				if on_screen(sw.pos[i]):
+				if (sw.flags[i] & Swarm.NO_TARGET) == 0 and on_screen(sw.pos[i]):
 					sw.set_freeze(i, 2.5)
 					hit(i, weapon_damage_base() * 6.0, 1 << Content.El.COLD, (sw.pos[i] - pp).normalized(), 0.0, 0)
 			fx.append({"k": "ring", "pos": pp, "r": 0.0, "max": view_r, "col": Color("aef4ff"), "life": 0.6, "t": 0.0})
@@ -1059,7 +1060,7 @@ func _step_stragglers(dt: float) -> void:
 	var moved := 0
 	for i in sw.n:
 		var f := sw.flags[i]
-		if (f & STRAGGLE_SKIP) != 0 or sw.hp[i] <= 0.0: continue
+		if (f & (STRAGGLE_SKIP | Swarm.F_SHROUD)) != 0 or sw.hp[i] <= 0.0: continue     # a shrouded foe holds its offset from the hero
 		if on_screen(sw.pos[i], STRAGGLE_MARGIN):
 			if (f & Swarm.F_STRAY) != 0: sw.flags[i] = f & ~Swarm.F_STRAY
 			continue
@@ -1284,6 +1285,55 @@ func _roll_affix() -> int:
 	if rt() >= 90.0 or stage >= 2: pool.append(Content.Aff.ARCANE)
 	return pool[rng.randi_range(0, pool.size() - 1)]
 
+# ================================================================= the shroud and the charge (0.13, goal 1)
+## A pack lands as a row at the screen's edge, its members shrouded (Swarm.shroud): each rides its landing offset from the hero,
+## cannot be targeted, hit or caught by anything the hero does (Swarm.NO_TARGET), deals no contact damage and does not act (a
+## role foe waits: _step_threats). hold_s() after it lands the row lifts (lift_foe): each member charges straight at the hero at
+## charge_k() x its speed for CHARGE_T s, or until it touches the hero (Swarm.step_move), then takes its kind's AI.
+const HOLD := 2.5
+const CHARGE_K := 1.5
+const CHARGE_T := 1.5
+
+## How long a row stands shrouded before it lifts.
+func hold_s() -> float:
+	return HOLD
+
+## The lift's charge speed, x a member's own (_step hands it to the swarm each tick).
+func charge_k() -> float:
+	return CHARGE_K
+
+## The first walkable point (passable, and clear of solid props for a body of radius body_r) from p toward `toward`, half a
+## cell at a time; `toward` itself (or the passable point nearest it) if there is none. Lockdown._inner's walk.
+func walkable_toward(p: Vector2, toward: Vector2, body_r: float) -> Vector2:
+	var T := terrain
+	if T == null: return p
+	var v := toward - p
+	var ln := v.length()
+	var d := v / ln if ln > 0.001 else Vector2.ZERO
+	var x := 0.0
+	while x <= ln:
+		var q := p + d * x
+		if T.passable(q) and (body_r <= 0.0 or T.props_clear(q, body_r)): return q
+		x += Terrain.CELL * 0.5
+	return toward if T.passable(toward) else T.nearest_passable(toward)
+
+## Lifts shrouded foe i. One standing where it cannot stand (deep water, a cliff, inside a solid prop) first moves to walkable
+## ground toward the hero. A Firebrand charges with its own charge at once, its wind-up over (the closing tear was the
+## warning); every other foe charges the hero for CHARGE_T.
+func lift_foe(i: int) -> void:
+	if i < 0 or i >= sw.n: return
+	var p := sw.pos[i]
+	var r := sw.rad[i]
+	if terrain != null and not (terrain.passable(p) and terrain.props_clear(p, r)):
+		p = walkable_toward(p, pp, r)
+		sw.set_pos(i, p)
+	if (sw.flags[i] & Swarm.F_FIREBRAND) != 0:
+		sw.lift(i, 0.0)
+		sw.set_dir(i, (pp - p).normalized())
+		sw.set_ai(i, 1, 0.0)
+	else:
+		sw.lift(i, CHARGE_T)
+
 # ================================================================= threats (an act's last third)
 ## From threat_t() on the run clock, the act's open threats (Content.THREATS, by act) give foes of the existing kinds a role
 ## (Swarm F_WARDEN, F_MORTAR, F_HUNTER, F_FIREBRAND). Each is telegraphed, and nothing hurts from off screen:
@@ -1473,7 +1523,8 @@ func spawn_hunters() -> int:
 
 ## Each tick, after the foes move: a Hunter pack when one is due, then the roles act: the Wardens' ward pulse, Mortar
 ## volleys, Firebrand lines. Roles act whenever they exist (a Lockdown's Warden too); new roles and packs wait for threat_t,
-## and no pack comes while spawner_paused().
+## and no pack comes while spawner_paused(). A shrouded role foe is inactive: a Warden does not pulse, a Mortar counts as off
+## screen (so its first volley comes MORTAR_FIRST after the lift), a Firebrand does not step.
 func _step_threats(dt: float) -> void:
 	if t >= _hunter_next and threat_open("hunter") and not spawner_paused():
 		_hunter_next = t + HUNTER_EVERY
@@ -1496,15 +1547,16 @@ func _step_threats(dt: float) -> void:
 			k -= 1
 			continue
 		var f := sw.flags[i]
+		var shrouded := (f & Swarm.F_SHROUD) != 0
 		if (f & Swarm.F_WARDEN) != 0:
-			if pulse: _ward_pulse(i)
+			if pulse and not shrouded: _ward_pulse(i)
 		elif (f & Swarm.F_MORTAR) != 0:
-			var seen := on_screen(sw.pos[i])
+			var seen := not shrouded and on_screen(sw.pos[i])
 			if _mortar_new.has(u):
 				if not seen: sw.set_ai(i, sw.ai_s[i], MORTAR_FIRST)     # its first volley counts from the first time it is on screen
 				else: _mortar_new.erase(u)
 			if sw.ai_t[i] <= 0.0 and sw.freeze_t[i] <= 0.0 and seen: _mortar_volley(i)     # R12
-		elif (f & Swarm.F_FIREBRAND) != 0:
+		elif (f & Swarm.F_FIREBRAND) != 0 and not shrouded:
 			_firebrand_step(i)
 		k -= 1
 
@@ -1630,7 +1682,7 @@ func _step_foes(dt: float) -> void:
 		var f := sw.flags[i]
 		if (f & (Swarm.F_BOSS | Swarm.F_EVENT | Swarm.F_EXILE | Swarm.F_GOBLIN | Swarm.F_HERALD | Swarm.F_RIFTG)) == 0 and sw.pos[i].distance_squared_to(pp) > far * far:
 			sw.set_pos(i, ring_point(40.0))
-		if (sw.affix[i] & Content.Aff.ARCANE) != 0 and sw.arcane_due(i, dt) and sw.ai_s[i] == 0:
+		if (sw.affix[i] & Content.Aff.ARCANE) != 0 and (f & Swarm.F_SHROUD) == 0 and sw.arcane_due(i, dt) and sw.ai_s[i] == 0:
 			var o: Proj = _new_proj()
 			o.pos = sw.pos[i]; o.vel = (pp - sw.pos[i]).normalized() * 90.0; o.life = 6.0; o.r = 9.0; o.dmg = sw.dmg[i] * 1.2; o.col = Color("d070ff")
 			eshots.append(o)
@@ -1645,7 +1697,7 @@ func _contact() -> void:
 	var res := grid.results
 	for q in c:
 		var i := res[q]
-		if (sw.flags[i] & Swarm.F_ALLY) != 0 or sw.freeze_t[i] > 0.0 or sw.dmg[i] <= 0.0 or sw.hp[i] <= 0.0:      # executed, awaiting the reap
+		if (sw.flags[i] & Swarm.NO_TARGET) != 0 or sw.freeze_t[i] > 0.0 or sw.dmg[i] <= 0.0 or sw.hp[i] <= 0.0:      # executed, awaiting the reap
 			continue
 		if pp.distance_to(sw.pos[i]) < sw.rad[i] + 11.0:
 			if t - sw.atk_t[i] > 0.9: sw.atk_t[i] = t          # animation feed: it swings
@@ -1892,7 +1944,7 @@ func _arc(s: Dictionary, mul: float) -> bool:
 		var bd := INF
 		for q in c:
 			var k := grid.results[q]
-			if k >= sw.n or sw.hp[k] <= 0.0 or (sw.flags[k] & Swarm.F_ALLY) != 0 or seen.has(sw.uid[k]): continue
+			if k >= sw.n or sw.hp[k] <= 0.0 or (sw.flags[k] & Swarm.NO_TARGET) != 0 or seen.has(sw.uid[k]): continue
 			var d := sw.pos[k].distance_squared_to(at)
 			if d < bd:
 				bd = d; best = k
@@ -1914,7 +1966,7 @@ func _aura_tick(s: Dictionary, mul: float) -> bool:
 	var slow: bool = weapons.aura.evo
 	for q in hl.size():
 		var i := hl[q]
-		if i >= sw.n or (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if i >= sw.n or (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 		if slow: sw.chill_t[i] = maxf(sw.chill_t[i], 0.6)
 		hit(i, dmg, em, Vector2.ZERO, 0.0, 0)
 	if t - _aura_fx_t > 0.8:
@@ -1938,7 +1990,7 @@ func _cleave(s: Dictionary, mul: float) -> bool:
 	var em := elmask("cleave")
 	for q in hl.size():
 		var i := hl[q]
-		if i >= sw.n or (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if i >= sw.n or (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 		var dv := sw.pos[i] - pp
 		if dv.length() > 1.0 and absf(dir.angle_to(dv)) > half: continue
 		hit(i, dmg, em, dv.normalized(), 420.0 if weapons.cleave.evo else 240.0, 0)
@@ -2025,7 +2077,7 @@ func nearest_target(p: Vector2, max_d: float) -> int:
 	var bd := INF
 	for q in c:
 		var i := res[q]
-		if (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 		var d := p.distance_squared_to(sw.pos[i])
 		if d < bd and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
 			bd = d
@@ -2047,7 +2099,7 @@ func _target(max_d: float) -> int:
 			var bh := -1.0
 			for q in c:
 				var i := res[q]
-				if (sw.flags[i] & Swarm.F_ALLY) == 0 and sw.hp[i] > bh and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
+				if (sw.flags[i] & Swarm.NO_TARGET) == 0 and sw.hp[i] > bh and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
 					bh = sw.hp[i]
 					best = i
 			return best
@@ -2058,7 +2110,7 @@ func _target(max_d: float) -> int:
 			var bd := INF
 			for q in c2:
 				var i := res2[q]
-				if (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+				if (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 				var dv := sw.pos[i] - pp
 				if dv.normalized().dot(face) > 0.57 and dv.length_squared() < bd and (not seen or on_screen(sw.pos[i], AIM_MARGIN)):
 					bd = dv.length_squared()
@@ -2125,18 +2177,19 @@ func nova_at(at: Vector2, r: float, dmg: float, em: int, col: Color, kb: float =
 	var hit_list := grid.results.slice(0, c)
 	for q in hit_list.size():
 		var i := hit_list[q]
-		if i >= sw.n or (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if i >= sw.n or (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 		if screen_only and not on_screen(sw.pos[i]): continue
 		hit(i, dmg, em, (sw.pos[i] - at).normalized(), kb, 0)
 	fx.append({"k": "ring", "pos": at, "r": 0.0, "max": r, "col": col, "life": 0.3, "t": 0.0})
 
-## Swarm indices of the foes the player can see (inside the visible area, within reach of pp) for a screen-wide pick.
+## Swarm indices of the foes the player can see (inside the visible area, within reach of pp) for a screen-wide pick
+## (never an ally or a shrouded foe).
 func _screen_foes(reach: float) -> PackedInt32Array:
 	var c := grid.query(pp, reach, sw)
 	var out := PackedInt32Array()
 	for q in range(c):
 		var i: int = grid.results[q]
-		if i < sw.n and on_screen(sw.pos[i]): out.append(i)
+		if i < sw.n and (sw.flags[i] & Swarm.NO_TARGET) == 0 and on_screen(sw.pos[i]): out.append(i)
 	return out
 
 func _storm(s: Dictionary, mul: float) -> bool:
@@ -2182,7 +2235,7 @@ func _conduct(i: int, r: float, dmg: float, em: int) -> void:
 	var outer: Array = []
 	for q in c:
 		var j := grid.results[q]
-		if j >= sw.n or (sw.flags[j] & Swarm.F_ALLY) != 0 or sw.hp[j] <= 0.0: continue
+		if j >= sw.n or (sw.flags[j] & Swarm.NO_TARGET) != 0 or sw.hp[j] <= 0.0: continue
 		var d2 := at.distance_squared_to(sw.pos[j])
 		if d2 > r2 * r2: outer.append([d2, j])
 	outer.sort()
@@ -2203,7 +2256,7 @@ func strike_at(at: Vector2, r: float, dmg: float, em: int) -> void:
 	var hl := grid.results.slice(0, c)
 	for q in hl.size():
 		var j := hl[q]
-		if j < sw.n and (sw.flags[j] & Swarm.F_ALLY) == 0:
+		if j < sw.n and (sw.flags[j] & Swarm.NO_TARGET) == 0:
 			hit(j, dmg, em, Vector2.ZERO, 0.0, 0)
 	var pts := PackedVector2Array()
 	var y := at.y - 380.0
@@ -2241,7 +2294,7 @@ func _orbit(dt: float, s: Dictionary) -> void:
 	var hl := grid.results.slice(0, c)
 	for q in hl.size():
 		var i := hl[q]
-		if i >= sw.n or (sw.flags[i] & Swarm.F_ALLY) != 0 or t - sw.hit_t[i] < 0.25:
+		if i >= sw.n or (sw.flags[i] & Swarm.NO_TARGET) != 0 or t - sw.hit_t[i] < 0.25:
 			continue
 		var p := sw.pos[i]
 		var rr := sw.rad[i] + 14.0
@@ -2266,7 +2319,12 @@ func _conduit(dt: float) -> void:
 	if _conduit_t <= 0.0:
 		_conduit_t += 0.25
 		var c := grid.query(pp, 220.0, sw)
-		var hl := grid.results.slice(0, mini(c, 3))
+		var hl := PackedInt32Array()                 # copied: hit() can run other grid queries
+		for q in c:
+			var j := grid.results[q]
+			if j < sw.n and (sw.flags[j] & Swarm.NO_TARGET) == 0:
+				hl.append(j)
+				if hl.size() >= 3: break
 		for q in hl.size():
 			var i := hl[q]
 			if i < sw.n:
@@ -2484,7 +2542,7 @@ func _blood_chain(i: int) -> void:
 	var pts := PackedVector2Array([fp])
 	var hits := 0
 	for j in near:
-		if j == i or j >= sw.n or sw.hp[j] <= 0.0: continue
+		if j == i or j >= sw.n or sw.hp[j] <= 0.0 or (sw.flags[j] & Swarm.NO_TARGET) != 0: continue
 		if terrain.surf_at(sw.pos[j]) != Terrain.Surf.BLOOD: continue
 		hit(j, weapon_damage_base() * 1.1, 1 << Content.El.LIGHT, Vector2.ZERO, 0.0, 1)
 		sw.apply_status(j, Content.El.LIGHT, 1.0, 2.0)
@@ -2514,7 +2572,7 @@ func _step_surfaces(dt: float) -> void:
 	_surf_t = 0.0
 	var base := weapon_damage_base()
 	for i in sw.n:
-		if sw.hp[i] <= 0.0 or (sw.flags[i] & Swarm.F_ALLY) != 0: continue
+		if sw.hp[i] <= 0.0 or (sw.flags[i] & Swarm.NO_TARGET) != 0: continue
 		match terrain.surf_at(sw.pos[i]):
 			Terrain.Surf.FIRE:
 				hit(i, base * 0.6, 1 << Content.El.FIRE, Vector2.ZERO, 0.0, 1)
@@ -2540,7 +2598,7 @@ func _water_chain(i: int) -> void:
 	var pts := PackedVector2Array([fp])
 	var dmg := weapon_damage_base() * 0.8
 	for j in near:
-		if j == i or sw.hp[j] <= 0.0: continue
+		if j == i or sw.hp[j] <= 0.0 or (sw.flags[j] & Swarm.NO_TARGET) != 0: continue
 		if not terrain.is_liquid(sw.pos[j]) or terrain.is_frozen(sw.pos[j]): continue
 		hit(j, dmg, 1 << Content.El.LIGHT, Vector2.ZERO, 0.0, 1)
 		sw.apply_status(j, Content.El.LIGHT, 1.0, 2.0)
@@ -2601,7 +2659,7 @@ func _react(i: int, R: Dictionary, depth: int, echo: bool) -> void:
 			var rkb := float(R.get("kb", 0.0))
 			for q in hl.size():
 				var j := hl[q]
-				if j >= sw.n or (sw.flags[j] & Swarm.F_ALLY) != 0: continue
+				if j >= sw.n or (sw.flags[j] & Swarm.NO_TARGET) != 0: continue
 				if debuff: sw.set_cond(j, cond)
 				var kd := (sw.pos[j] - at).normalized()
 				hit(j, rd, spread_m, kd, rkb, depth + 1)
@@ -2620,7 +2678,7 @@ func _chain_arc(i: int, count: int, dmg: float, em: int = 1 << Content.El.LIGHT,
 		var bd := INF
 		for q in c:
 			var j := grid.results[q]
-			if seen.has(sw.uid[j]) or (sw.flags[j] & Swarm.F_ALLY) != 0: continue
+			if seen.has(sw.uid[j]) or (sw.flags[j] & Swarm.NO_TARGET) != 0: continue
 			var d := sw.pos[j].distance_squared_to(sw.pos[cur])
 			if d < bd:
 				bd = d; best = j
@@ -2695,7 +2753,7 @@ func _step_projs(dt: float) -> void:
 			var hl := grid.results.slice(0, c) if c > 0 else PackedInt32Array()
 			for q in hl.size():
 				var i := hl[q]
-				if (sw.flags[i] & Swarm.F_ALLY) != 0 or p.hits.has(sw.uid[i]):
+				if (sw.flags[i] & Swarm.NO_TARGET) != 0 or p.hits.has(sw.uid[i]):
 					continue
 				p.hits.append(sw.uid[i])
 				hit(i, p.dmg, p.el, p.vel.normalized(), 140.0, 0)
@@ -2806,7 +2864,7 @@ func _chain_target(p: Proj, from_i: int) -> int:
 	var bd := INF
 	for q in c:
 		var j := grid.results[q]
-		if p.hits.has(sw.uid[j]) or (sw.flags[j] & Swarm.F_ALLY) != 0: continue
+		if p.hits.has(sw.uid[j]) or (sw.flags[j] & Swarm.NO_TARGET) != 0: continue
 		var d := sw.pos[j].distance_squared_to(p.pos)
 		if d < bd:
 			bd = d; best = j
@@ -2906,7 +2964,7 @@ func _tele_bite(z: Tele) -> void:
 		var hl := grid.results.slice(0, c)
 		for q in hl.size():
 			var i := hl[q]
-			if i < sw.n and (sw.flags[i] & Swarm.F_ALLY) == 0 and tele_contains(z, sw.pos[i], sw.rad[i]):
+			if i < sw.n and (sw.flags[i] & Swarm.NO_TARGET) == 0 and tele_contains(z, sw.pos[i], sw.rad[i]):
 				hit(i, z.dmg, (1 << z.el) if z.el >= 0 else 0, (sw.pos[i] - z.pos).normalized(), 60.0, 0)
 	if z.arm_max > 0.05 and z.life <= 0.0 and z.gap_ang <= 0.0 and not z.block:     # one-shot slams leave a mark (a seal or flames just fade)
 		_burst(z.pos, z.col, 12, 220.0)
@@ -3256,7 +3314,8 @@ func _on_kill(i: int) -> void:
 
 # ================================================================= executions and Fury (spec D)
 ## An elite or champion under STAGGER_FRAC of its life (life only: a full shield does not hold it up) staggers, and the
-## hero within EXEC_R + its radius executes it. Never a boss flag (Swarm.BOSSES) or an echo. Every mode.
+## hero within EXEC_R + its radius executes it. Never a boss flag (Swarm.BOSSES), an echo or a shrouded foe (Swarm.NO_TARGET).
+## Every mode.
 const EXEC_R := 60.0
 const STAGGER_FRAC := 0.2
 ## Fury: every kill adds FURY_PER_KILL (full at 150 in a chain), an execution FURY_EXEC more. A full meter waits (it reads
@@ -3273,7 +3332,7 @@ var fury := 0.0
 ## The foe step: foe i's stagger follows its life (a Vampiric bite can lift it back out), and the hero in reach executes it.
 ## Nothing once the run is over (R43: a death earlier in the same foe step ends it).
 func _stagger(i: int, f: int) -> void:
-	if over or (f & (Swarm.BOSSES | Swarm.F_ALLY)) != 0 or sw.hp[i] <= 0.0: return
+	if over or (f & (Swarm.BOSSES | Swarm.NO_TARGET)) != 0 or sw.hp[i] <= 0.0: return
 	var low := sw.hp[i] < sw.mhp[i] * STAGGER_FRAC
 	if low != ((f & Swarm.F_STAGGER) != 0): sw.set_flags(i, f ^ Swarm.F_STAGGER)
 	var r := EXEC_R + sw.rad[i]
@@ -3284,7 +3343,7 @@ func _stagger(i: int, f: int) -> void:
 func execute(i: int) -> void:
 	if i < 0 or i >= sw.n or sw.hp[i] <= 0.0: return
 	var f := sw.flags[i]
-	if (f & Swarm.F_STAGGER) == 0 or (f & (Swarm.BOSSES | Swarm.F_ALLY)) != 0: return
+	if (f & Swarm.F_STAGGER) == 0 or (f & (Swarm.BOSSES | Swarm.NO_TARGET)) != 0: return
 	var at := sw.pos[i]
 	sw.set_hp(i, 0.0)
 	var n := rng.randi_range(3, 5)

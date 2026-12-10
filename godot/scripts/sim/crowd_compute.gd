@@ -107,8 +107,8 @@ func dispatch(sw: Swarm) -> void:
 		var o := i * 16
 		_bytes.encode_float(o, p.x)
 		_bytes.encode_float(o + 4, p.y)
-		# bosses push others but are not pushed (they skip `sep` in step_move); allies do not collide
-		_bytes.encode_float(o + 8, 0.0 if (fl[i] & Swarm.F_ALLY) != 0 else rad[i])
+		# bosses push others but are not pushed (they skip `sep` in step_move); allies and shrouded foes do not collide
+		_bytes.encode_float(o + 8, 0.0 if (fl[i] & Swarm.NO_TARGET) != 0 else rad[i])
 		flight_uids[i] = sw.uid[i]
 	rd.buffer_update(buf_in, 0, n * 16, _bytes)
 	_pc.encode_u32(0, n)

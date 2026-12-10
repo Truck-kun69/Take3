@@ -91,7 +91,7 @@ func spread_targets(i: int, r: float, sw: Swarm, out: PackedInt32Array) -> int:
 			bstamp[hb] = _q
 			var j := head[hb]
 			while j >= 0:
-				if bs[j] < s and j != i and j < n and hp[j] > 0.0 and (fl[j] & Swarm.F_ALLY) == 0:
+				if bs[j] < s and j != i and j < n and hp[j] > 0.0 and (fl[j] & Swarm.NO_TARGET) == 0:
 					var rr := r + rad[j]
 					var dd := p.distance_squared_to(pos[j])
 					if dd <= rr * rr:
@@ -108,7 +108,7 @@ func spread_targets(i: int, r: float, sw: Swarm, out: PackedInt32Array) -> int:
 	return c
 
 ## Nearest foe to p within max_d that passes `mask_out` (flags it must NOT have). -1 if none.
-func nearest(p: Vector2, max_d: float, sw: Swarm, mask_out: int = Swarm.F_ALLY) -> int:
+func nearest(p: Vector2, max_d: float, sw: Swarm, mask_out: int = Swarm.NO_TARGET) -> int:
 	var c := query(p, max_d, sw)
 	var best := -1
 	var bd := INF
