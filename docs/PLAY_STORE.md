@@ -7,11 +7,11 @@ The release key steps are in `docs/RELEASE.md`.
 
 | Field | Answer |
 |---|---|
-| App name | Shardfall: Rift Survivors |
+| App name | Broken Skies: Rift Survivors |
 | Default language | English (United States) |
 | App or game | Game |
 | Free or paid | Free |
-| Package (set by the first upload) | `com.shardfall.riftsurvivors` |
+| Package (set by the first upload) | `com.brokenskies.riftsurvivors` |
 
 ## Store listing
 
@@ -40,6 +40,9 @@ The release key steps are in `docs/RELEASE.md`.
 | App icon (512 x 512) | `docs/store/icon-512.png` |
 | Feature graphic (1024 x 500) | `docs/store/feature-graphic-1024x500.png` |
 | Phone screenshots (1920 x 1080) | `docs/store/phone-1-combat.jpg` to `phone-6-shard-web.jpg` |
+
+Before the first upload: the feature graphic and `phone-2-menu.jpg` still show the old SHARDFALL logo and must be
+recaptured with the new one (the new logo is drawn by `tools/make_logo.py`).
 
 Category: **Action**. Contact email: yours (shown publicly on the listing).
 

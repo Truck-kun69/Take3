@@ -5,6 +5,9 @@ extends RefCounted
 ## covers it), and it can be reread from Captain Brask's page. Newest first; keep each version to a few lines.
 
 const NOTES := {
+	"0.12.2": [
+		["A new name", "Shardfall is now Broken Skies: Rift Survivors. Broken Skies is the name of a series, and this game is one of it. To carry your progress over, use Copy save in the old app, then Paste save in this one."],
+	],
 	"0.12.1": [
 		["Solid ground", "You and the foes stand on frozen water, and the seal's gap and colour are easier to read."],
 		["A cleaner screen", "Tips and subtitles stay out of the fight, repeated messages merge, and fewer damage numbers pile up."],

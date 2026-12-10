@@ -6,7 +6,7 @@ class_name About
 ## Facts: docs/PRIVACY.md, godot/fonts/LICENSE-*.txt, godot/models/textures/CREDITS.md, godot/textures/README.md,
 ## docs/MODELS.md, docs/VOICES.md, tools/fal_cache.json, tools/audio, godot/audio/README.md.
 
-const PRIVACY := """Shardfall: Rift Survivors collects no data. It has no accounts, no ads, no analytics and no tracking, and it makes no network connections: the game works fully offline and sends nothing anywhere.
+const PRIVACY := """Broken Skies: Rift Survivors collects no data. It has no accounts, no ads, no analytics and no tracking, and it makes no network connections: the game works fully offline and sends nothing anywhere.
 
 Your progress, settings, a backup copy of your save and a short play log (the days you played, minutes, runs and wins per mode, and what ended your runs) are kept in the game's own storage on this phone. They never leave it. Uninstalling the game deletes them.
 

@@ -1,4 +1,4 @@
-# Shardfall: Rift Survivors — Godot 4 overhaul
+# Broken Skies: Rift Survivors — Godot 4 overhaul
 
 The original single-file HTML game (`reference/shardfall_survivors_web.html`, ~5,900 lines of
 canvas + three.js) was re-built as a Godot 4.7 project in `godot/`. The core loop is the same

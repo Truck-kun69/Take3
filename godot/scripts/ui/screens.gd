@@ -1094,7 +1094,7 @@ const OPT_TABS := ["Audio", "Graphics", "Game", "Diagnostics"]
 const UI_SCALES := [0.85, 1.0, 1.15, 1.3]
 func show_options(back: String = "menu") -> void:
 	var v := _open(900)
-	_title(v, "Options", "Shardfall " + Diag.version())
+	_title(v, "Options", "Broken Skies: Rift Survivors " + Diag.version())
 	# upright the four tabs take two rows: on one row they needed ~600 units, wider than an S22's 598-unit canvas
 	var tabs := _grid(2 if get_viewport_rect().size.x < 820.0 else OPT_TABS.size(), 8)
 	for i in OPT_TABS.size():
@@ -1192,7 +1192,7 @@ func show_options(back: String = "menu") -> void:
 ## Options > About: privacy, licences and the AI-made assets (About holds the texts). Back returns to Options.
 func show_about(back: String = "menu") -> void:
 	var v := _open(900)
-	_title(v, "About", "Shardfall " + Diag.version())
+	_title(v, "About", "Broken Skies: Rift Survivors " + Diag.version())
 	About.fill(v)
 	UIKit.foot(v).add_child(UIKit.button("Back", func(): show_options(back), 52))
 

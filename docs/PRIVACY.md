@@ -1,8 +1,8 @@
-# Shardfall: Rift Survivors — Privacy Policy
+# Broken Skies: Rift Survivors — Privacy Policy
 
 Effective 9 December 2026.
 
-Shardfall: Rift Survivors does not collect, store on a server, or share any personal data.
+Broken Skies: Rift Survivors does not collect, store on a server, or share any personal data.
 
 - **No accounts, ads, analytics or tracking.** The game contains no advertising or analytics code and makes no
   network connections.

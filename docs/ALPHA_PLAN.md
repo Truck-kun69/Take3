@@ -1,6 +1,6 @@
 # Road to alpha: critique and plan (Nov 2026)
 
-This is the working plan for taking Shardfall from "runs on two phones" to an alpha that testers can
+This is the working plan for taking Broken Skies: Rift Survivors (then called Shardfall) from "runs on two phones" to an alpha that testers can
 judge fairly. Every finding below is backed by something checked in the code, in a captured frame or
 in a cited source. Anything not yet verified is marked **unverified**.
 

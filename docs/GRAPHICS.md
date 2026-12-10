@@ -129,7 +129,7 @@ lavapipe) and the model turntable (`tests/model_view.tscn`).
 
 | Asset | What it is |
 |---|---|
-| `godot/ui/logo.png` | "SHARDFALL" in Cinzel Black, forged-bronze fill with bevel, hairline fractures, ember underglow, a tilted rift crystal driven through "RD", and a ruled "RIFT SURVIVORS" subtitle |
+| `godot/ui/logo.png` | "BROKEN SKIES" (the series line) in Cinzel Black, forged-bronze fill with bevel, hairline fractures and ember underglow, a rift crystal standing in the gap between the words, and a ruled "RIFT SURVIVORS" entry line in pale stone; drawn by `tools/make_logo.py` |
 | `panel.png` | weathered slate, double bronze rim, corner filigree and a top crest (9-slice, margin 64) |
 | `btn_{normal,hover,pressed,disabled}.png` | notched bronze plates; hover adds an ember glow |
 | `tile.png`, `card.png` | neutral silver frames, tinted in Godot per hero, act, item rarity or reward type |

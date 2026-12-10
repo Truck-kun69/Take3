@@ -1,4 +1,4 @@
-# Shardfall: Rift Survivors. Story bible
+# Broken Skies: Rift Survivors. Story bible
 
 This is the story's single source of truth: what the shards are and why they fell, the world they fell on, who the exiles are and what they fight for, why every enemy exists, the Shard Herald in full, and the scenes and lore that can become cutscenes, Codex pages and Rift Memories.
 

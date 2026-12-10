@@ -1921,7 +1921,7 @@ func _ops_tests() -> void:
 		rf.close()
 	else:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(Diag.PREV))
-	ok(rep.begins_with("Shardfall " + ver) and rep.contains("device:") and rep.contains("gpu:") and rep.contains("graphics:"), "Copy report opens with the version, the device, the GPU and the graphics settings")
+	ok(rep.begins_with("Broken Skies: Rift Survivors " + ver) and rep.contains("device:") and rep.contains("gpu:") and rep.contains("graphics:"), "Copy report opens with the version, the device, the GPU and the graphics settings")
 	ok(rep.contains("58 FPS") and rep.contains("610k"), "it carries the last benchmark")
 	ok(rep.contains("TEST-PREV-TAIL"), "and the previous session's trail (the crash trail, after a crash)")
 	ok(rep.length() < 20000, "and stays short enough to paste into a message (%d characters)" % rep.length())
@@ -1936,7 +1936,7 @@ func _ops_tests() -> void:
 	sv.data.selftest = {"results": [{"f": "base", "fps": 60}]}
 	sv.data.bench = {"fps": 61.0}
 	var token: String = sv.export_text()
-	ok(token.begins_with("SHARDFALL-SAVE:1:") and not token.contains("\n"), "Copy save makes one line of text (%d characters with 40 items in the stash)" % token.length())
+	ok(token.begins_with("RIFTSURVIVORS-SAVE:1:") and not token.contains("\n"), "Copy save makes one line of text (%d characters with 40 items in the stash)" % token.length())
 	ok(token.length() < 65536, "short enough for one chat message (under 65,536 characters)")
 	sv.data = sv.defaults()
 	sv.data.gold = 7
@@ -1961,6 +1961,23 @@ func _ops_tests() -> void:
 	var forged: String = sv.encode_save({"version": 2, "gold": 5, "purchases": {"starter_pack": true}})
 	var e4: String = sv.import_text(forged)
 	ok(e4 == "" and int(sv.data.gold) == 5 and sv.data.get("purchases", {}) == {"from_google_play": true}, "a pasted save never brings purchases: the phone keeps its own (%s)" % str(sv.data.get("purchases", {})))
+	sv.data.erase("purchases")
+	# the rename: the token is tagged RIFTSURVIVORS-SAVE, a 0.12.x SHARDFALL-SAVE token still imports, a foreign one is refused
+	sv.data = sv.defaults()
+	sv.data.gold = 4321
+	var new_tok: String = sv.export_text()
+	ok(new_tok.begins_with("RIFTSURVIVORS-SAVE:1:") and not new_tok.contains("SHARDFALL"), "Copy save is tagged RIFTSURVIVORS-SAVE")
+	var old_tok: String = "SHARDFALL-SAVE" + new_tok.substr("RIFTSURVIVORS-SAVE".length())
+	sv.data = sv.defaults()
+	var e_old: String = sv.import_text(old_tok)
+	ok(e_old == "" and int(sv.data.gold) == 4321, "a SHARDFALL-SAVE token from 0.12.x still imports (%s)" % e_old)
+	var e_new: String = sv.import_text(new_tok)
+	ok(e_new == "" and int(sv.data.gold) == 4321, "and the new tag imports too")
+	var series_tok: String = "BROKENSKIES-SAVE" + new_tok.substr("RIFTSURVIVORS-SAVE".length())
+	var e_series: String = sv.import_text(series_tok)
+	ok(e_series == "That is not a Rift Survivors save." and int(sv.data.gold) == 4321, "a token from another Broken Skies game is refused (%s)" % e_series)
+	var e_foreign: String = sv.import_text("OTHERGAME-SAVE" + new_tok.substr("RIFTSURVIVORS-SAVE".length()))
+	ok(e_foreign == "That is not a Rift Survivors save." and int(sv.data.gold) == 4321, "a foreign token is refused with the new name and changes nothing (%s)" % e_foreign)
 	sv.data.erase("purchases")
 	# the buttons, and the version on the title screen
 	sv.data = sv.defaults()

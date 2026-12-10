@@ -9,10 +9,10 @@ checks, the voice checks and the combat render smoke under Xvfb), and only when 
 
 | File | What it is |
 |---|---|
-| `shardfall.apk` | The one build (`com.shardfall.riftsurvivors`, Vulkan Mobile renderer). Shardfall Lite and the web build were retired in 0.9.9. |
+| `shardfall.apk` | The one build (`com.brokenskies.riftsurvivors`, Vulkan Mobile renderer). the Lite build and the web build were retired in 0.9.9. |
 | `shardfall-release.aab` | The Play Store bundle. Built only when the release key is configured. |
 
-The files are attached to the workflow run as the `shardfall-android` artifact for 30 days.
+The files are attached to the workflow run as the `brokenskies-android` artifact for 30 days.
 
 ## The version
 
@@ -31,8 +31,10 @@ text somewhere safe (a note, or a message to themselves). After installing the n
 text again and tap Options > Game > Paste save, which shows the gold and stash it holds before replacing
 anything.
 
-The text is one line: `SHARDFALL-SAVE:1:<size>:<checksum>:<base64 of the gzipped JSON>`. Spaces and line
+The text is one line: `RIFTSURVIVORS-SAVE:1:<size>:<checksum>:<base64 of the gzipped JSON>`. Spaces and line
 breaks a chat app adds are ignored; a cut-off or edited copy is refused with a message and changes nothing.
+Saves copied in 0.12.x (tagged `SHARDFALL-SAVE`, when the game was called Shardfall) still paste. The package changed with the rename
+(`com.brokenskies.riftsurvivors` is a new install), so a tester moves a save with Copy save in the old app and Paste save in the new one.
 The profile it replaces is kept beside the new one as `profile_before_paste.json`. Three things never
 travel with a save and stay as the phone has them: the graphics self-test results, the benchmark result and
 `purchases` (kept for the store purchases planned for a later version, which belong to the Google account,
@@ -132,7 +134,7 @@ Their progress comes across with Copy save and Paste save (see "Moving a save to
 
 The listing, privacy policy, store graphics and App content answers are ready in `docs/PLAY_STORE.md`.
 
-1. Create the developer account ($25 once) and the app (`com.shardfall.riftsurvivors`).
+1. Create the developer account ($25 once) and the app (`com.brokenskies.riftsurvivors`).
 2. Upload `shardfall-release.aab` to the internal testing track and add testers by email.
 3. Personal accounts created after November 2023 need a closed test with 12 testers for 14 days
    before production access. Start that clock early.

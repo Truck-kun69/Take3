@@ -135,7 +135,7 @@ static func version() -> String:
 ## and the end of this session's.
 func report_text() -> String:
 	var r := PackedStringArray()
-	r.append("Shardfall %s report, %s" % [version(), Time.get_datetime_string_from_system()])
+	r.append("Broken Skies: Rift Survivors %s report, %s" % [version(), Time.get_datetime_string_from_system()])
 	var mem := OS.get_memory_info()
 	r.append("device: %s | %s %s | %d cpus | %.1f GB RAM" % [OS.get_model_name(), OS.get_name(), OS.get_version(), OS.get_processor_count(), float(mem.get("physical", 0)) / 1.0e9])
 	r.append("gpu: %s | %s | %s renderer" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_api_version(), RenderingServer.get_current_rendering_method()])

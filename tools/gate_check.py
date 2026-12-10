@@ -39,7 +39,7 @@
    burning through a pack: >= 20 foes on screen, and the central playfield's luma standard deviation >= 32.0
    with a median >= 0.08
 8. the single Android APK, the only build: export_presets.cfg holds one preset, Android
-   (com.shardfall.riftsurvivors: no Web, no Lite); no web build tools
+   (com.brokenskies.riftsurvivors: no Web, no Lite); no web build tools
    (tools/build_web.sh, pack_web.py) and no web renderer override in project.godot; tools/build_android.sh has
    no lite mode and refuses an unsigned CI release; built, its size and the .ctex bytes inside printed, the
    voice manifest and every voice clip in the project inside it (each .ogg.import remap and the imported stream it
@@ -462,8 +462,8 @@ def main(build_apk=True):
         names = [re.search(r'^name="([^"]*)"', b, re.M).group(1) for b in blocks]
         plats = [re.search(r'^platform="([^"]*)"', b, re.M).group(1) for b in blocks]
         ids = re.findall(r'^package/unique_name="([^"]*)"', pre, re.M)
-        check(names == ["Android"] and plats == ["Android"] and ids == ["com.shardfall.riftsurvivors"] and "Lite" not in pre,
-              f"export_presets.cfg: presets {names} on {plats}, app ids {ids} (one APK: no Web, no Shardfall Lite)")
+        check(names == ["Android"] and plats == ["Android"] and ids == ["com.brokenskies.riftsurvivors"] and "Lite" not in pre,
+              f"export_presets.cfg: presets {names} on {plats}, app ids {ids} (one APK: no Web, no Lite)")
         vcode = re.search(r"^version/code=(\d+)", pre, re.M)
         cver = re.search(r'(?m)^config/version="([^"]*)"', open(os.path.join(GD, "project.godot")).read())
         check(vcode is not None and int(vcode.group(1)) >= 13 and cver is not None and cver.group(1) != "" and re.search(r'(?m)^version/name=""$', pre) is not None,

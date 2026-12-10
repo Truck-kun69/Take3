@@ -81,7 +81,7 @@ jobs:
         run: bash tools/build_android.sh aab
       - uses: actions/upload-artifact@v4
         with:
-          name: shardfall-android
+          name: brokenskies-android
           path: |
             build/*.apk
             build/*.aab

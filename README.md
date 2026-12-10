@@ -1,4 +1,6 @@
-# Shardfall: Rift Survivors (Godot 4)
+# Broken Skies: Rift Survivors (Godot 4)
+
+(Called Shardfall: Rift Survivors up to 0.12.1. Broken Skies is a series name; this game is Rift Survivors.)
 
 A Godot 4.7 rebuild of the single-file web game in `reference/`, with a 20-point ARPG overhaul
 (elemental reaction cascades, support gems, keystones, crafted loot, legendary powers, bestiary and
@@ -21,5 +23,5 @@ bash tools/build_android.sh             # build/shardfall.apk (release; `debug` 
 python3 tools/gate_check.py             # the release gate: every check, then the APK
 ```
 
-The Android APK (`com.shardfall.riftsurvivors`) is the only build: the web build and Shardfall Lite
+The Android APK (`com.brokenskies.riftsurvivors`) is the only build: the web build and the Lite build
 were retired in 0.9.9. Desktop runs are for development and the tests. See `docs/RELEASE.md`.

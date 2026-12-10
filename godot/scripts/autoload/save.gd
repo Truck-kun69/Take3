@@ -291,11 +291,13 @@ func check_unlocks() -> Array:
 # ---------------------------------------------------------------- moving a profile (Copy save / Paste save)
 ## Options > Copy save / Paste save carry a profile across a reinstall: a change of signing key (the release key,
 ## with the Play Store) means uninstalling, and that wipes the app's data. The profile travels as one line of text:
-##   SHARDFALL-SAVE:1:<JSON size>:<checksum>:<base64 of the gzipped JSON>
+##   RIFTSURVIVORS-SAVE:1:<JSON size>:<checksum>:<base64 of the gzipped JSON>
 ## The checksum catches a paste that was cut short or mangled; spaces and line breaks a chat app adds are ignored.
 ## NOT_TRANSFERRED stays with the phone: its own benchmark and self-test results, and purchases (from the next
 ## iteration), which only Google Play can restore, so a pasted save can never grant one.
-const SAVE_TAG := "SHARDFALL-SAVE"
+const SAVE_TAG := "RIFTSURVIVORS-SAVE"
+## Saves copied from 0.12.x, when the game was called Shardfall, still import, so a profile can move to the new package.
+const OLD_SAVE_TAG := "SHARDFALL-SAVE"
 const NOT_TRANSFERRED := ["selftest", "bench", "purchases"]
 
 static func encode_save(d: Dictionary) -> String:
@@ -312,7 +314,7 @@ func export_text() -> String:
 static func decode_save(text: String) -> Variant:
 	var t := text.replace(" ", "").replace("\n", "").replace("\r", "").replace("\t", "")
 	var parts := t.split(":")
-	if parts.size() != 5 or parts[0] != SAVE_TAG: return "That is not a Shardfall save."
+	if parts.size() != 5 or (parts[0] != SAVE_TAG and parts[0] != OLD_SAVE_TAG): return "That is not a Rift Survivors save."
 	if parts[1] != "1": return "That save comes from a newer version of the game."
 	var size := int(parts[2])
 	if parts[4].sha256_text().left(12) != parts[3] or size <= 0 or size > 50000000:

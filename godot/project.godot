@@ -10,9 +10,9 @@ config_version=5
 
 [application]
 
-config/name="Shardfall: Rift Survivors"
+config/name="Broken Skies: Rift Survivors"
 config/description="Survivor-like ARPG: elemental reaction cascades, linked support gems, crafted loot, rifts and an atlas of maps."
-config/version="0.12.1-alpha"
+config/version="0.12.2-alpha"
 run/main_scene="res://scenes/main.tscn"
 config/project_settings_override="user://override.cfg"
 config/quit_on_go_back=false
