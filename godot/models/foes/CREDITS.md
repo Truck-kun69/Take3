@@ -2,7 +2,7 @@
 
 Two sources. Both are recorded in `docs/MODELS.md`; the fal calls are in `tools/fal_cache.json`.
 
-## Generated for Shardfall (AI, through fal.ai)
+## Generated for Rift Survivors (AI, through fal.ai)
 
 `grunt`, `runner`, `brute`, `spitter` and `charger` (.glb and .vat) were generated: a concept image from FLUX.1 [schnell],
 turned into a textured mesh by Hunyuan3D 3.1 (Rapid), given a skeleton by Meshy's rigging, then welded, reduced to

@@ -6,7 +6,7 @@ extends RefCounted
 
 const NOTES := {
 	"0.12.2": [
-		["A new name", "Shardfall is now Broken Skies: Rift Survivors. Broken Skies is the name of a series, and this game is one of it. To carry your progress over, use Copy save in the old app, then Paste save in this one."],
+		["A new name", "Shardfall is now Broken Skies: Rift Survivors. Broken Skies is a series, and Rift Survivors is one game in it. To carry your progress over, use Copy save in the old app, then Paste save in this one."],
 	],
 	"0.12.1": [
 		["Solid ground", "You and the foes stand on frozen water, and the seal's gap and colour are easier to read."],

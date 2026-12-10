@@ -1,6 +1,6 @@
 # Prop model credits
 
-Every prop here was generated for Shardfall through fal.ai (AI); none comes from a free pack. Then Blender scripts
+Every prop here was generated for Rift Survivors through fal.ai (AI); none comes from a free pack. Then Blender scripts
 reduced, recoloured and tagged them. The fal calls for the first group are in `tools/fal_cache.json`.
 
 * `tree`, `tree_dead`, `rock`, `bush`, `arch`, `wall`, `pillar` and `bones`: a concept image from FLUX.1 [schnell],
