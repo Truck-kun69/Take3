@@ -720,3 +720,48 @@ Rulings:
 
 Not changed and still open: the on-screen measures of 0.12.0 (median onscreen / cap 0.06 against 0.60).
 
+
+## 0.13
+
+Goal 1 (foes gather in rows at the screen edge) is measured with three new harness pieces. `bal_sim.gd` rows gain `lock`, the
+Lockdown state at each `onscreen` sample (0 none, 1 running, 2 in its calm; sample k is at t = 180 + k). `run_cell.sh <tag>
+<nshards> <prof> <act> <torment> <nseeds> [hero]` plays one cell (seeds 0 .. nseeds-1, the matrix's seed formula, hero rotating
+by seed, or one hero with 0-3). `report.py <dir> [<dir> ...]` pools dirs and prints the screen table (240 s to the boss),
+the per-hero table and the Lockdown share of deaths and timeouts. A row without `shroud` counts as 0 shrouded. For frame cost,
+`tools/late_compare.py` runs late_bench interleaved over six seeds (`LATE_SEED`, the LATE line ends with the seed).
+
+### Baseline (0.12.2 code)
+
+Mid profile, Act V, Normal, 16 seeds. These are reference numbers, not bands. Screen columns: median foes on screen over all
+samples from 240 s to the boss, the share of samples under 10, then the median over samples outside a Lockdown and inside one.
+
+`run_cell.sh base13_a5 4 mid 4 0 16` (hero rotates by seed): 8/16 won; median death 430 s, 88% of deaths after 300 s; median
+boss fight 125.7 s; median kills 7776.
+
+| act, torment | samples | median on screen | under 10 | no Lockdown: median | no Lockdown: under 10 | in a Lockdown: median |
+|---|---|---|---|---|---|---|
+| A5 T0 | 3212 | 15 | 38% | 20 | 25% | 7 |
+
+| act, torment | hero | runs | wins | median on screen |
+|---|---|---|---|---|
+| A5 T0 | 0 | 4 | 0 | 81 |
+| A5 T0 | 1 | 4 | 2 | 20 |
+| A5 T0 | 2 | 4 | 2 | 10 |
+| A5 T0 | 3 | 4 | 4 | 11 |
+
+Lockdown deaths: 7/8 (88%). Lockdown timeouts: 5/29.
+
+`run_cell.sh base13_a5w 4 mid 4 0 16 0` (hero 0 only): 4/16 won; median death 452 s, 92% of deaths after 300 s; median boss
+fight 97.6 s; median kills 5444.
+
+| act, torment | samples | median on screen | under 10 | no Lockdown: median | no Lockdown: under 10 | in a Lockdown: median |
+|---|---|---|---|---|---|---|
+| A5 T0 | 3098 | 40 | 25% | 73 | 2% | 10 |
+
+| act, torment | hero | runs | wins | median on screen |
+|---|---|---|---|---|
+| A5 T0 | 0 | 16 | 4 | 40 |
+
+Lockdown deaths: 9/12 (75%). Lockdown timeouts: 9/26.
+
+late_bench base for 0.13: (the hash of the commit below, filled in by the next commit)

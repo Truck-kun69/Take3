@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""report.py <dir>: summarise the jsonl rows tools/balance/run_matrix.sh wrote (build/balance/<tag>/s*.jsonl).
+"""report.py <dir> [<dir> ...]: summarise the jsonl rows tools/balance/run_matrix.sh and run_cell.sh wrote (build/balance/<tag>/s*.jsonl);
+several dirs pool their rows.
 
 Per profile x act x torment: wins/n, median death time, share of deaths after 300 s, median boss fight (won runs),
 median onscreen / cap, the same over the cap from 120 s (`foe_cap_late`; `foe_cap` is the cap at t = 0), median near / cap
@@ -9,7 +10,10 @@ dropped (never started), of them for an open Whisperer or Rift Gate at 405 s (R3
 and the most in one run. Then, per profile and act (all tiers), executions and Fury (rows with `executions`, Task 6):
 executions, Berserks started and Berserk seconds in all, their medians per run, the share of runs with an execution and
 with a Berserk, and Berserk's share of the time played. Then the threats (rows with `threats`, Task 6): per profile and
-act, the median volleys per Mortar and lines per Firebrand over the runs that had one. Plain stdlib.
+act, the median volleys per Mortar and lines per Firebrand over the runs that had one. Then (0.13, rows with `lock`) the screen
+table (median foes on screen from 240 s to the boss, the share of samples under 10 and the median unshrouded, over all samples
+and over the samples outside a Lockdown, and the median inside one), the per-hero table and the Lockdown share of deaths and
+timeouts. A row without `shroud` counts as 0 shrouded. Plain stdlib.
 """
 import glob
 import json
@@ -129,14 +133,91 @@ def threat_table(rows, prof):
     print(threat_line("**total**", rs))
 
 
+ONSCREEN_FROM = 180      # bal_sim: sample k is at t = 180 + k
+SCREEN_FROM = 240        # the screen table counts from here to the boss
+LOW = 10
+
+
+def samples(r):
+    """(onscreen, unshrouded, lock) for each sample of a run from SCREEN_FROM to its boss (or its end)."""
+    on = r.get("onscreen") or []
+    lock = r.get("lock") or []
+    sh = r.get("shroud") or []
+    end = r["boss_t"] if r.get("boss_t", -1) > 0 else float("inf")
+    out = []
+    for k, n in enumerate(on):
+        t = ONSCREEN_FROM + k
+        if t < SCREEN_FROM or t >= end or k >= len(lock):
+            continue
+        out.append((n, n - (sh[k] if k < len(sh) else 0), lock[k]))
+    return out
+
+
+def screen_cols(ss):
+    if not ss:
+        return "- | - | -"
+    return "%s | %.0f%% | %s" % (fmt(med([a for a, _, _ in ss]), "%.0f"), 100 * sum(1 for a, _, _ in ss if a < LOW) / len(ss),
+                                 fmt(med([b for _, b, _ in ss]), "%.0f"))
+
+
+def screen_line(label, rs):
+    ss = [x for r in rs for x in samples(r)]
+    calm = [x for x in ss if x[2] == 0]
+    locked = [a for a, _, k in ss if k == 1]
+    return "| %s | %d | %d | %s | %s | %s |" % (label, len(rs), len(ss), screen_cols(ss), screen_cols(calm), fmt(med(locked), "%.0f"))
+
+
+def screen_table(rows, prof):
+    rs = [r for r in rows if r["prof"] == prof and r.get("lock")]
+    if not rs:
+        return
+    print("\nFoes on screen, 240 s to the boss (%s): all samples, then outside a Lockdown (lock 0), then inside one (lock 1)\n" % prof)
+    print("| act, torment | runs | samples | median | share under %d | median unshrouded | median (no Lockdown) | share under %d (no Lockdown) | median unshrouded (no Lockdown) | median in a Lockdown |" % (LOW, LOW))
+    print("|---|---|---|---|---|---|---|---|---|---|")
+    for act in range(5):
+        for tm in range(7):
+            ra = [r for r in rs if r["act"] == act and r["torment"] == tm]
+            if ra:
+                print(screen_line("A%d T%d" % (act + 1, tm), ra))
+
+
+def hero_table(rows, prof):
+    rs = [r for r in rows if r["prof"] == prof and r.get("lock")]
+    if not rs:
+        return
+    print("\nPer hero (%s): runs, wins and median foes on screen, 240 s to the boss\n" % prof)
+    print("| act, torment | hero | runs | wins | median on screen |")
+    print("|---|---|---|---|---|")
+    for act in range(5):
+        for tm in range(7):
+            for h in range(4):
+                ra = [r for r in rs if r["act"] == act and r["torment"] == tm and r["hero"] == h]
+                if ra:
+                    ss = [a for r in ra for a, _, _ in samples(r)]
+                    print("| A%d T%d | %d | %d | %d | %s |" % (act + 1, tm, h, len(ra), sum(1 for r in ra if r["won"]), fmt(med(ss), "%.0f")))
+
+
+def lock_share(rows):
+    rs = [r for r in rows if r["prof"] == "mid" and r["torment"] <= 2 and "lockdown" in r]
+    if not rs:
+        return
+    died = sum(int(r["lockdown"].get("died", 0)) for r in rs)
+    deaths = sum(1 for r in rs if not r["won"] and not r.get("timeout"))
+    timeout = sum(int(r["lockdown"].get("timeout", 0)) for r in rs)
+    started = sum(int(r["lockdown"].get("started", 0)) for r in rs)
+    print("\nLockdown deaths: %d/%d (%s%%)" % (died, deaths, "-" if deaths == 0 else "%.0f" % (100 * died / deaths)))
+    print("Lockdown timeouts: %d/%d" % (timeout, started))
+
+
 def main():
     rows = []
-    for f in sorted(glob.glob(sys.argv[1] + "/s*.jsonl")):
-        for l in open(f):
-            try:
-                rows.append(json.loads(l))
-            except ValueError:
-                pass      # a half-written line from a killed shard
+    for d in sys.argv[1:]:
+        for f in sorted(glob.glob(d + "/s*.jsonl")):
+            for l in open(f):
+                try:
+                    rows.append(json.loads(l))
+                except ValueError:
+                    pass      # a half-written line from a killed shard
     print("%d runs (%d mid, %d fresh)" % (len(rows), sum(r["prof"] == "mid" for r in rows), sum(r["prof"] == "fresh" for r in rows)))
     for prof in ("mid", "fresh"):
         if not any(r["prof"] == prof for r in rows):
@@ -145,7 +226,7 @@ def main():
         print("| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |")
         print("|---|---|---|---|---|---|---|---|---|---|---|")
         for act in range(5):
-            for tm in range(3):
+            for tm in range(7):
                 rs = [r for r in rows if r["prof"] == prof and r["act"] == act and r["torment"] == tm]
                 if rs:
                     print(line("A%d T%d" % (act + 1, tm), cell(rs)))
@@ -155,6 +236,9 @@ def main():
         lock_table(rows, prof)
         fury_table(rows, prof)
         threat_table(rows, prof)
+        screen_table(rows, prof)
+        hero_table(rows, prof)
+    lock_share(rows)
 
 
 main()

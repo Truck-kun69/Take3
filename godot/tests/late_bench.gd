@@ -14,14 +14,14 @@ extends Node
 ## three runs, on High and Medium; each line prints its run's PASS or FAIL. The lines a phone 4x and 5x slower than this
 ## desktop would need for a 16.6 ms frame (LINE_4X_MS, LINE_5X_MS; R57) and, under xvfb, the wall-clock frame (lavapipe
 ## draws on the CPU) are information, not gates.
-## Env LATE_OFF=feature,feature turns Quality features off; LATE_FOES (the supply foes alive), LATE_LIFE (the foes' life
+## Env LATE_SEED=<int> replaces the seed 4207 (the LATE line prints it; tools/late_compare.py runs six); LATE_OFF=feature,feature turns Quality features off; LATE_FOES (the supply foes alive), LATE_LIFE (the foes' life
 ## multiplier), LATE_GEMS, LATE_SURF override the scene; LATE_HIDE=part,... hides view parts; LATE_PARTS=1 also prints
 ## the sim's and the view's costliest parts and times R58's suspects (nearest_target, the overlay's ward scan, view_r).
 ## LATE_KIT=proj swaps the hero's weapons for a projectile build (wisp, totem, bolt, glaive, +2 projectiles), whose shots
 ## re-aim through World.nearest_target while they fly. LATE_OPEN=1 leaves the Lockdown out: the same cap of supply foes,
 ## roles and Hunter pack, but no sealed ring, and the balance harness's Bot walks the hero (kiting, as in a run), so the
 ## foes stand spread and a wisp lives its flight (R60.3 in open ground: the fix round's finding 3).
-const SEED := 4207
+var SEED := int(OS.get_environment("LATE_SEED")) if OS.get_environment("LATE_SEED") != "" else 4207
 const STAGE := 4                        # Act V
 const MINUTE_7 := 420.0
 const WARM_S := 2.0                     # live seconds before the sim is timed: the pack runs in, the Mortars' volleys land
@@ -216,13 +216,13 @@ func _report(w: World, frame_ms: float) -> void:
 		if w.sw.tag[i] == Lockdown.FOE_TAG: in_wave += 1
 		if (w.sw.flags[i] & Swarm.F_HUNTER) != 0: hunters += 1
 	var headless := DisplayServer.get_name() == "headless"
-	print("LATE frame %.1f ms | sim %.2f view %.2f = %.2f ms: %s %.1f%s, %s %.1f, %s %.1f | %s, cap %d: foes %d (wave %d, hunters %d, wardens %d, mortars %d, firebrands %d) lockdown %d berserk %s | projs %d gems %d picks %d fx %d teles %d texts %d | draws %d tris %dk" % [
+	print("LATE frame %.1f ms | sim %.2f view %.2f = %.2f ms: %s %.1f%s, %s %.1f, %s %.1f | %s, cap %d: foes %d (wave %d, hunters %d, wardens %d, mortars %d, firebrands %d) lockdown %d berserk %s | projs %d gems %d picks %d fx %d teles %d texts %d | draws %d tris %dk | seed %d" % [
 		frame_ms, sim_ms, view_ms, both, "PASS" if both <= GATE_MS else "FAIL", GATE_MS, "" if headless else " (gated headless)",
 		"under" if both <= LINE_4X_MS else "over", LINE_4X_MS, "under" if both <= LINE_5X_MS else "over", LINE_5X_MS,
 		Quality.NAMES[Quality.tier()], cap, w.sw.n, in_wave, hunters, w.role_count(Swarm.F_WARDEN), w.role_count(Swarm.F_MORTAR), w.role_count(Swarm.F_FIREBRAND),
 		w.lockdown.wave if w.lockdown.active else 0, "on" if w.berserk() else "off",
 		w.projs.size(), w.gem_n, w.picks.size(), w.fx.size(), w.teles.size(), w.texts.size(),
-		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0)])
+		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0), SEED])
 	if OS.get_environment("LATE_PARTS") != "":
 		print("LATE sim parts (ms a tick, %d ticks): %s" % [sim_ticks, _top(sim_parts, float(sim_ticks))])
 		print("LATE view parts (ms a frame): %s" % _top(vp, float(FRAMES - 1)))

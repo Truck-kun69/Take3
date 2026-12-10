@@ -5,10 +5,13 @@ extends Node
 ##       profile (fresh, mid) x act 0-4 x torment 0-2 x seed; jobs split over shards (restart-safe: rows already written are skipped)
 ##   godot ... -- res://tests/bal_sim.gd fresh1 <out.jsonl> <shard> <nshards> <seed0> <nseeds>
 ##       a first run, many seeds: fresh profile, Act I, Normal
+##   godot ... -- res://tests/bal_sim.gd cell <out.jsonl> <shard> <nshards> <prof fresh|mid> <act 0-4> <torment 0-6> <nseeds> <hero -1..3> <mid.var>
+##       one cell, seeds 0 .. nseeds-1 (the matrix's seed formula; hero -1 rotates sd % 4); restart-safe like matrix
 ##   godot ... -- res://tests/bal_sim.gd one <out.jsonl> <act> <torment> <hero> <seed> [profile.var]
 ## Rows carry `onscreen` (live foes inside the visible area, one sample per sim second from t >= 180), `onscreen_low_s`
 ## (longest run of consecutive samples under ONSCREEN_LOW foes after t >= 240) and `foe_cap` (w.foe_cap() at t = 0: 0.11.8's
 ## cap, which World keeps until PACK_T); `foe_cap_late` is w.foe_cap() at the first onscreen sample (the cap from PACK_T on).
+## `lock` (0.13) is the Lockdown state at each onscreen sample (same index): 0 none, 1 w.lockdown.active, 2 calm > 0.
 ## `near` (live foes within w.view_r of the hero) is sampled beside `onscreen`, at the same moments; `threats` is
 ## World.metrics.threats: roles given (warden, mortar, firebrand), Hunter packs (hunter), Mortar volleys (volley),
 ## burning lines (line) and seals (seal). `lockdown` is the run's Lockdowns (World.lockdown, R34): started, cleared,
@@ -31,7 +34,7 @@ func _ready() -> void:
 	sv.data = sv.defaults()
 	sv.data.options.sound = false
 	Quality.cap_pin = Quality.CAP_LIMIT[2]       # R10: the High and Medium limit, whatever this machine's tier
-	var prof_arg := 6 if String(a[1]) == "matrix" else 7 if String(a[1]) == "one" else -1
+	var prof_arg := 6 if String(a[1]) == "matrix" else 7 if String(a[1]) == "one" else 10 if String(a[1]) == "cell" else -1
 	if prof_arg > 0 and a.size() > prof_arg and not FileAccess.file_exists(String(a[prof_arg])):
 		printerr("bal_sim: profile not found: ", a[prof_arg])
 		get_tree().quit(1)
@@ -39,6 +42,7 @@ func _ready() -> void:
 	match String(a[1]):
 		"matrix": _matrix(a)
 		"fresh1": _fresh1(a)
+		"cell": _cell(a)
 		"one":
 			if a.size() > 7: sv.data = load_prof(a[7])
 			var r := play({"mode": "campaign", "stage": int(a[3]), "torment": int(a[4]), "hero": int(a[5]), "seed": int(a[6])}, 1.0, 900.0, 0.0)
@@ -99,7 +103,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	_r = {"act": int(cfg.stage), "torment": w.torment, "hero": int(cfg.hero), "seed": sd, "skill": skill,
 		"boss_t": -1.0, "boss_lvl": -1, "boss_end": -1.0, "evo_t": -1.0, "evo_lvl": -1, "w5_t": -1.0, "w5_lvl": -1,
 		"lv_t": [], "item_t": [], "snaps": [], "keydeals": 0, "lv10_t": -1.0,
-		"onscreen": [], "near": [], "onscreen_low_s": 0.0, "foe_cap": w.foe_cap()}
+		"onscreen": [], "lock": [], "near": [], "onscreen_low_s": 0.0, "foe_cap": w.foe_cap()}
 	w.moment.connect(_on_moment)
 	var dt := 1.0 / 60.0
 	var next_snap := 60.0
@@ -123,6 +127,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 			if not _r.has("foe_cap_late"): _r.foe_cap_late = w.foe_cap()
 			(_r.onscreen as Array).append(on)
 			(_r.near as Array).append(count_near(w))
+			(_r.lock as Array).append(1 if w.lockdown.active else 2 if w.lockdown.calm > 0.0 else 0)
 			if w.t >= ONSCREEN_LOW_FROM:
 				low_run = low_run + 1 if on < ONSCREEN_LOW else 0
 				_r.onscreen_low_s = maxf(float(_r.onscreen_low_s), float(low_run))
@@ -180,18 +185,7 @@ func _matrix(a: PackedStringArray) -> void:
 					jobs.append([prof, act, tm, sd])
 	# a restart skips the jobs already written by any shard; from seed 1 a fresh profile plays Acts I-II only (in seed 0
 	# it died inside 200 s in every later act and tier)
-	var done := {}
-	for f in DirAccess.get_files_at(out.get_base_dir()):
-		if not f.ends_with(".jsonl"): continue
-		var fa := FileAccess.open(out.get_base_dir().path_join(f), FileAccess.READ)
-		while not fa.eof_reached():
-			var ln := fa.get_line()
-			if ln == "": continue
-			var js := JSON.new()
-			if js.parse(ln) != OK or not (js.data is Dictionary): continue      # a half-written last line from a killed shard
-			var o: Dictionary = js.data
-			done["%s|%d|%d|%d" % [o.prof, int(o.act), int(o.torment), int(o.mseed)]] = true
-		fa.close()
+	var done := _done_keys(out)
 	var todo: Array = []
 	for J in jobs:
 		if done.has("%s|%d|%d|%d" % [J[0], J[1], J[2], J[3]]): continue
@@ -211,6 +205,46 @@ func _matrix(a: PackedStringArray) -> void:
 		r.erase("snaps"); r.erase("item_t")
 		r.prof = J[0]
 		r.mseed = int(J[3])
+		_emit(out, r)
+
+## The jobs already written by any shard in out's directory, keyed "prof|act|torment|mseed".
+func _done_keys(out: String) -> Dictionary:
+	var done := {}
+	for f in DirAccess.get_files_at(out.get_base_dir()):
+		if not f.ends_with(".jsonl"): continue
+		var fa := FileAccess.open(out.get_base_dir().path_join(f), FileAccess.READ)
+		while not fa.eof_reached():
+			var ln := fa.get_line()
+			if ln == "": continue
+			var js := JSON.new()
+			if js.parse(ln) != OK or not (js.data is Dictionary): continue      # a half-written last line from a killed shard
+			var o: Dictionary = js.data
+			done["%s|%d|%d|%d" % [o.prof, int(o.act), int(o.torment), int(o.mseed)]] = true
+		fa.close()
+	return done
+
+# ================================================================= one cell: profile x act x torment, seeds 0 .. nseeds-1
+func _cell(a: PackedStringArray) -> void:
+	var out := String(a[2])
+	var shard := int(a[3])
+	var nsh := int(a[4])
+	var prof := String(a[5])
+	var act := int(a[6])
+	var tm := int(a[7])
+	var hero_arg := int(a[9])
+	var mid := load_prof(String(a[10]))
+	var done := _done_keys(out)
+	for sd in int(a[8]):
+		if sd % nsh != shard or done.has("%s|%d|%d|%d" % [prof, act, tm, sd]): continue
+		sv.data = sv.defaults() if prof == "fresh" else mid.duplicate(true)
+		sv.data.options.sound = false
+		sv.data.nemesis = {}
+		sv.data.prophecy.active = {}
+		var hero := sd % 4 if hero_arg < 0 else hero_arg
+		var r := play({"mode": "campaign", "stage": act, "torment": tm, "hero": hero, "seed": 9000 + 97 * sd + 13 * act + tm}, 1.0, 900.0, 0.0)
+		r.erase("snaps"); r.erase("item_t")
+		r.prof = prof
+		r.mseed = sd
 		_emit(out, r)
 
 # ================================================================= a first run, many seeds: fresh profile, Act I, Normal
