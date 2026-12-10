@@ -9,7 +9,7 @@ checks, the voice checks and the combat render smoke under Xvfb), and only when 
 
 | File | What it is |
 |---|---|
-| `shardfall.apk` | The one build (`com.brokenskies.riftsurvivors`, Vulkan Mobile renderer). the Lite build and the web build were retired in 0.9.9. |
+| `shardfall.apk` | The one build (`com.brokenskies.riftsurvivors`, Vulkan Mobile renderer). The Lite build and the web build were retired in 0.9.9. |
 | `shardfall-release.aab` | The Play Store bundle. Built only when the release key is configured. |
 
 The files are attached to the workflow run as the `brokenskies-android` artifact for 30 days.

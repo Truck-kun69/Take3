@@ -326,7 +326,7 @@ sky effects and keeps them deterministic.
 
 Chosen from a survey of survivor-likes and ARPGs (Vampire Survivors, Ball x Pit, Deep Rock Galactic:
 Survivor, Brotato, Halls of Torment, Hades, Balatro, Last Epoch, Path of Exile 2) as the ideas that
-build most on systems Shardfall already had.
+build most on systems the game already had.
 
 **Weapon Fusion** (`Content.FUSIONS`, `World.fused`). Once two weapons are evolved and unfused, a gold
 Fusion card can appear at level-up. Both weapons keep firing, deal 25% more damage, carry each

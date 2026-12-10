@@ -1,6 +1,6 @@
 # Voices
 
-Every spoken line in Shardfall lives in one file, `godot/data/voice_manifest.json`: 61 lines for the four
+Every spoken line in the game lives in one file, `godot/data/voice_manifest.json`: 61 lines for the four
 exiles, the narrator and the two bosses, with the ElevenLabs casting for each speaker. The game reads it
 (`VoiceBank`) and so does the generator (`tools/gen_voices.py`). Nothing else holds a line's words: the gate
 fails if a script repeats one. (The story's written half, the act banners, Rift Echoes and bios, lives in

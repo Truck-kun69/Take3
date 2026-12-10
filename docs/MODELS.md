@@ -123,7 +123,7 @@ VRAM-compressed (ETC2/ASTC on phones; `tools/texture_budget.py`).
 ## AI-generated creatures (Tripo or Meshy)
 
 Both services turn a prompt or a concept image into a textured mesh. Both can also auto-rig and
-animate a humanoid through their APIs. The plan for Shardfall's swarm and elites: generate, then
+animate a humanoid through their APIs. The plan for the game's swarm and elites: generate, then
 clean up in this same Blender pipeline (decimate to a budget, rescale, re-orient to +X, retexture
 or tint, add the UV2 limb ids the foe shader animates). The results drop into `godot/models/foes/`.
 
