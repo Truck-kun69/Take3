@@ -9490,6 +9490,19 @@ func _row_line(slots: PackedVector2Array, y0: float) -> Array:
 		if k > 0: gap = minf(gap, xs[k] - xs[k - 1])
 	return [xs.size(), xmax, gap, mean]
 
+## How far q stands inside the convex polygon poly: the least distance to its edges' lines, negative outside.
+func _open_inside(poly: PackedVector2Array, q: Vector2) -> float:
+	var c := Vector2.ZERO
+	for p in poly: c += p / poly.size()
+	var best := INF
+	for i in poly.size():
+		var a := poly[i]
+		var e := poly[(i + 1) % poly.size()] - a
+		var n := Vector2(e.y, -e.x).normalized()
+		if n.dot(a - c) < 0.0: n = -n
+		best = minf(best, (a - q).dot(n))
+	return best
+
 ## Task 3 (0.13 goal 1, "When", "Which packs", "Where"): from EDGE_T in Acts II-V the supply's packs land as rows GATHER_IN inside a
 ## long edge of the open view (the view minus the top HUD row and a bottom thumb band), shrouded behind one rift tear a row,
 ## and lift hold_s() later. The headless 16:9 rectangle's half extents are 557.81 x 313.77.
@@ -9531,26 +9544,74 @@ func _edge_row_tests() -> void:
 		bot[1], wide1[1]])
 	var cen := _row_line(wv.row_slots(5, 12.0, Vector2(1.0, -1.0).normalized()), -165.24)
 	ok(cen[0] == 5 and absf(cen[3] - 165.24) <= 1.0, "the centre: row_slots(5, 12, up-right) centres where the ray meets the line, x %.2f (165.24)" % cen[3])
+	# two ranks (R3): the second stands s nearer the edge only where a whole body stays inside the open view, its centre at least r
+	# inside the open edge. r 12 (s 30) would put its centres on the edge (0 inside), so 80 give the first rank alone; r 8 (s 22)
+	# puts them exactly 8 inside, so 120 give two ranks of floor(1035.62 / 22) + 1 = 48
 	var two := wv.row_slots(80, 12.0, Vector2.UP)
 	var r1 := _row_line(two, -165.24)
 	var r2 := _row_line(two, -195.24)
+	var two8 := wv.row_slots(120, 8.0, Vector2.UP)
+	var r81 := _row_line(two8, -165.24)
+	var r82 := _row_line(two8, -187.24)
 	var two_far := 0.0
-	for q in two: two_far = maxf(two_far, q.length())
-	ok(two.size() == 70 and r1[0] == 35 and r2[0] == 35 and two_far < wv.view_r,
-		"two ranks: row_slots(80, 12, UP) gives %d at -165.24 and %d at -195.24, %d in all (35, 35, 70), the farthest %.0f from the hero, inside view_r %.0f" % [r1[0],
-		r2[0], two.size(), two_far, wv.view_r])
+	for q in two + two8: two_far = maxf(two_far, q.length())
+	ok(two.size() == 35 and r1[0] == 35 and r2[0] == 0 and two8.size() == 96 and r81[0] == 48 and r82[0] == 48 and two_far < wv.view_r,
+		"two ranks (R3): row_slots(80, 12, UP) gives %d at -165.24 and %d on the open edge (35, 0); row_slots(120, 8, UP) gives %d at -165.24 and %d at -187.24 (48, 48); the farthest %.0f from the hero, inside view_r %.0f" % [r1[0],
+		r2[0], r81[0], r82[0], two_far, wv.view_r])
+	var two18 := wv.row_slots(80, 18.0, Vector2.UP)
+	var r18 := _row_line(two18, -165.24)
+	ok(two18.size() == 25 and r18[0] == 25, "R3: row_slots(80, 18, UP) gives the first rank alone: %d slots, %d at -165.24 (floor(1035.62 / 42) + 1 = 25)" % [two18.size(), r18[0]])
+	# a brute-led pack of 80 (Act V near the boss, where 80 picks hold a brute): the first rank stands, the rest lands off screen
+	var wbr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1353})
+	wbr.terrain = null
+	wbr.t = 470.0
+	var b80 := wbr.spawn_row(80, Vector2.UP)
+	var b_r := 0.0
+	var b_sh := 0
+	var b_on := 0
+	for i in wbr.sw.n:
+		b_r = maxf(b_r, float(Content.ENEMIES[wbr.sw.kind[i]].r))
+		if (wbr.sw.flags[i] & Swarm.F_SHROUD) != 0: b_sh += 1
+		elif wbr.on_screen(wbr.sw.pos[i]): b_on += 1
+	ok(b80 == 80 and b_r == 18.0 and b_sh == 25 and b_on == 0 and wbr.tears.size() == 1,
+		"R3: spawn_row(80, UP) led by a brute (r %.0f): %d shrouded in the first rank (25), the other %d off screen (%d on screen)" % [b_r, b_sh, b80 - b_sh, b_on])
+	# review focus 2 (R3): with r 18, in landscape and portrait, from every side and behind a standing row, no slot's centre stands
+	# within r of the open view's edges or past them (the top HUD row, the bottom thumb band, the portrait sides)
+	var rf_n := 0
+	var rf_in := INF
+	for hv in [[557.81, 313.77], [313.77, 557.81]]:
+		var wrf := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1354})
+		wrf.terrain = null
+		wrf.set_view(_poly(hv[0], hv[1]))
+		for sweep in 2:
+			for k in 8:
+				for q in wrf.row_slots(80, 18.0, Vector2.from_angle(TAU * k / 8.0)):
+					rf_n += 1
+					rf_in = minf(rf_in, _open_inside(wrf.open_poly, q))
+			for k in 4: wrf.spawn_row(14, Vector2.from_angle(TAU * k / 4.0 + 0.3))      # standing rows: the next pass meets them
+	ok(rf_n > 0 and rf_in >= 18.0 - 0.01,
+		"R3: %d slots of r 18 in landscape and portrait, every centre at least r inside the open view (%.2f at the nearest)" % [rf_n, rf_in])
 
-	# ---- a standing row: the next row's slots keep s from its members (here all in the second rank, right behind it)
+	# ---- a standing row (grunts at t 0: r 11, s 28, x -126 .. 126 at y -165.24): the next row's slots keep s from its members.
+	# r 12 over it: every first-rank slot is taken and its second rank would not fit (R3), so none; shifted up-right, the free
+	# half of the first rank stands; r 8 (s 22): the second rank fits, right behind it
 	var wsr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1341})
 	wsr.terrain = null
 	var first := wsr.spawn_row(10, Vector2.UP)
 	var offs := _shroud_offs(wsr)
 	var again := wsr.row_slots(10, 12.0, Vector2.UP)
+	var aside := wsr.row_slots(10, 12.0, Vector2(1.0, -1.0).normalized())
+	var behind := wsr.row_slots(10, 8.0, Vector2.UP)
 	var clear := INF
-	for q in again:
+	var clear8 := INF
+	for q in again + aside:
 		for o in offs: clear = minf(clear, q.distance_to(o))
-	ok(first == 10 and offs.size() == 10 and again.size() == 10 and clear >= 30.0 - 0.01,
-		"a standing row of %d: row_slots(10, 12, UP) gives %d slots, none within 30 of its members (%.2f at the nearest)" % [offs.size(), again.size(), clear])
+	for q in behind:
+		for o in offs: clear8 = minf(clear8, q.distance_to(o))
+	ok(first == 10 and offs.size() == 10 and again.size() == 0 and aside.size() == 5 and clear >= 30.0 - 0.01 and behind.size() == 10
+		and _row_line(behind, -187.24)[0] == 10 and clear8 >= 22.0 - 0.01,
+		"a standing row of %d: row_slots(10, 12, UP) gives %d slots, up-right %d, none within 30 of its members (%.2f at the nearest); r 8 gives %d behind it, %.2f from it at the nearest" % [offs.size(),
+		again.size(), aside.size(), clear, behind.size(), clear8])
 
 	# ---- review focus 2: portrait uses the left and right edges, never the bottom thumb band; a narrow window lands off screen
 	var wp := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1342})
@@ -9640,7 +9701,7 @@ func _edge_row_tests() -> void:
 	# (past view_r + 280) never takes one
 	var wrd := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1345})
 	wrd.terrain = null
-	var m80 := wrd.spawn_row(80, Vector2.UP)                  # grunts at t 0: r 11, s 28, two ranks of floor(1035.62 / 28) + 1 = 37
+	var m80 := wrd.spawn_row(80, Vector2.UP)                  # grunts at t 0: r 11, s 28: one rank of floor(1035.62 / 28) + 1 = 37 (R3: no second)
 	var sh80 := _shroud_offs(wrd).size()
 	var out80 := 0
 	for i in wrd.sw.n:
@@ -9655,8 +9716,8 @@ func _edge_row_tests() -> void:
 		_edge_tick(wrd)
 		for i in wrd.sw.n:
 			if (wrd.sw.flags[i] & Swarm.F_SHROUD) != 0: ride_dev = maxf(ride_dev, wrd.sw.pos[i].distance_to(wrd.pp + wrd.sw.off[i]))
-	ok(m80 == 80 and sh80 == 74 and out80 == 6 and m14 == 14 and ride_offs.size() == 88 and ride_far < wrd.view_r and ride_dev <= 0.5 and _shroud_offs(wrd).size() == 88,
-		"the rows ride: %d + 14 shrouded (74 + 14; the %d with no slot off screen), the farthest %.0f from the hero (view_r %.0f), %.3f off pp + off at most over 200 units" % [sh80,
+	ok(m80 == 80 and sh80 == 37 and out80 == 43 and m14 == 14 and ride_offs.size() == 51 and ride_far < wrd.view_r and ride_dev <= 0.5 and _shroud_offs(wrd).size() == 51,
+		"the rows ride: %d + 14 shrouded (37 + 14; the %d with no slot off screen), the farthest %.0f from the hero (view_r %.0f), %.3f off pp + off at most over 200 units" % [sh80,
 		out80, ride_far, wrd.view_r, ride_dev])
 
 	# ---- when: Acts II-V of campaign, Daily and atlas runs, from EDGE_T until the boss
@@ -9692,6 +9753,7 @@ func _edge_row_tests() -> void:
 		wsu._step_supply(DT)
 		var floor_tears := wsu.tears.size()
 		wsu.director.phase = Director.Phase.RELAX            # the floor rests: the rate path alone
+		wsu.front_dir = -wsu.front_dir                       # from the other side, clear of the floor's standing row
 		wsu._pack_next = 10
 		wsu.spawn_acc = 10.0
 		var p0 := wsu.supply_pack_foes
@@ -9710,7 +9772,7 @@ func _edge_row_tests() -> void:
 	var c4 := wcap.spawn_row(10, Vector2.UP)
 	var n_cap := wcap.sw.n
 	var c0 := wcap.spawn_row(10, Vector2.UP)
-	var c10 := wcap.spawn_row(10, Vector2.UP, 1.5, false)
+	var c10 := wcap.spawn_row(10, Vector2.DOWN, 1.5, false)         # the clear bottom edge: all 10 have a slot
 	if wcap.tears.size() != 2:
 		ok(false, "at the cap: a partial row and an uncapped row make two tears (%d)" % wcap.tears.size())
 	else:

@@ -1143,7 +1143,9 @@ func spawn_row(size: int, dir: Vector2, hold: float = -1.0, capped: bool = true)
 ##    length L, centred where the ray from the hero along dir meets the line (the line's end on dir's side when it misses),
 ##    then shifted to fit.
 ##  - A slot nearer than s to a standing shrouded member is skipped. What is skipped or does not fit stands in a second rank,
-##    s nearer the edge, by the same rules; whatever still does not fit is left out.
+##    s nearer the edge, by the same rules, but only where a member's whole body stays inside the open view: its centre at
+##    least r inside the edge (R3: never into the top HUD row or the bottom thumb band; with GATHER_IN 30 only bodies of r 8 or
+##    less have one). Whatever still does not fit is left out.
 ##  - Any slot nearer the hero than HERO_CLEAR (a narrow window) empties the result.
 ## Every slot lies inside the view, within view_r of the hero, so the far-ring recycle (_step_foes, past view_r + 280) never
 ## takes a shrouded member.
@@ -1166,7 +1168,9 @@ func row_slots(n: int, r: float, dir: Vector2) -> PackedVector2Array:
 	var left := n
 	for rank in 2:
 		if left <= 0: break
-		var o := A - no * (GATHER_IN - s * rank)            # a point of this rank's line
+		var depth := GATHER_IN - s * rank                   # how far inside the open edge this rank's centres stand
+		if rank > 0 and depth < r: break                    # R3: a second rank only where a whole body stays inside the open view
+		var o := A - no * depth                             # a point of this rank's line
 		var ta := _line_hit(o, u, P[(e + 3) % 4], A)        # where it meets the open view's side at A, and the side at B
 		var tb := _line_hit(o, u, B, P[(e + 2) % 4])
 		var lo := ta + ROW_CORNER
