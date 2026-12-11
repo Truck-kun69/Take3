@@ -12,6 +12,8 @@ const SEG := 20.0              # about one jag every SEG units along the strip
 const JAG := 6.0               # how far a jag leaves the line, each side
 const LIFT_Y := 2.0            # above the ground, clear of its z-fight
 const FLASH_CALM := 0.3        # Reduce flashing: the flash is at most this share of full
+const FLASH_MAX_A := 0.6       # the flash's own opacity at its peak: a violet-white wash, never a white slab
+const FLASH_COL := Color(0.78, 0.62, 1.0)
 
 var strips := 0                # tears drawn by the last update
 var _im := ImmediateMesh.new()
@@ -37,6 +39,15 @@ static func flash_alpha(phase_y: float, reduce: bool) -> float:
 	if phase_y < 0.0 or phase_y >= 1.0: return 0.0
 	var a := 1.0 - phase_y * phase_y
 	return a * (FLASH_CALM if reduce else 1.0)
+
+## The flash laid over the strip at `flash` (flash_alpha's value): a violet-white at most FLASH_MAX_A opaque.
+static func flash_color(flash: float) -> Color:
+	return Color(FLASH_COL, FLASH_MAX_A * flash)
+
+## A strip's half width at a point: its taper (0..1 along it), how far it has opened and how far it has shut. The lift
+## itself adds nothing: the flash does not widen it.
+static func half_width(taper: float, open: float, shut: float) -> float:
+	return HALF_W * taper * open * shut
 
 ## Rebuilds the strips for every tear of `w`, positioned like the foes they hold (the hero as the view draws it, plus the offset).
 func update(w: World, view: WorldView3D) -> void:
@@ -78,14 +89,16 @@ func _strip(tr: World.Tear, ph: Vector2, view: WorldView3D, lifted: bool, reduce
 		var along := (f - 0.5) * open                           # opens from the middle outward
 		var taper := sin(PI * f)                                # pointed ends
 		var jag := (_hash(float(s) + seed) - 0.5) * 2.0 * JAG * open
-		var hw := HALF_W * taper * open * shut * (1.0 + 0.5 * flash)
+		var hw := half_width(taper, open, shut)
 		var c := a.lerp(b, 0.5) + u * along * len + nrm * jag
 		var cur: Array = []
 		for r in 5:
 			var p := c + nrm * rows[r] * hw
 			var col := cols[r]
-			if flash > 0.0:
-				col = col.lerp(Color(0.95, 0.85, 1.0, minf(1.0, col.a + 0.5)), flash)
+			if flash > 0.0 and col.a > 0.0:
+				var ov := flash_color(flash)
+				col = Color(col.r, col.g, col.b).lerp(ov, ov.a)
+				col.a = minf(1.0, maxf(cols[r].a * (1.0 - 0.5 * ov.a), ov.a))
 			col.a *= clampf(open * 1.4, 0.0, 1.0)
 			cur.append([Vector3(p.x, view.stand_y(p) + LIFT_Y, p.y), col])
 		if s > 0:

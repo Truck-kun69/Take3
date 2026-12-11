@@ -228,11 +228,11 @@ void fragment() {
 	}
 	em += crust;
 	// a status takes the act's rim: the two were added, and Act I's moon-cyan over Bleed's red read pastel pink
-	if (!corpse && v_custom.z < 0.5) em += rim_col * fres * rim_k;
+	if (!corpse && v_custom.z < 0.5 && !shroud) em += rim_col * fres * rim_k;      // a shrouded foe keeps only its violet edge
 	if (elite) em += vec3(1.0, 0.75, 0.25) * fres * 1.4;
 	if (exile) em += vec3(1.0, 0.45, 0.15) * fres * 3.0;
 	if (ally) { base *= 0.4; em += vec3(0.6, 0.45, 1.0) * (0.6 + fres * 2.0); }
-	if (shroud) { base *= 0.35; em += vec3(0.5, 0.25, 0.95) * (0.06 + fres * 2.0); }
+	if (shroud) { base *= 0.3; em += vec3(0.45, 0.2, 0.9) * fres * fres * 1.6; }     // darkened; the violet rim hugs the silhouette only
 	float fl = clamp(v_custom.y * 10.0, 0.0, 1.0);
 	// short, curved hit pop in one flat warm tone (it used to be base x2, which amplified every facet and
 	// noise detail into bright dots; a hammered crowd read as confetti; found by bisecting the shader). Squared, not

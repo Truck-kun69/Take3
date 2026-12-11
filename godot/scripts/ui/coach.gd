@@ -30,6 +30,7 @@ const STEPS := {
 const LOOT_AUTO := "Better gear equips itself. See every find in Pause > Gear."
 const ORDER := ["move", "fight", "goal", "shards", "roll", "flask", "flask2", "jump", "ult", "loot", "gate", "execute", "fury", "lockdown"]
 const CONTEXT := ["flask", "gate", "ult", "flask2", "loot", "execute", "fury", "lockdown", "tear"]  # these wait for their moment, and take the stage when it comes
+const TEAR := "tear"                               # taught once, at a profile's first tear, whatever its drill progress (not in ORDER)
 const LEVELUP := "levelup"                         # taught on the level-up page (Screens.show_levelup; main's "pick")
 const SHOW_MAX := 12.0
 const SNOOZE := 25.0
@@ -46,7 +47,7 @@ static func walk_order() -> Array:
 
 ## Every step the coach teaches, the level-up page's included.
 static func all_steps() -> Array:
-	return ORDER + [LEVELUP]
+	return ORDER + [LEVELUP, TEAR]
 
 static func wants(d: Dictionary, id: String) -> bool:
 	var T: Dictionary = d.get("tutorial", {})
@@ -196,12 +197,13 @@ func tick(dt: float) -> void:
 	if active != "":
 		if _fits: shown_t += dt                            # a tip waiting for room in the band is not yet being read
 		if _done(active):
+			var done_id := active
 			mark(d, active)
 			active = ""
 			done_flash = 0.6
 			gap = GAP
 			_show_panel("")
-			if remaining(d).filter(func(id): return id != LEVELUP).is_empty():
+			if ORDER.has(done_id) and remaining(d).filter(func(id): return id != LEVELUP and id != TEAR).is_empty():
 				w.banner.emit("Drills done", "Captain Brask: “You will do. Find me at the Camp if you forget.”", Color(String(CampPages.NPCS.brask.col)))
 			return
 		if shown_t > SHOW_MAX:

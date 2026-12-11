@@ -7026,7 +7026,7 @@ func _coach_tests() -> void:
 	w.banner.connect(func(t, _s, _c): banners.append(t))
 	c.tick(Coach.INFO_T + 0.1)
 	ok((d.tutorial.done as Array).has("loot") and banners.has("Drills done"), "and with the drills done, Brask says so")
-	ok(Coach.remaining(d) == [Coach.LEVELUP], "only the level-up page's lesson is left")
+	ok(Coach.remaining(d) == [Coach.LEVELUP, Coach.TEAR], "only the level-up page's lesson and the tear tip (waiting for its first tear) are left")
 	c.unbind()
 	c.free()
 	Save.data = keep
@@ -9522,6 +9522,20 @@ func _edge_view_tests() -> void:
 		and TearStrips.flash_alpha(-1.0, false) == 0.0 and TearStrips.flash_alpha(1.0, false) == 0.0,
 		"the lift flash: full at the lift, gone when closed, at most 0.3 of full with Reduce flashing (%.2f)" % half)
 
+	# ---- fix round 1: the flash is a partial violet-white wash with no widening; the shroud darkens
+	var fc_full := TearStrips.flash_color(TearStrips.flash_alpha(0.0, false))
+	var fc_calm := TearStrips.flash_color(TearStrips.flash_alpha(0.0, true))
+	ok(fc_full.a <= 0.6 + 1.0e-6 and fc_full.a > 0.0 and fc_calm.a <= 0.3 * fc_full.a + 1.0e-6 and fc_full.b > fc_full.r and fc_full.r < 0.9,
+		"the lift flash at the lift tick: violet-white, alpha %.2f (at most 0.6), %.2f with Reduce flashing" % [fc_full.a, fc_calm.a])
+	ok(is_equal_approx(TearStrips.half_width(1.0, 1.0, 1.0 - 0.0), TearStrips.half_width(1.0, 1.0, 1.0)) and TearStrips.half_width(1.0, 1.0, 1.0) == TearStrips.HALF_W
+		and TearStrips.half_width(1.0, 1.0, 0.5) < TearStrips.HALF_W, "no width boost at the lift tick (half width %.1f = the open one); it narrows as it closes" % TearStrips.half_width(1.0, 1.0, 1.0))
+	var fsh := FileAccess.get_file_as_string("res://shaders/3d/foe.gdshader")
+	var si := fsh.find("if (shroud) {")
+	var sline := fsh.substr(si, fsh.find("\n", si) - si) if si >= 0 else ""
+	var kf := sline.substr(sline.find("base *= ") + 8, 4).to_float() if sline.contains("base *= ") else 1.0
+	ok(si >= 0 and kf <= 0.35 and fsh.contains("&& !shroud) em += rim_col") and not sline.contains("0.06"),
+		"foe.gdshader: a shrouded foe's base is x%.2f, the act rim skips it and the violet rim is edge-only (fresnel squared)" % kf)
+
 	# ---- the coach
 	ok(Coach.STEPS.has("tear") and Coach.CONTEXT.has("tear") and not Coach.ORDER.has("tear")
 		and Coach.STEPS.tear.touch == "Foes gather in rift tears at the edge. They charge when the tear closes."
@@ -9564,6 +9578,34 @@ func _edge_view_tests() -> void:
 	ok(c._fits and absf(c.shown_t - 1.0) < 1.0e-4 and c._panel.visible, "M4: turned portrait, a waiting tip fits again and its shown_t runs (%.2f)" % c.shown_t)
 	c.unbind()
 	sv.queue_free()
+	# a profile that finished the whole drill still gets the tear tip once, and nothing else; one that has seen it gets no coach
+	Save.data = Save.defaults()
+	var dd: Dictionary = Save.data
+	for id in Coach.ORDER: Coach.mark(dd, id)
+	Coach.mark(dd, Coach.LEVELUP)
+	var cfg := {"mode": "campaign", "stage": 4}
+	var wd := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1401})
+	wd.terrain = null
+	wd.t = 320.0
+	var cd := Coach.new()
+	cd.bind(wd, null)
+	var shows := {}
+	var started := Coach.active_for(cfg, dd)
+	for k in 40:
+		cd.tick(0.5)
+		if cd.active != "": shows[cd.active] = true
+	ok(started and shows.is_empty(), "a finished drill with no tear seen: the coach starts, and shows nothing before a tear")
+	wd.spawn_row(10, Vector2.UP)
+	for k in 12:
+		cd.tick(0.5)
+		if cd.active != "": shows[cd.active] = true
+	ok(shows.keys() == ["tear"] and cd.active == "tear", "...then exactly the tear tip at the first tear (%s)" % str(shows.keys()))
+	cd.unbind()
+	cd.free()
+	Coach.mark(dd, "tear")
+	ok(not Coach.active_for(cfg, dd) and Coach.remaining(dd).is_empty(), "every step and the tear tip done: the coach does not start")
+	var dn := Save.defaults()
+	ok(not (Coach.ORDER.has("tear")) and Coach.remaining(dn).has("tear"), "a new profile's drill order is unchanged (tear stays out of ORDER)")
 	Save.data = keep
 
 	# ---- How to play
