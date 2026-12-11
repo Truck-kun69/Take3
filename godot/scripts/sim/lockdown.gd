@@ -3,7 +3,7 @@ extends RefCounted
 ## A Lockdown (spec C): twice an act between the second Rift Champion and the boss (World.lockdown_times(): Act I once,
 ## at 6:30), campaign (the Daily Rift too) and atlas only, the rift seals a ring around the hero, drawn as shard crystals
 ## (WorldView3D) over a harmless ring telegraph tagged TAG. Inside it come three waves: a pack, a pack with a Warden
-## (World.make_warden, R7), a pack with a mini-champion (an elite brute, life x MINI_HP, that slams). 0.13 goal 2: a wave
+## (World.make_warden, R7), a pack with a mini-champion (an elite brute, life x MINI_HP, that slams in Acts II-V). 0.13 goal 2: a wave
 ## streams in from breaches (_next_wave, _stream). The next wave comes when the last one's stream has ended and its foes
 ## (tagged FOE_TAG in Swarm.tag) are dead. Crossing the ring puts the hero back inside on walkable ground and
 ## stings. Clearing the third wave breaks the seal: a chest (one item, RARE, or in Acts III-V LEGENDARY one time in four),
@@ -47,9 +47,9 @@ const BREACH_SEP := 100.0           # degrees
 const BREACH_LEN := 80.0            # a breach's tear; its foes step out within half of it of the breach point
 const WARN_T := 1.0
 const STREAM_T := 10.0
-## Wave 3's mini-champion slams every SLAM_GAP s while it lives: a SLAM_R circle shown SLAM_ARM s, hitting as the act's brute
-## x SLAM_K. The telegraph carries the brute's base damage x SLAM_K, unscaled: its bite scales it once (World.hurt_player), as
-## every telegraph's (R10).
+## In Acts II-V wave 3's mini-champion slams every SLAM_GAP s while it lives: a SLAM_R circle shown SLAM_ARM s, hitting as the
+## act's brute x SLAM_K. The telegraph carries the brute's base damage x SLAM_K, unscaled: its bite scales it once
+## (World.hurt_player), as every telegraph's (R10). Not in Act I, whose Lockdown gains nothing (R11).
 const SLAM_R := 110.0
 const SLAM_ARM := 1.0
 const SLAM_GAP := Vector2(6.0, 8.0)
@@ -321,7 +321,8 @@ func _stream(w: World, dt: float) -> void:
 ## The wave's k-th foe steps out of breach k % n: on the circle at r - SPAWN_IN within BREACH_LEN / 2 of arc of the breach's
 ## bearing, walked in to walkable ground (_inner; the breach point itself if that ends farther off), through the normal supply
 ## so the act's mix and its roles apply; limited by the swarm's capacity only, never by World.foe_cap() (an empty wave would
-## clear at once). Wave 2's Warden is the foe at total / 2; wave 3's mini-champion comes last, its first slam SLAM_GAP s on.
+## clear at once). Wave 2's Warden is the foe at total / 2; wave 3's mini-champion comes last, its first slam SLAM_GAP s on
+## (Acts II-V only, R11).
 func _step_out(w: World, k: int) -> void:
 	var bp := breaches[k % breaches.size()] if not breaches.is_empty() else center
 	var rr := r - SPAWN_IN
@@ -334,7 +335,7 @@ func _step_out(w: World, k: int) -> void:
 		if i >= 0 and (w.sw.flags[i] & Swarm.F_WARDEN) == 0: w.make_warden(i)
 	elif wave == 3 and k == _total - 1:                  # the mini-champion: spawn_foe's elite path, life x MINI_HP
 		i = w.spawn_foe(Content.E.BRUTE, p, 1, 0, MINI_HP)
-		if i >= 0:
+		if i >= 0 and w.stage >= 1:                      # R11: no slam in Act I
 			_mini = w.sw.uid[i]
 			_slam_t = w.rng.randf_range(SLAM_GAP.x, SLAM_GAP.y)
 	else:
@@ -344,7 +345,8 @@ func _step_out(w: World, k: int) -> void:
 	_uids.append(w.sw.uid[i])
 	w._burst(w.sw.pos[i], Content.WARN, 4, 90.0)
 
-## Wave 3's mini-champion, while it lives and the Lockdown runs: a slam every SLAM_GAP s, a SLAM_R circle where it stands.
+## Wave 3's mini-champion in Acts II-V (_step_out), while it lives and the Lockdown runs: a slam every SLAM_GAP s, a SLAM_R
+## circle where it stands.
 func _slam(w: World, dt: float) -> void:
 	if _mini < 0:
 		return

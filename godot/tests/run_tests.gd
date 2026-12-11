@@ -10429,6 +10429,33 @@ func _breach_tests() -> void:
 	ok(armour == 0.0 and absf(lost - want_bite) <= want_bite * 1.0e-4,
 		"a slam's bite on a hero with no armour takes %.2f: 2 x 12 x dmg_mult() = %.2f (scaled once, as a brute's hit)" % [lost, want_bite])
 
+	# ---- R11: no slam in Act I (its Lockdown gains nothing): wave 3's mini-champion still comes last, alive 24 s it makes no "slam"
+	var w1s := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1421}, 390.0)
+	w1s.weapons.clear()
+	w1s.lockdown.start(w1s)
+	for k in 2:
+		_stream_out(w1s)
+		_kill_wave(w1s)
+		w1s.lockdown.step(w1s, DT)
+	var s1s := {}
+	_breach_run(w1s, 661, w1s.t, s1s)                              # wave 3's stream, its mini-champion last
+	var last1: Dictionary = _seen_list(s1s)[-1] if not s1s.is_empty() else {}
+	var mini1 := -1
+	for i in _tagged(w1s):
+		if (w1s.sw.flags[i] & Swarm.F_ELITE) != 0 and w1s.sw.kind[i] == Content.E.BRUTE: mini1 = w1s.sw.uid[i]
+	for i in _tagged(w1s):
+		if w1s.sw.uid[i] != mini1: w1s.hit(i, 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
+	w1s._reap()
+	var teles1 := w1s.teles.size()
+	var t1s := w1s.t
+	while w1s.t < t1s + 24.0 - 1.0e-6 and w1s.lockdown.active:
+		w1s.t += DT
+		w1s.lockdown.step(w1s, DT)
+	var slams1 := w1s.teles.slice(teles1).filter(func(z): return z.tag == Lockdown.SLAM_TAG).size()
+	ok(w1s.lockdown.wave == 3 and s1s.size() == 79 and (int(last1.get("flags", 0)) & Swarm.F_ELITE) != 0 and int(last1.get("kind", -1)) == Content.E.BRUTE
+		and mini1 >= 0 and w1s.sw.index_of(mini1) >= 0 and w1s.lockdown.active and slams1 == 0,
+		"R11: an Act I wave 3 (%d foes) still ends with the elite mini-champion; alive 24 s it makes %d \"slam\" telegraphs (0)" % [s1s.size(), slams1])
+
 	# ---- the next wave waits: each foe killed as it comes, wave stays 1 until the stream ends (11 s), then wave 2 opens
 	var wn := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1412}, 330.0)
 	wn.lockdown.start(wn)
