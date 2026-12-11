@@ -1068,9 +1068,13 @@ func spawn_pack(size: int, dir: Vector2) -> int:
 ## One pack member around the point just past the screen edge along d (within +-60 units): of kind k, or of a _pick_type()
 ## drawn after the point, as spawn_pack always drew it. Its index, or -1 when the point stays on screen or the swarm is full.
 func _pack_offscreen(d: Vector2, k: int = -1) -> int:
-	var p := offscreen_point(d, 30.0, Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0)))
+	var p := _pack_point(d)
 	if on_screen(p): return -1
 	return _supply_foe(k if k >= 0 else _pick_type(), p)
+
+## A pack member's spot just past the screen edge along d, jittered within +-60 units (it may still be on screen: a lake).
+func _pack_point(d: Vector2) -> Vector2:
+	return offscreen_point(d, 30.0, Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0)))
 
 ## Rows at the open edge: Acts II-V (stage >= 1) of campaign (the Daily Rift too) and atlas runs, from EDGE_T until the boss.
 func edge_rows_on() -> bool:
@@ -1082,9 +1086,11 @@ func rows_now() -> bool:
 
 ## A pack of up to `size` supply foes as a row on the open view's edge on dir's side (row_slots): each member stands shrouded at
 ## its slot (Swarm.shroud) under one Tear that lifts `hold` s from now (hold_s() when hold < 0). The kinds come from _pick_type
-## and the largest radius spaces the row. A member with no slot takes spawn_pack's off-screen path. Capped, it never goes past
-## foe_cap(); uncapped, only the swarm's capacity stops it. The tear spans only the members that came, plus r. Adds the
-## shrouded members to metrics.row_foes. Returns the count spawned.
+## and the largest radius spaces the row. A member with no slot takes spawn_pack's off-screen path. A mirrored-season elite's
+## twin (spawn_foe) joins the row like a member: the next free slot, else off screen (never on screen unshrouded). Capped, it
+## never goes past foe_cap() (a twin counts toward it, as everywhere); uncapped, only the swarm's capacity stops it. The tear
+## spans only the members that came, plus r. Adds the shrouded members to metrics.row_foes. Returns the count spawned (twins
+## not counted, as in spawn_pack).
 func spawn_row(size: int, dir: Vector2, hold: float = -1.0, capped: bool = true) -> int:
 	var d := dir.normalized()
 	if d == Vector2.ZERO: d = Vector2.RIGHT
@@ -1096,34 +1102,52 @@ func spawn_row(size: int, dir: Vector2, hold: float = -1.0, capped: bool = true)
 		kinds.append(_pick_type())
 		r = maxf(r, float(Content.ENEMIES[kinds[k]].r))
 	var slots := row_slots(m, r, d)
-	var u := Vector2.RIGHT                                  # along the row's edge; the tear's ends are measured on it
-	if not slots.is_empty():
-		var e := _row_edge(d)
-		u = (open_poly[(e + 1) % 4] - open_poly[e]).normalized()
-	var nu := u.orthogonal()
-	var lo := INF
-	var hi := -INF
-	var c_lo := INF
-	var c_hi := -INF
+	var next := 0                                           # the next free slot
+	var stood := PackedVector2Array()                       # the slots taken
 	var uids := PackedInt32Array()
 	var made := 0
 	for k in m:
 		if (capped and sw.n >= foe_cap()) or sw.full(): break
-		if k >= slots.size():
-			if _pack_offscreen(d, kinds[k]) >= 0: made += 1
+		var n0 := sw.n
+		if next < slots.size():
+			var i := _supply_foe(kinds[k], pp + slots[next])
+			if i < 0: continue
+			sw.set_pos(i, pp + slots[next])
+			sw.shroud(i, slots[next])
+			stood.append(slots[next])
+			uids.append(sw.uid[i])
+			next += 1
+		elif _pack_offscreen(d, kinds[k]) < 0:
 			continue
-		var off := slots[k]
-		var i := _supply_foe(kinds[k], pp + off)
-		if i < 0: continue
-		sw.set_pos(i, pp + off)
-		sw.shroud(i, off)
-		uids.append(sw.uid[i])
-		lo = minf(lo, off.dot(u))
-		hi = maxf(hi, off.dot(u))
-		c_lo = minf(c_lo, off.dot(nu))
-		c_hi = maxf(c_hi, off.dot(nu))
 		made += 1
+		if sw.n > n0 + 1:                                   # spawn_foe added a mirrored-season twin, at index n0 + 1
+			var tw := n0 + 1
+			if next < slots.size():
+				sw.set_pos(tw, pp + slots[next])
+				sw.shroud(tw, slots[next])
+				stood.append(slots[next])
+				uids.append(sw.uid[tw])
+				next += 1
+			elif on_screen(sw.pos[tw]):                     # no free slot and on screen beside its sibling: the off-screen path
+				var q := _pack_point(d)
+				if on_screen(q):
+					sw.remove(tw)                           # the last foe added: nothing swaps into its place
+				else:
+					sw.set_pos(tw, q)
+					sw.prev[tw] = q
 	if not uids.is_empty():
+		var e := _row_edge(d)
+		var u := (open_poly[(e + 1) % 4] - open_poly[e]).normalized()      # along the row's edge; the tear's ends lie on it
+		var nu := u.orthogonal()
+		var lo := INF
+		var hi := -INF
+		var c_lo := INF
+		var c_hi := -INF
+		for off in stood:
+			lo = minf(lo, off.dot(u))
+			hi = maxf(hi, off.dot(u))
+			c_lo = minf(c_lo, off.dot(nu))
+			c_hi = maxf(c_hi, off.dot(nu))
 		var tr := Tear.new()
 		var mid := nu * (c_lo + c_hi) * 0.5                 # between the ranks (on the one rank's line when there is one)
 		tr.a = u * (lo - r) + mid

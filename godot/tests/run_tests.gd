@@ -9869,3 +9869,32 @@ func _edge_row_tests() -> void:
 	ok(h_rows >= 10 and h_near >= World.HERO_CLEAR and h_dev <= 0.5,
 		"a 60 s Act V bot run from t 240: %d rows, the nearest member %.0f from the hero at its landing (>= 140), shrouded members %.3f off pp + off at most" % [h_rows,
 		h_near, h_dev])
+
+	# ---- the mirrored season: an elite member's twin (spawn_foe) joins its row: the next free slot, shrouded and in the tear, else
+	# off screen; no foe a spawn_row makes stands on screen unshrouded. Act V at t 470 with the "elite" mod (x3 elites), rows of 14
+	# from the four sides until the long edges are full, so twins meet both a free slot and none
+	var wmi := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1355, "season": "mirrored"})
+	wmi.terrain = null
+	wmi.t = 470.0
+	wmi.map_mods = ["elite"]
+	var mi_twins := 0
+	var mi_slotted := 0
+	var mi_bad := 0
+	var mi_count := 0
+	for k in 24:
+		var n0 := wmi.sw.n
+		var t0 := wmi.tears.size()
+		var made := wmi.spawn_row(14, Vector2.from_angle(TAU * (k % 4) / 4.0), -1.0, false)
+		var tear_uids := wmi.tears[t0].uids if wmi.tears.size() > t0 else PackedInt32Array()
+		var extra := wmi.sw.n - n0 - made
+		mi_twins += extra
+		for i in range(n0, wmi.sw.n):
+			mi_count += 1
+			var shrouded := (wmi.sw.flags[i] & Swarm.F_SHROUD) != 0
+			if shrouded and not tear_uids.has(wmi.sw.uid[i]): mi_bad += 1
+			if not shrouded and wmi.on_screen(wmi.sw.pos[i]): mi_bad += 1
+			if shrouded and i - n0 >= 1 and wmi.sw.kind[i] == wmi.sw.kind[i - 1] and (wmi.sw.flags[i] & Swarm.F_ELITE) != 0 and wmi.sw.uid[i] == wmi.sw.uid[i - 1] + 1 \
+				and (wmi.sw.flags[i - 1] & Swarm.F_ELITE) != 0 and extra > 0: mi_slotted += 1
+	ok(mi_twins >= 2 and mi_slotted >= 1 and mi_bad == 0,
+		"the mirrored season: 24 rows of 14 made %d foes with %d twins (%d elite pairs standing in a row); every one shrouded and in its row's tear or off screen (%d astray)" % [mi_count,
+		mi_twins, mi_slotted, mi_bad])
