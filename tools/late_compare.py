@@ -10,6 +10,7 @@ Both checkouts need late_bench's LATE_SEED. Plain stdlib.
 import argparse
 import os
 import re
+import shutil
 import statistics as S
 import subprocess
 import sys
@@ -20,13 +21,16 @@ SEEDS = "4207,11,222,3333,44444,5150"
 
 
 def run_one(checkout, tier, seed, extra):
-    env = dict(os.environ, XDG_DATA_HOME=tempfile.mkdtemp(), LATE_SEED=str(seed))
+    prof = tempfile.mkdtemp()
+    env = dict(os.environ, XDG_DATA_HOME=prof, LATE_SEED=str(seed))
     env.update(extra)
     try:
         r = subprocess.run([GODOT, "--headless", "--path", os.path.join(checkout, "godot"), "res://tests/late_bench.tscn", "--", str(tier)],
                            capture_output=True, text=True, timeout=600, env=env)
     except subprocess.TimeoutExpired:
         return None
+    finally:
+        shutil.rmtree(prof, ignore_errors=True)
     line = next((l for l in r.stdout.splitlines() if l.startswith("LATE frame ")), "")
     m = re.search(r"sim ([\d.]+) view ([\d.]+) = ([\d.]+) ms", line)
     return (float(m.group(1)), float(m.group(2)), float(m.group(3))) if m else None
@@ -45,6 +49,9 @@ def main():
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--env-new", nargs="*", default=[], metavar="K=V")
     a = ap.parse_args()
+    bad = [kv for kv in a.env_new if "=" not in kv or kv.startswith("=")]
+    if bad:
+        ap.error("--env-new takes K=V pairs; got %s" % ", ".join(repr(b) for b in bad))
     extra = dict(kv.split("=", 1) for kv in a.env_new)
     seeds = [int(x) for x in a.seeds.split(",")]
     deltas = {"both": [], "sim": [], "view": []}
