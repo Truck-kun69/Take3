@@ -181,6 +181,40 @@ func _process(dt: float) -> void:
 	over.queue_redraw()
 
 ## The camera's zoom on a canvas of size vs: its short side shows about 520 units, the zoom held to 0.8..1.35.
+## 0.13 goal 1: a rift tear's strip in world coordinates, as TearStrips builds it in 3D. Along the spine of tear `tr` (its a -> b,
+## from the hero unless fixed) are samples [centre, normal, half width]. The jag is seeded by the tear's birth: it does not shimmer.
+static func _tear_spine(w: World, tr: World.Tear) -> Array:
+	var base := Vector2.ZERO if tr.fixed else w.pp
+	var a := base + tr.a
+	var ab := base + tr.b - a
+	var len := ab.length()
+	var out: Array = []
+	if len < 1.0: return out
+	var u := ab / len
+	var nrm := u.orthogonal()
+	var ph := w.tear_phase(tr)
+	var open := smoothstep(0.0, 1.0, ph.x)
+	var shut := 1.0 - ph.y
+	var seg := maxi(4, int(len / TearStrips.SEG))
+	var seed := tr.born * 7.31
+	for s in seg + 1:
+		var f := float(s) / float(seg)
+		var jag := (TearStrips._hash(float(s) + seed) - 0.5) * 2.0 * TearStrips.JAG * open
+		out.append([a.lerp(a + ab, 0.5) + u * (f - 0.5) * open * len + nrm * jag, nrm, TearStrips.half_width(sin(PI * f), open, shut)])
+	return out
+
+## The strip's outline: one edge out along the spine and the other back.
+static func tear_points(w: World, tr: World.Tear) -> PackedVector2Array:
+	var sp := _tear_spine(w, tr)
+	var out := PackedVector2Array()
+	for q in sp: out.append(q[0] + q[1] * q[2])
+	for k in range(sp.size() - 1, -1, -1): out.append(sp[k][0] - sp[k][1] * sp[k][2])
+	return out
+
+## The lift flash laid over the strip now (TearStrips.flash_alpha from the lift): at most 0.3 of full with Reduce flashing.
+static func tear_flash(w: World, tr: World.Tear, reduce: bool) -> Color:
+	return TearStrips.flash_color(TearStrips.flash_alpha(w.tear_phase(tr).y if w.t >= tr.lift else -1.0, reduce))
+
 static func view_zoom(vs: Vector2) -> float:
 	return clampf(minf(vs.x, vs.y) / 520.0, 0.8, 1.35)
 
@@ -294,7 +328,7 @@ func _upload_swarm(ecl: bool) -> void:
 		_buf[o + 4] = 0.0; _buf[o + 5] = s * bob; _buf[o + 6] = 0.0; _buf[o + 7] = p.y
 		var c := _foe_color(k, f)
 		_buf[o + 8] = c.r; _buf[o + 9] = c.g; _buf[o + 10] = c.b; _buf[o + 11] = fmod(float(sw.uid[i]) * 0.137, 1.0)
-		_buf[o + 12] = float(k); _buf[o + 13] = maxf(0.0, sw.flash[i]); _buf[o + 14] = _status_code(i); _buf[o + 15] = float(f & 0xff)
+		_buf[o + 12] = float(k); _buf[o + 13] = maxf(0.0, sw.flash[i]); _buf[o + 14] = _status_code(i); _buf[o + 15] = float(Swarm.shader_flags(f))
 		vis += 1
 	var mm := swarm_mm.multimesh
 	mm.buffer = _buf
@@ -377,8 +411,39 @@ func _draw_under() -> void:
 		_draw_object(c, o)
 	for z in w.teles:
 		_draw_tele(c, z)
+	for tr in w.tears:
+		_draw_tear(c, tr)
 	for p in w.picks:
 		_draw_pick(c, p)
+
+## A rift tear as TearStrips lays it out: a dark core with a violet glow, the glow reaching GLOW_K half widths out, opening from
+## the middle and narrowing as it closes, with the lift's violet-white wash over it. Behind the foes it holds.
+func _draw_tear(c: Node2D, tr: World.Tear) -> void:
+	var sp := _tear_spine(w, tr)
+	if sp.size() < 2: return
+	var ph := w.tear_phase(tr)
+	var fa := clampf(smoothstep(0.0, 1.0, ph.x) * 1.4, 0.0, 1.0)
+	var ov := tear_flash(w, tr, bool(Save.opt("reduce_flash")))
+	var rows := [-TearStrips.GLOW_K, -1.0, 0.0, 1.0, TearStrips.GLOW_K]
+	var cols := [Color(0.32, 0.10, 0.62, 0.0), Color(0.30, 0.09, 0.58, 0.34), Color(0.05, 0.0, 0.10, 0.92),
+		Color(0.30, 0.09, 0.58, 0.34), Color(0.32, 0.10, 0.62, 0.0)]
+	for r in 5:
+		var col: Color = cols[r]
+		if ov.a > 0.0 and col.a > 0.0:
+			var base := Color(col.r, col.g, col.b).lerp(ov, ov.a)
+			base.a = minf(1.0, maxf(col.a * (1.0 - 0.5 * ov.a), ov.a))
+			col = base
+		col.a *= fa
+		cols[r] = col
+	for s in sp.size() - 1:
+		var p: Array = sp[s]
+		var q: Array = sp[s + 1]
+		for r in 4:
+			var pa: Vector2 = p[0] + p[1] * p[2] * rows[r]
+			var pb: Vector2 = p[0] + p[1] * p[2] * rows[r + 1]
+			var qb: Vector2 = q[0] + q[1] * q[2] * rows[r + 1]
+			var qa: Vector2 = q[0] + q[1] * q[2] * rows[r]
+			c.draw_polygon(PackedVector2Array([pa, pb, qb, qa]), PackedColorArray([cols[r], cols[r + 1], cols[r + 1], cols[r]]))
 
 func _draw_tele(c: Node2D, z: World.Tele) -> void:
 	if z.col.a <= 0.01: return

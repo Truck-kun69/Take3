@@ -69,11 +69,13 @@ func _ready() -> void:
 		await _closed_test_tests()
 		_edge_tests()
 		await _edge_view_tests()
+		await _edge_2d_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
 		_edge_tests()
 		await _edge_view_tests()
+		await _edge_2d_tests()
 	elif "intensity" in args:
 		_intensity_tests()
 		await _classic_view_tests()
@@ -9504,6 +9506,79 @@ func _open_inside(poly: PackedVector2Array, q: Vector2) -> float:
 		if n.dot(a - c) < 0.0: n = -n
 		best = minf(best, (a - q).dot(n))
 	return best
+
+## Task 5 (0.13 goal 1, "Classic 2D view"): the wall in the 2D view: the shroud bit in the uploaded flags, the tear strip's outline
+## (seeded by the tear, within the strip's reach of its segment) and the lift flash at most 0.3 of full with Reduce flashing.
+func _edge_2d_tests() -> void:
+	print("== 0.13: the wall in the Classic 2D view")
+	var wr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1500})
+	wr.terrain = null
+	wr.t = 250.0
+	wr.director.next_t = 1.0e9
+	var made := wr.spawn_row(8, Vector2.UP)
+	var sv := SubViewport.new()
+	sv.size = Vector2i(1560, 720)
+	sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(sv)
+	var wv := WorldView.new()
+	sv.add_child(wv)
+	wv.bind(wr)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var plain := wr.spawn_foe(Content.E.GRUNT, wr.pp + Vector2(60.0, 40.0), 0)
+	wv._upload_swarm(false)
+	var shrouded := 0
+	for i in wr.sw.n:
+		if (wr.sw.flags[i] & Swarm.F_SHROUD) != 0: shrouded += 1
+	var lit := 0
+	var unlit := 0
+	for j in wv.swarm_mm.multimesh.visible_instance_count:
+		if (int(wv._buf[j * 16 + 15]) & 128) != 0: lit += 1
+		else: unlit += 1
+	ok(made == 8 and shrouded == 8 and lit == 8 and unlit >= 1 and plain >= 0,
+		"2D view: every shrouded member's uploaded flags have bit 7 (%d of %d), an unshrouded foe's do not (%d)" % [lit, shrouded, unlit])
+	ok(wr.tears.size() == 1, "2D view: the row has one tear (%d)" % wr.tears.size())
+	var tr: World.Tear = wr.tears[0]
+	wr.t = tr.born + World.TEAR_OPEN * 0.6
+	var p1 := WorldView.tear_points(wr, tr)
+	var p2 := WorldView.tear_points(wr, tr)
+	var worst := 0.0
+	for q in p1:
+		var cp := Geometry2D.get_closest_point_to_segment(q, wr.pp + tr.a, wr.pp + tr.b)
+		worst = maxf(worst, q.distance_to(cp))
+	ok(not p1.is_empty() and p1 == p2 and worst <= TearStrips.HALF_W + 20.0,
+		"2D view: tear_points gives %d points, the same twice, at most %.1f from the segment (limit %.0f)" % [p1.size(), worst, TearStrips.HALF_W + 20.0])
+	var fx := World.Tear.new()
+	fx.fixed = true
+	fx.a = wr.pp + Vector2(-200.0, 120.0)
+	fx.b = wr.pp + Vector2(150.0, 60.0)
+	fx.born = wr.t - World.TEAR_OPEN
+	fx.lift = wr.t + 5.0
+	var pf := WorldView.tear_points(wr, fx)
+	var worst_f := 0.0
+	for q in pf:
+		var cp := Geometry2D.get_closest_point_to_segment(q, fx.a, fx.b)
+		worst_f = maxf(worst_f, q.distance_to(cp))
+	wr.pp += Vector2(300.0, 0.0)
+	ok(not pf.is_empty() and WorldView.tear_points(wr, fx) == pf and worst_f <= TearStrips.HALF_W + 20.0,
+		"2D view: a fixed tear stays at its world points when the hero moves (%d points, at most %.1f from its segment)" % [pf.size(), worst_f])
+	wr.pp -= Vector2(300.0, 0.0)
+	# the flash: starts at the lift, at most FLASH_MAX_A opaque, at most 0.3 of that with Reduce flashing, and the strip does not widen
+	wr.t = tr.lift
+	var full := WorldView.tear_flash(wr, tr, false)
+	var calm := WorldView.tear_flash(wr, tr, true)
+	wr.t = tr.lift - 0.5
+	var before := WorldView.tear_flash(wr, tr, false)
+	ok(full.a > 0.0 and full.a <= TearStrips.FLASH_MAX_A + 1.0e-6 and calm.a <= 0.3 * full.a + 1.0e-6 and before.a == 0.0,
+		"2D view: the lift flash is %.2f opaque at the lift (at most 0.6), %.2f with Reduce flashing, none before" % [full.a, calm.a])
+	wr.t = tr.lift
+	var w_lift := 0.0
+	for q in WorldView.tear_points(wr, tr): w_lift = maxf(w_lift, absf((q - (wr.pp + tr.a)).cross((tr.b - tr.a).normalized())))
+	ok(w_lift <= TearStrips.HALF_W + TearStrips.JAG + 1.0e-3, "2D view: the lift does not widen the strip (%.1f from the line at most)" % w_lift)
+	var sh := FileAccess.get_file_as_string("res://shaders/swarm.gdshader")
+	ok(sh.contains("shroud") and sh.contains("128 shrouded"), "swarm.gdshader: bit 128 is the shroud and the bits comment says so")
+	sv.queue_free()
+	await get_tree().process_frame
 
 ## Task 3 (0.13 goal 1, "When", "Which packs", "Where"): from EDGE_T in Acts II-V the supply's packs land as rows GATHER_IN inside a
 ## long edge of the open view (the view minus the top HUD row and a bottom thumb band), shrouded behind one rift tear a row,
