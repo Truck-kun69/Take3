@@ -17,6 +17,11 @@ extends Node
 ## Env LATE_SEED=<int> replaces the seed 4207 (the LATE line prints it; tools/late_compare.py runs six); LATE_OFF=feature,feature turns Quality features off; LATE_FOES (the supply foes alive), LATE_LIFE (the foes' life
 ## multiplier), LATE_GEMS, LATE_SURF override the scene; LATE_HIDE=part,... hides view parts; LATE_PARTS=1 also prints
 ## the sim's and the view's costliest parts and times R58's suspects (nearest_target, the overlay's ward scan, view_r).
+## LATE_EDGE=1 (0.13 goal 1) stands a third of the supply foes (LATE_FOES or the cap, rounded down) as shrouded rows on both long
+## edges of the open view, made with World.spawn_row (half on the top edge, the rest on the bottom; repeated calls fill the second
+## rank) with a hold far longer than the bench, so they never lift, and their tears are drawn. They count among the supply's
+## cap (the top-up keeps the total), so the rest of the supply is two thirds. The LATE line prints `edge <n>`: the shrouded
+## foes alive at the freeze (a row is limited by its slots, so n can fall short of a third on a small view).
 ## LATE_KIT=proj swaps the hero's weapons for a projectile build (wisp, totem, bolt, glaive, +2 projectiles), whose shots
 ## re-aim through World.nearest_target while they fly. LATE_OPEN=1 leaves the Lockdown out: the same cap of supply foes,
 ## roles and Hunter pack, but no sealed ring, and the balance harness's Bot walks the hero (kiting, as in a run), so the
@@ -138,7 +143,21 @@ func _build(w: World) -> void:
 		if i >= 0 and (w.sw.flags[i] & Swarm.F_MORTAR) != 0: w.sw.set_ai(i, w.sw.ai_s[i], rng.randf_range(0.2, World.MORTAR_GAP))
 	cap = _env("LATE_FOES", w.foe_cap())
 	total = cap + wave_n + hunters_n
+	if OS.get_environment("LATE_EDGE") == "1": _edge_rows(w, cap / 3)
 	w.buffs.add("berserk")
+
+## LATE_EDGE: n supply foes as shrouded rows, half on the top edge and the rest on the bottom, held far past the bench's end.
+func _edge_rows(w: World, n: int) -> void:
+	for side in 2:
+		var want := (n + 1) / 2 if side == 0 else n - (n + 1) / 2
+		var n0 := w.sw.n
+		var got := 0
+		var stuck := 0
+		while got < want and stuck < 3:
+			var m := w.spawn_row(want - got, Vector2.UP if side == 0 else Vector2.DOWN, 1.0e6, false)
+			got += m
+			stuck = stuck + 1 if m == 0 else 0
+		for i in range(n0, w.sw.n): w.sw.scale_hp(i, life_m)
 
 func _process(dt: float) -> void:
 	t += dt
@@ -212,15 +231,17 @@ func _report(w: World, frame_ms: float) -> void:
 	var both := sim_ms + view_ms
 	var in_wave := 0
 	var hunters := 0
+	var edge := 0
 	for i in w.sw.n:
+		if (w.sw.flags[i] & Swarm.F_SHROUD) != 0: edge += 1
 		if w.sw.tag[i] == Lockdown.FOE_TAG: in_wave += 1
 		if (w.sw.flags[i] & Swarm.F_HUNTER) != 0: hunters += 1
 	var headless := DisplayServer.get_name() == "headless"
-	print("LATE frame %.1f ms | sim %.2f view %.2f = %.2f ms: %s %.1f%s, %s %.1f, %s %.1f | %s, cap %d: foes %d (wave %d, hunters %d, wardens %d, mortars %d, firebrands %d) lockdown %d berserk %s | projs %d gems %d picks %d fx %d teles %d texts %d | draws %d tris %dk | seed %d" % [
+	print("LATE frame %.1f ms | sim %.2f view %.2f = %.2f ms: %s %.1f%s, %s %.1f, %s %.1f | %s, cap %d: foes %d (wave %d, hunters %d, wardens %d, mortars %d, firebrands %d) lockdown %d berserk %s | edge %d | projs %d gems %d picks %d fx %d teles %d texts %d | draws %d tris %dk | seed %d" % [
 		frame_ms, sim_ms, view_ms, both, "PASS" if both <= GATE_MS else "FAIL", GATE_MS, "" if headless else " (gated headless)",
 		"under" if both <= LINE_4X_MS else "over", LINE_4X_MS, "under" if both <= LINE_5X_MS else "over", LINE_5X_MS,
 		Quality.NAMES[Quality.tier()], cap, w.sw.n, in_wave, hunters, w.role_count(Swarm.F_WARDEN), w.role_count(Swarm.F_MORTAR), w.role_count(Swarm.F_FIREBRAND),
-		w.lockdown.wave if w.lockdown.active else 0, "on" if w.berserk() else "off",
+		w.lockdown.wave if w.lockdown.active else 0, "on" if w.berserk() else "off", edge,
 		w.projs.size(), w.gem_n, w.picks.size(), w.fx.size(), w.teles.size(), w.texts.size(),
 		int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0), SEED])
 	if OS.get_environment("LATE_PARTS") != "":
