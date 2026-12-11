@@ -381,7 +381,9 @@ func _sim(dt: float) -> void:
 		if world == null or world.over or state != st: break    # a level-up raised by the first tick stops the second
 		world.step(FixedStep.STEP)
 	sim_us = float(Time.get_ticks_usec() - t0)
-	if view3d != null: view3d.alpha = _clock.alpha()
+	if view3d != null:
+		view3d.alpha = _clock.alpha()
+		view3d.open_top_px = Hud.top_row_bottom(UIKit.safe_margins(get_viewport().get_visible_rect().size))
 
 ## Run moments main presents itself (VoiceDirector voices the rest): a Rift Echo's exchange, written, in the
 ## subtitle banner: the exile's remark, then the narrator reading the fragment (2.2 s and 2.8 s, or longer to read

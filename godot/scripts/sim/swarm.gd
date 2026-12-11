@@ -30,6 +30,11 @@ const F_SHROUD := 32768   # 0.13: standing in a row's rift tear at the screen's 
 ## pushes) and no contact: an ally, or a foe still shrouded. Ally behaviour (its steering, its drawing) tests F_ALLY alone.
 const NO_TARGET := F_ALLY | F_SHROUD
 
+## The flag byte the foe shaders read (INSTANCE_CUSTOM.w, 0..255): the low seven flags as they are, bit 7 (128) set for a
+## shrouded foe. F_RIFTG, which is bit 7 in the sim, never reaches it: the shader does not draw the guardian by flag.
+static func shader_flags(f: int) -> int:
+	return (f & 0x7f) | (128 if (f & F_SHROUD) != 0 else 0)
+
 var n := 0
 var pos := PackedVector2Array()
 var prev := PackedVector2Array()      # position at the start of the latest tick (World._snapshot), for drawing between ticks

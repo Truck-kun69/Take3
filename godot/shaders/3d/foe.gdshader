@@ -5,7 +5,7 @@ render_mode diffuse_burley, specular_schlick_ggx, cull_back;
 // INSTANCE_CUSTOM = (walk phase (wrapped), hit flash | corpse dissolve, status code, flag bits); instance
 // colour alpha = seed / 63. Instance data is stored as 16-bit halves, so every value stays small.
 //   status: 0 none 1 burn 2 chill 3 shock 4 poison 5 bleed 6 frozen 7 CORPSE (lying, crumbling)
-//   flags: 1 elite, 2 boss, 8 exile, 16 goblin, 64 ally;  seed 0..63 varies the skin per foe
+//   flags: 1 elite, 2 boss, 8 exile, 16 goblin, 64 ally, 128 shrouded;  seed 0..63 varies the skin per foe
 //   custom.w = flags + 256 x Burn stacks (0..5, the Emberwitch's contagion): burn_norm = stacks / 5 drives the
 //   ember crust. 1535 at most, an exact half; the VAT frame (x), flash (y) and tint (colour) are untouched.
 uniform float time = 0.0;
@@ -210,6 +210,7 @@ void fragment() {
 	bool elite = mod(flags, 2.0) >= 1.0;
 	bool exile = mod(floor(flags / 8.0), 2.0) >= 1.0;
 	bool ally = mod(floor(flags / 64.0), 2.0) >= 1.0;
+	bool shroud = mod(floor(flags / 128.0), 2.0) >= 1.0;      // standing in a rift tear until its row lifts
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	vec3 em = vec3(0.0);
 	if (v_part > 5.5 && v_part < 6.5) {
@@ -231,6 +232,7 @@ void fragment() {
 	if (elite) em += vec3(1.0, 0.75, 0.25) * fres * 1.4;
 	if (exile) em += vec3(1.0, 0.45, 0.15) * fres * 3.0;
 	if (ally) { base *= 0.4; em += vec3(0.6, 0.45, 1.0) * (0.6 + fres * 2.0); }
+	if (shroud) { base *= 0.35; em += vec3(0.5, 0.25, 0.95) * (0.06 + fres * 2.0); }
 	float fl = clamp(v_custom.y * 10.0, 0.0, 1.0);
 	// short, curved hit pop in one flat warm tone (it used to be base x2, which amplified every facet and
 	// noise detail into bright dots; a hammered crowd read as confetti; found by bisecting the shader). Squared, not

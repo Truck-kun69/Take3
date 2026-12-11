@@ -25,15 +25,24 @@ const STEPS := {
 	"execute": {"touch": "An elite is staggered: walk into it to execute it.", "keys": "An elite is staggered: walk into it to execute it.", "ring": ""},
 	"fury": {"touch": "Fury reads READY: execute a staggered elite to go Berserk.", "keys": "Fury reads READY: execute a staggered elite to go Berserk.", "ring": ""},
 	"lockdown": {"touch": "The rift has sealed you in: break three waves and the ring opens on a chest.", "keys": "The rift has sealed you in: break three waves and the ring opens on a chest.", "ring": ""},
+	"tear": {"touch": "Foes gather in rift tears at the edge. They charge when the tear closes.", "keys": "Foes gather in rift tears at the edge. They charge when the tear closes.", "ring": ""},
 }
 const LOOT_AUTO := "Better gear equips itself. See every find in Pause > Gear."
 const ORDER := ["move", "fight", "goal", "shards", "roll", "flask", "flask2", "jump", "ult", "loot", "gate", "execute", "fury", "lockdown"]
-const CONTEXT := ["flask", "gate", "ult", "flask2", "loot", "execute", "fury", "lockdown"]  # these wait for their moment, and take the stage when it comes
+const CONTEXT := ["flask", "gate", "ult", "flask2", "loot", "execute", "fury", "lockdown", "tear"]  # these wait for their moment, and take the stage when it comes
 const LEVELUP := "levelup"                         # taught on the level-up page (Screens.show_levelup; main's "pick")
 const SHOW_MAX := 12.0
 const SNOOZE := 25.0
 const GAP := 1.6
 const INFO_T := 7.0                                # fight, the goal, the gate and loot inform: done after this long on screen
+
+## The order next_step looks in: the contextual steps first, then each drill step that is not one of them (M5: execute sat in
+## both lists and was scanned twice).
+static func walk_order() -> Array:
+	var out := CONTEXT.duplicate()
+	for id in ORDER:
+		if not CONTEXT.has(id): out.append(id)
+	return out
 
 ## Every step the coach teaches, the level-up page's included.
 static func all_steps() -> Array:
@@ -158,8 +167,11 @@ func _avoid(sp: Control, hud: Hud) -> void:
 		_fits = top + _panel.size.y <= Hud.top_row_bottom(m) + 0.22 * vs.y
 		_panel.visible = _on and _fits
 		_panel.position.y = top
-	elif UIKit.is_touch():
-		_panel.position.y = minf(_base_y, sp.get_global_rect().position.y - 8.0 - _panel.size.y) if shown else _base_y
+	else:
+		_fits = true                                    # portrait has no band to wait for (a tip left waiting by landscape would never run)
+		_panel.visible = _on
+		if UIKit.is_touch():
+			_panel.position.y = minf(_base_y, sp.get_global_rect().position.y - 8.0 - _panel.size.y) if shown else _base_y
 
 ## One step of the coach's watch: the trackers, then the prompt on screen (finished? stepped aside?) or the next.
 func tick(dt: float) -> void:
@@ -205,7 +217,7 @@ func tick(dt: float) -> void:
 
 ## The next step to teach now: a contextual one whose moment has come, else the drill's next in order.
 func next_step(d: Dictionary) -> String:
-	for id in CONTEXT + ORDER:
+	for id in walk_order():
 		if wants(d, id) and not snooze.has(id) and _ready_for(id, d): return id
 	return ""
 
@@ -226,6 +238,7 @@ func _ready_for(id: String, d: Dictionary) -> bool:
 		"execute": return _staggered_in_view()
 		"fury": return w.fury_ready()
 		"lockdown": return w.lockdown.active
+		"tear": return not w.tears.is_empty()
 	return false
 
 ## A staggered foe (an elite or champion under a fifth of its life) inside the visible area.
@@ -250,6 +263,7 @@ func _done(id: String) -> bool:
 		"execute": return w.metrics.executions > _ex0 or shown_t > INFO_T
 		"fury": return w.berserk() or shown_t > INFO_T
 		"lockdown": return shown_t > INFO_T
+		"tear": return shown_t > INFO_T
 	return true
 
 func _start(id: String) -> void:

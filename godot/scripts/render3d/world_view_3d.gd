@@ -110,6 +110,9 @@ var _cam_y := 0.0
 ## Fraction of a simulation tick since the latest one (FixedStep.alpha), set by Main after each frame's
 ## ticks. Moving things are drawn at prev.lerp(now, alpha) (World._snapshot); 1 draws the latest tick.
 var alpha := 1.0
+## The open view's top edge on the screen, in viewport pixels (main sets it from Hud.top_row_bottom); -1 is World.OPEN_TOP of the height.
+var open_top_px := -1.0
+var tear_strips: TearStrips          # the rift tears the standing rows wait in (0.13)
 var hero_p := Vector2.ZERO            # the hero's drawn position this frame (between the last two ticks)
 var hero_y := 0.0                     # and height: the ground, or the jump arc (_hero_height)
 var _hero_jp := -1.0                  # drawn jump progress 0..1, -1 on the ground (jump_drawn)
@@ -320,6 +323,8 @@ void fragment() {
 	_lock_mm.multimesh = lmm
 	_lock_mm.visible = false
 	add_child(_lock_mm)
+	tear_strips = TearStrips.new()
+	add_child(tear_strips)
 
 ## The ground is a grid of separate mesh tiles, not one mesh. The Mobile renderer lights per mesh: as a
 ## single 3000-unit plane, every ground pixel on screen evaluated every point light in the scene (the
@@ -520,6 +525,7 @@ func _process(dt: float) -> void:
 		_hero(dt); _prof_part("hero")
 		_bosses(dt); _prof_part("bosses")
 		_lockdown(); _prof_part("lockdown")
+		tear_strips.update(w, self); _prof_part("tears")
 		env_fx.step(dt); _prof_part("env_fx")
 		if Quality.on("effects"): _surf_fx()
 		_prof_part("surf_fx")
@@ -533,6 +539,7 @@ func _process(dt: float) -> void:
 		_hero(dt)
 		_bosses(dt)
 		_lockdown()
+		tear_strips.update(w, self)
 		env_fx.step(dt)
 		if Quality.on("effects"): _surf_fx()
 		fx.step(dt)
@@ -682,7 +689,18 @@ func _camera(dt: float) -> void:
 		poly.append(hit)
 		r = maxf(r, hit.length())
 	w.set_view(poly)
+	# the open view: the same rays through the screen minus the top HUD row and a bottom thumb band (main sets open_top_px)
+	var op := PackedVector2Array()
+	for c in open_rays(vs, open_top_px if open_top_px >= 0.0 else vs.y * World.OPEN_TOP):
+		op.append(ground_hit(cam.project_ray_origin(c), cam.project_ray_normal(c), w.pp))
+	w.set_open_view(op)
 	w.view_r = clampf(r, 400.0, 1400.0)
+
+## The screen corners of the open view, in viewport pixels, top-left first: the whole width, from `top_px` down to
+## World.OPEN_BOTTOM short of the bottom.
+static func open_rays(vs: Vector2, top_px: float) -> PackedVector2Array:
+	var by := vs.y * (1.0 - World.OPEN_BOTTOM)
+	return PackedVector2Array([Vector2(0, top_px), Vector2(vs.x, top_px), Vector2(vs.x, by), Vector2(0, by)])
 
 ## Where a camera ray meets the ground (y = 0), relative to the hero at `hero`. A ray that misses the ground (aimed at or
 ## above the horizon: a very tall phone or the boss zoom) takes the point GROUND_MISS_R along its ground direction instead,
@@ -1299,7 +1317,7 @@ func _write_foes(buf: PackedFloat32Array, k: int, sw: Swarm, pp: Vector2) -> int
 		buf[o + 18] = st
 		# the Emberwitch's Burn stacks ride over the flag bits (flags + 256 x stacks <= 1535, exact as a half);
 		# foe.gdshader reads them back as burn_norm = stacks / 5 for the ember crust
-		buf[o + 19] = float(f & 0xff) + 256.0 * float(bs)
+		buf[o + 19] = float(Swarm.shader_flags(f)) + 256.0 * float(bs)
 		n += 1
 	return n
 

@@ -68,10 +68,12 @@ func _ready() -> void:
 		_look_art2_tests()
 		await _closed_test_tests()
 		_edge_tests()
+		await _edge_view_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
 		_edge_tests()
+		await _edge_view_tests()
 	elif "intensity" in args:
 		_intensity_tests()
 		await _classic_view_tests()
@@ -9506,6 +9508,116 @@ func _open_inside(poly: PackedVector2Array, q: Vector2) -> float:
 ## Task 3 (0.13 goal 1, "When", "Which packs", "Where"): from EDGE_T in Acts II-V the supply's packs land as rows GATHER_IN inside a
 ## long edge of the open view (the view minus the top HUD row and a bottom thumb band), shrouded behind one rift tear a row,
 ## and lift hold_s() later. The headless 16:9 rectangle's half extents are 557.81 x 313.77.
+## Task 4 (0.13 goal 1): the 3D view's side of the wall (open view, shroud bit, tear strips) and how the coach and How to play teach it.
+func _edge_view_tests() -> void:
+	print("== 0.13: the wall in the 3D view, and teaching it")
+	ok(Swarm.shader_flags(Swarm.F_SHROUD) == 128 and Swarm.shader_flags(Swarm.F_ELITE | Swarm.F_SHROUD) == 129
+		and Swarm.shader_flags(Swarm.F_RIFTG | Swarm.F_BOSS) == 2 and Swarm.shader_flags(Swarm.F_ALLY) == 64,
+		"shader_flags: the shroud is bit 7, F_RIFTG never reaches it")
+	var rays := WorldView3D.open_rays(Vector2(2340, 1080), 300.0)
+	ok(rays.size() == 4 and rays[0].is_equal_approx(Vector2(0, 300)) and rays[1].is_equal_approx(Vector2(2340, 300))
+		and rays[2].is_equal_approx(Vector2(2340, 950.4)) and rays[3].is_equal_approx(Vector2(0, 950.4)), "open_rays(2340 x 1080, 300) is the screen cut at the top row and 12% off the bottom")
+	var half := TearStrips.flash_alpha(0.5, false)
+	ok(half > 0.0 and TearStrips.flash_alpha(0.5, true) <= 0.3 * half + 1.0e-6 and TearStrips.flash_alpha(0.0, false) == 1.0
+		and TearStrips.flash_alpha(-1.0, false) == 0.0 and TearStrips.flash_alpha(1.0, false) == 0.0,
+		"the lift flash: full at the lift, gone when closed, at most 0.3 of full with Reduce flashing (%.2f)" % half)
+
+	# ---- the coach
+	ok(Coach.STEPS.has("tear") and Coach.CONTEXT.has("tear") and not Coach.ORDER.has("tear")
+		and Coach.STEPS.tear.touch == "Foes gather in rift tears at the edge. They charge when the tear closes."
+		and Coach.STEPS.tear.keys == Coach.STEPS.tear.touch, "Coach step tear: in STEPS and CONTEXT, not ORDER, with the spec's words")
+	var wo := Coach.walk_order()
+	var seen := {}
+	var dup := false
+	for id in wo:
+		if seen.has(id): dup = true
+		seen[id] = true
+	ok(not dup and wo.slice(0, Coach.CONTEXT.size()) == Coach.CONTEXT and wo.size() == seen.size() and Coach.ORDER.all(func(id): return seen.has(id)),
+		"walk_order: CONTEXT first, then the rest of ORDER, no step twice")
+	var keep: Dictionary = Save.data
+	Save.data = Save.defaults()
+	var wc := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1400})
+	var c := Coach.new()
+	var sv := SubViewport.new()
+	sv.size = Vector2i(1280, 720)
+	add_child(sv)
+	sv.add_child(c)
+	c.bind(wc, null)
+	wc.terrain = null
+	wc.t = 320.0
+	c.tick(0.1)
+	ok(not wc.tears.is_empty() == false and c._ready_for("tear", Save.data) == false, "no tear on screen: the tear step is not ready")
+	wc.spawn_row(10, Vector2.UP)
+	ok(c._ready_for("tear", Save.data), "a tear on screen: the tear step is ready")
+	c.active = "tear"
+	ok(c._done("tear") == false, "the tear step is still up before INFO_T")
+	c.shown_t = Coach.INFO_T + 0.1
+	ok(c._done("tear"), "and done after INFO_T")
+	# M4: a tip left waiting by the landscape band shows again once the view turns portrait, and its time runs
+	c.active = "goal"
+	c.shown_t = 0.0
+	c._on = true
+	c._fits = false
+	sv.size = Vector2i(720, 1280)
+	c._avoid(null, null)
+	c.tick(1.0)
+	ok(c._fits and absf(c.shown_t - 1.0) < 1.0e-4 and c._panel.visible, "M4: turned portrait, a waiting tip fits again and its shown_t runs (%.2f)" % c.shown_t)
+	c.unbind()
+	sv.queue_free()
+	Save.data = keep
+
+	# ---- How to play
+	var rt := CampPages.HOW_TO.filter(func(e): return e[0] == "Rift tears")
+	var ti: Array = CampPages.HOW_TO.map(func(e): return e[0])
+	ok(rt.size() == 1 and rt[0][1] == "Foes gather in rift tears at the edge. They charge when the tear closes." and ti.find("Rift tears") == ti.find("Lockdowns") + 1,
+		"How to play: a Rift tears row with the spec's words, after Lockdowns")
+
+	# ---- a 3D run in the app: Act V at 4:10 with a row standing
+	var sv2: Node = get_node("/root/Save")
+	var keep2: Dictionary = sv2.data
+	sv2.data = sv2.defaults()
+	sv2.data.options.sound = false
+	sv2.data.intro_seen = true
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	await get_tree().process_frame
+	mn.start({"mode": "campaign", "stage": 4})
+	var w: World = mn.world
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w.need = 1.0e12
+	w.weapons.clear()
+	w.t = 250.0
+	w.director.next_t = 1.0e9
+	for f in 2: await get_tree().process_frame
+	var V: WorldView3D = mn.view3d
+	var made := w.spawn_row(8, Vector2.UP)
+	for f in 3: await get_tree().process_frame
+	var cut := PackedVector2Array([w.view_poly[0].lerp(w.view_poly[3], World.OPEN_TOP), w.view_poly[1].lerp(w.view_poly[2], World.OPEN_TOP),
+		w.view_poly[1].lerp(w.view_poly[2], 1.0 - World.OPEN_BOTTOM), w.view_poly[0].lerp(w.view_poly[3], 1.0 - World.OPEN_BOTTOM)])
+	var differs := false
+	var bb := Rect2(w.view_poly[0], Vector2.ZERO)
+	for q in w.view_poly: bb = bb.expand(q)
+	bb = bb.grow(0.5)
+	var inside := true
+	for k in 4:
+		if w.open_poly[k].distance_to(cut[k]) > 0.5: differs = true
+		if not bb.has_point(w.open_poly[k]): inside = false
+	ok(made == 8 and w.open_poly.size() == 4 and differs and inside, "3D run: the open view comes from the view's own rays, not the share cut, and lies inside the view")
+	var shrouded := 0
+	for i in w.sw.n:
+		if (w.sw.flags[i] & Swarm.F_SHROUD) != 0: shrouded += 1
+	var lit := 0
+	for k in V._fbk.size():
+		var buf: PackedFloat32Array = V._fbk[k]
+		for j in V._foe_n[k]:
+			if (int(buf[j * WorldView3D.FOE_STRIDE + 19]) & 128) != 0: lit += 1
+	ok(shrouded > 0 and lit == shrouded, "3D run: every shrouded member's flag float has bit 7 set (%d of %d)" % [lit, shrouded])
+	ok(not w.tears.is_empty() and V.tear_strips.strips == w.tears.size(), "3D run: TearStrips holds one strip per tear (%d)" % V.tear_strips.strips)
+	mn._free_world()
+	mn.queue_free()
+	await get_tree().process_frame
+	sv2.data = keep2
+
 func _edge_row_tests() -> void:
 	print("== 0.13: rows at the open edge")
 	const DT := 1.0 / 60.0
