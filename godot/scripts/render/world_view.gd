@@ -185,23 +185,7 @@ func _process(dt: float) -> void:
 ## from the hero unless fixed) are samples [centre, normal, half width]. The jag is seeded by the tear's birth: it does not shimmer.
 static func _tear_spine(w: World, tr: World.Tear) -> Array:
 	var base := Vector2.ZERO if tr.fixed else w.pp
-	var a := base + tr.a
-	var ab := base + tr.b - a
-	var len := ab.length()
-	var out: Array = []
-	if len < 1.0: return out
-	var u := ab / len
-	var nrm := u.orthogonal()
-	var ph := w.tear_phase(tr)
-	var open := smoothstep(0.0, 1.0, ph.x)
-	var shut := 1.0 - ph.y
-	var seg := maxi(4, int(len / TearStrips.SEG))
-	var seed := tr.born * 7.31
-	for s in seg + 1:
-		var f := float(s) / float(seg)
-		var jag := (TearStrips._hash(float(s) + seed) - 0.5) * 2.0 * TearStrips.JAG * open
-		out.append([a.lerp(a + ab, 0.5) + u * (f - 0.5) * open * len + nrm * jag, nrm, TearStrips.half_width(sin(PI * f), open, shut)])
-	return out
+	return TearStrips.spine(base + tr.a, base + tr.b, tr.born, w.tear_phase(tr))
 
 ## The strip's outline: one edge out along the spine and the other back.
 static func tear_points(w: World, tr: World.Tear) -> PackedVector2Array:
@@ -422,19 +406,9 @@ func _draw_tear(c: Node2D, tr: World.Tear) -> void:
 	var sp := _tear_spine(w, tr)
 	if sp.size() < 2: return
 	var ph := w.tear_phase(tr)
-	var fa := clampf(smoothstep(0.0, 1.0, ph.x) * 1.4, 0.0, 1.0)
-	var ov := tear_flash(w, tr, bool(Save.opt("reduce_flash")))
-	var rows := [-TearStrips.GLOW_K, -1.0, 0.0, 1.0, TearStrips.GLOW_K]
-	var cols := [Color(0.32, 0.10, 0.62, 0.0), Color(0.30, 0.09, 0.58, 0.34), Color(0.05, 0.0, 0.10, 0.92),
-		Color(0.30, 0.09, 0.58, 0.34), Color(0.32, 0.10, 0.62, 0.0)]
-	for r in 5:
-		var col: Color = cols[r]
-		if ov.a > 0.0 and col.a > 0.0:
-			var base := Color(col.r, col.g, col.b).lerp(ov, ov.a)
-			base.a = minf(1.0, maxf(col.a * (1.0 - 0.5 * ov.a), ov.a))
-			col = base
-		col.a *= fa
-		cols[r] = col
+	var flash := TearStrips.flash_alpha(ph.y if w.t >= tr.lift else -1.0, bool(Save.opt("reduce_flash")))
+	var cols := TearStrips.row_colors(flash, smoothstep(0.0, 1.0, ph.x))
+	var rows := TearStrips.ROWS
 	for s in sp.size() - 1:
 		var p: Array = sp[s]
 		var q: Array = sp[s + 1]

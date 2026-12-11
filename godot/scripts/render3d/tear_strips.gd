@@ -62,46 +62,63 @@ func update(w: World, view: WorldView3D) -> void:
 		strips += 1
 	_im.surface_end()
 
-func _strip(tr: World.Tear, ph: Vector2, view: WorldView3D, lifted: bool, reduce: bool) -> void:
-	var base := Vector2.ZERO if tr.fixed else view.hero_p
-	var a := base + tr.a
-	var b := base + tr.b
+## The strip's sampling, shared with the Classic 2D view: along a -> b of a tear born at `born` in phase `ph`, one sample
+## [centre, normal, half width] per jag (the jag seeded by the birth, so it does not shimmer); empty for a strip under a unit long.
+static func spine(a: Vector2, b: Vector2, born: float, ph: Vector2) -> Array:
 	var ab := b - a
 	var len := ab.length()
-	if len < 1.0: return
+	var out: Array = []
+	if len < 1.0: return out
 	var u := ab / len
 	var nrm := u.orthogonal()
 	var open := smoothstep(0.0, 1.0, ph.x)
-	var flash := flash_alpha(ph.y if lifted else -1.0, reduce)
 	var shut := 1.0 - ph.y                                     # the strip narrows to nothing as it closes
 	var seg := maxi(4, int(len / SEG))
-	var seed := tr.born * 7.31
+	var seed := born * 7.31
+	for s in seg + 1:
+		var f := float(s) / float(seg)
+		var along := (f - 0.5) * open                           # opens from the middle outward
+		var taper := sin(PI * f)                                # pointed ends
+		var jag := (_hash(float(s) + seed) - 0.5) * 2.0 * JAG * open
+		out.append([a.lerp(b, 0.5) + u * along * len + nrm * jag, nrm, half_width(taper, open, shut)])
+	return out
+
+## Where each of the five colour rows lies across the strip, in half widths: glow edge, glow at the rim, core, rim, glow edge.
+const ROWS := [-GLOW_K, -1.0, 0.0, 1.0, GLOW_K]
+
+## The five row colours at lift flash `flash` (flash_alpha) and opening `open` (0..1, smoothed): the dark core with its violet
+## glow, the flash's violet-white wash blended in, all faded in as the tear opens. Shared with the Classic 2D view.
+static func row_colors(flash: float, open: float) -> PackedColorArray:
 	var cols := PackedColorArray([
 		Color(0.32, 0.10, 0.62, 0.0),                           # outer glow edge
 		Color(0.30, 0.09, 0.58, 0.34),                          # glow at the strip's rim
 		Color(0.05, 0.0, 0.10, 0.92),                           # the dark core
 		Color(0.30, 0.09, 0.58, 0.34),
 		Color(0.32, 0.10, 0.62, 0.0)])
-	var rows := PackedFloat32Array([-GLOW_K, -1.0, 0.0, 1.0, GLOW_K])
+	var fade := clampf(open * 1.4, 0.0, 1.0)
+	for r in 5:
+		var base := cols[r]
+		var col := base
+		if flash > 0.0 and base.a > 0.0:
+			var ov := flash_color(flash)
+			col = Color(base.r, base.g, base.b).lerp(ov, ov.a)
+			col.a = minf(1.0, maxf(base.a * (1.0 - 0.5 * ov.a), ov.a))
+		col.a *= fade
+		cols[r] = col
+	return cols
+
+func _strip(tr: World.Tear, ph: Vector2, view: WorldView3D, lifted: bool, reduce: bool) -> void:
+	var base := Vector2.ZERO if tr.fixed else view.hero_p
+	var sp := spine(base + tr.a, base + tr.b, tr.born, ph)
+	if sp.is_empty(): return
+	var cols := row_colors(flash_alpha(ph.y if lifted else -1.0, reduce), smoothstep(0.0, 1.0, ph.x))
 	var prev: Array = []
-	for s in seg + 1:
-		var f := float(s) / float(seg)
-		var along := (f - 0.5) * open                           # opens from the middle outward
-		var taper := sin(PI * f)                                # pointed ends
-		var jag := (_hash(float(s) + seed) - 0.5) * 2.0 * JAG * open
-		var hw := half_width(taper, open, shut)
-		var c := a.lerp(b, 0.5) + u * along * len + nrm * jag
+	for q in sp:
 		var cur: Array = []
 		for r in 5:
-			var p := c + nrm * rows[r] * hw
-			var col := cols[r]
-			if flash > 0.0 and col.a > 0.0:
-				var ov := flash_color(flash)
-				col = Color(col.r, col.g, col.b).lerp(ov, ov.a)
-				col.a = minf(1.0, maxf(cols[r].a * (1.0 - 0.5 * ov.a), ov.a))
-			col.a *= clampf(open * 1.4, 0.0, 1.0)
-			cur.append([Vector3(p.x, view.stand_y(p) + LIFT_Y, p.y), col])
-		if s > 0:
+			var p: Vector2 = q[0] + q[1] * ROWS[r] * q[2]
+			cur.append([Vector3(p.x, view.stand_y(p) + LIFT_Y, p.y), cols[r]])
+		if not prev.is_empty():
 			for r in 4:
 				var q00: Array = prev[r]
 				var q01: Array = prev[r + 1]
