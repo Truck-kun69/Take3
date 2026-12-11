@@ -16,10 +16,10 @@ const FLASH_MAX_A := 0.6       # the flash's own opacity at its peak: a violet-w
 const FLASH_COL := Color(0.78, 0.62, 1.0)
 
 var strips := 0                # tears drawn by the last update
-var _im := ImmediateMesh.new()
+var _am := ArrayMesh.new()     # one indexed surface of packed arrays: a script call a tear, not one a vertex (R63)
 
 func _init() -> void:
-	mesh = _im
+	mesh = _am
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	custom_aabb = AABB(Vector3(-1e6, -200, -1e6), Vector3(2e6, 1200, 2e6))
 	var sh := Shader.new()
@@ -51,16 +51,24 @@ static func half_width(taper: float, open: float, shut: float) -> float:
 
 ## Rebuilds the strips for every tear of `w`, positioned like the foes they hold (the hero as the view draws it, plus the offset).
 func update(w: World, view: WorldView3D) -> void:
-	_im.clear_surfaces()
+	_am.clear_surfaces()
 	strips = 0
 	if w == null or w.tears.is_empty(): return
 	var reduce := bool(Save.opt("reduce_flash"))
-	_im.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	var idx := PackedInt32Array()
 	for tr in w.tears:
 		var ph := w.tear_phase(tr)
-		_strip(tr, ph, view, w.t >= tr.lift, reduce)
+		_strip(tr, ph, view, w.t >= tr.lift, reduce, verts, cols, idx)
 		strips += 1
-	_im.surface_end()
+	if idx.is_empty(): return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = idx
+	_am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 
 ## The strip's sampling, shared with the Classic 2D view: along a -> b of a tear born at `born` in phase `ph`, one sample
 ## [centre, normal, half width] per jag (the jag seeded by the birth, so it does not shimmer); empty for a strip under a unit long.
@@ -107,31 +115,31 @@ static func row_colors(flash: float, open: float) -> PackedColorArray:
 		cols[r] = col
 	return cols
 
-func _strip(tr: World.Tear, ph: Vector2, view: WorldView3D, lifted: bool, reduce: bool) -> void:
+## Appends tear `tr`'s strip to the arrays: five vertices a sample (ROWS across the strip), four quads between samples.
+func _strip(tr: World.Tear, ph: Vector2, view: WorldView3D, lifted: bool, reduce: bool, verts: PackedVector3Array, cols: PackedColorArray, idx: PackedInt32Array) -> void:
 	var base := Vector2.ZERO if tr.fixed else view.hero_p
 	var sp := spine(base + tr.a, base + tr.b, tr.born, ph)
 	if sp.is_empty(): return
-	var cols := row_colors(flash_alpha(ph.y if lifted else -1.0, reduce), smoothstep(0.0, 1.0, ph.x))
-	var prev: Array = []
+	var rc := row_colors(flash_alpha(ph.y if lifted else -1.0, reduce), smoothstep(0.0, 1.0, ph.x))
+	var o := verts.size()
 	for q in sp:
-		var cur: Array = []
+		var c: Vector2 = q[0]
+		var nrm: Vector2 = q[1]
+		var hw: float = q[2]
+		var y := view.stand_y(c) + LIFT_Y               # the spine's height for the five: the strip is at most 2 x GLOW_K x HALF_W wide
 		for r in 5:
-			var p: Vector2 = q[0] + q[1] * ROWS[r] * q[2]
-			cur.append([Vector3(p.x, view.stand_y(p) + LIFT_Y, p.y), cols[r]])
-		if not prev.is_empty():
-			for r in 4:
-				var q00: Array = prev[r]
-				var q01: Array = prev[r + 1]
-				var q10: Array = cur[r]
-				var q11: Array = cur[r + 1]
-				_tri(q00, q01, q10)
-				_tri(q01, q11, q10)
-		prev = cur
-
-func _tri(p: Array, q: Array, r: Array) -> void:
-	for v in [p, q, r]:
-		_im.surface_set_color(v[1])
-		_im.surface_add_vertex(v[0])
+			var p: Vector2 = c + nrm * (ROWS[r] * hw)
+			verts.append(Vector3(p.x, y, p.y))
+			cols.append(rc[r])
+	for s in sp.size() - 1:
+		var i0 := o + s * 5
+		for r in 4:
+			var a := i0 + r
+			var b := a + 1
+			var c2 := a + 5
+			var d := c2 + 1
+			idx.append(a); idx.append(b); idx.append(c2)
+			idx.append(b); idx.append(d); idx.append(c2)
 
 static func _hash(x: float) -> float:
 	return fposmod(sin(x * 12.9898) * 43758.5453, 1.0)
