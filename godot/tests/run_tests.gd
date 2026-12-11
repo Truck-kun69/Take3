@@ -10018,6 +10018,39 @@ func _edge_row_tests() -> void:
 	ok(hook[1][1] == 0 and hook[1][2] == 0 and hook[1][3] == 0 and hook[1][4] == 10,
 		"Act I at t 300: no tears (%d, %d), row_foes %d; its rate-path pack still comes (%d)" % [hook[1][1], hook[1][2], hook[1][3], hook[1][4]])
 
+	# ---- the rate path's single (_pack_next -1, the 20% roll): with rows on it is a row of one, a tear and a shrouded foe, counted
+	# in supply_single_foes; at the foe cap it makes no foe and no tear. Act I's single stays the plain off-screen foe.
+	var sgl := []
+	for st in [2, 0]:
+		var wsg := _world30({"mode": "campaign", "stage": st, "hero": 0, "seed": 1357})
+		wsg.t = 300.0
+		wsg.director.phase = Director.Phase.RELAX
+		wsg.swarm_t = 1.0e9                                   # no runner swarm or champion in this tick
+		wsg.champions_met = 2
+		wsg._pack_next = -1
+		wsg.spawn_acc = 1.0
+		var n0 := wsg.sw.n
+		var s0 := wsg.supply_single_foes
+		wsg._spawn_supply(DT)
+		var shrouded := 0
+		for i in range(n0, wsg.sw.n):
+			if (wsg.sw.flags[i] & Swarm.F_SHROUD) != 0: shrouded += 1
+		sgl.append([wsg.supply_single_foes - s0, wsg.tears.size(), shrouded, wsg.sw.n - n0])
+	var wsc := _world30({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1358})
+	wsc.t = 300.0
+	wsc.director.phase = Director.Phase.RELAX
+	wsc.swarm_t = 1.0e9                                       # no runner swarm: it ignores the cap
+	wsc.champions_met = 2
+	while wsc.sw.n < wsc.foe_cap(): wsc.spawn_foe(Content.E.GRUNT)
+	wsc._pack_next = -1
+	wsc.spawn_acc = 1.0
+	var sc_n := wsc.sw.n
+	wsc._spawn_supply(DT)
+	ok(sgl[0][0] == 1 and sgl[0][1] == 1 and sgl[0][2] == 1 and sgl[0][3] == 1 and wsc.supply_single_foes == 0 and wsc.tears.is_empty() and wsc.sw.n == sc_n,
+		"a rate-path single in Act III at t 300: %d single counted, %d tear, %d shrouded of %d new foe; at the cap (%d): %d counted, %d tears, %d foes added" % [
+		sgl[0][0], sgl[0][1], sgl[0][2], sgl[0][3], wsc.foe_cap(), wsc.supply_single_foes, wsc.tears.size(), wsc.sw.n - sc_n])
+	ok(sgl[1][0] == 1 and sgl[1][1] == 0 and sgl[1][2] == 0, "Act I: a single is one plain foe, no tear (%d counted, %d tears, %d shrouded)" % [sgl[1][0], sgl[1][1], sgl[1][2]])
+
 	# ---- review focus 4: at the cap a row comes partly, its tear over only the members that came; capped = false ignores the cap
 	var wcap := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1348})
 	wcap.terrain = null

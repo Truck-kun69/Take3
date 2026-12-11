@@ -424,3 +424,15 @@ the geometry are unchanged. Nothing else in the view was costly, so R63's separa
 The sim side falls by 11-14% because a shrouded foe neither moves nor separates (they are held at their offsets), so the sample
 holds 90 fewer active foes. That is what the game does too, but it also means the headless sim+view sum is the right
 comparison, not the view alone, which rises 7-17% for the tears.
+
+### Fix round 1: the singles' tear count (R8)
+
+Singles landing as rows add a tear a single. `LATE_EDGE_ROW=<n>` (late_bench header) sets the pack size of LATE_EDGE's rows
+(default 8). The most tears alive at once in 16 real mid A5 runs (`tears_max`): median 13.5, most 18.
+
+| Bench | Tier 3 (High) | Tier 2 (Medium) |
+|---|---|---|
+| `LATE_EDGE_ROW=1`, the worst case (54 foes, 54 tears; `tears` 1.34 ms) | LATECMP tier 3: +7.5% (sim -7.5%, view +31.0%) | LATECMP tier 2: +10.6% (sim -8.1%, view +25.3%) |
+| `LATE_EDGE_ROW=5`, the real count (85 foes, about 18 tears; `tears` 0.84 ms) | LATECMP tier 3: -4.0% (sim -12.3%, view +13.1%) | LATECMP tier 2: +0.4% (sim -10.0%, view +18.4%) |
+
+Rows of one are about 2.5 times the real tear count and are over; the real count is within +5%, so the strips are not changed.

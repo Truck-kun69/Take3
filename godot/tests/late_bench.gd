@@ -22,6 +22,7 @@ extends Node
 ## rank) with a hold far longer than the bench, so they never lift, and their tears are drawn. They count among the supply's
 ## cap (the top-up keeps the total), so the rest of the supply is two thirds. The LATE line prints `edge <n>`: the shrouded
 ## foes alive at the freeze (the rows' slots limit it: at most about 90 of a third, 133, fit the open view's two long edges).
+## LATE_EDGE_ROW=<n> sets the pack size of LATE_EDGE's rows (default 8; 1 is the worst case for the tear strips, one tear a foe).
 ## LATE_KIT=proj swaps the hero's weapons for a projectile build (wisp, totem, bolt, glaive, +2 projectiles), whose shots
 ## re-aim through World.nearest_target while they fly. LATE_OPEN=1 leaves the Lockdown out: the same cap of supply foes,
 ## roles and Hunter pack, but no sealed ring, and the balance harness's Bot walks the hero (kiting, as in a run), so the
@@ -147,10 +148,10 @@ func _build(w: World) -> void:
 	w.buffs.add("berserk")
 
 ## LATE_EDGE: n supply foes as shrouded rows, half on the top edge and the rest on the bottom, held far past the bench's end.
-## Rows of EDGE_ROW foes (one tear each, as a pack makes): a bigger call would space itself for its widest body and send the rest
+## Rows of LATE_EDGE_ROW foes (default 8; 1 stands every foe in a tear of its own, about 90 tears) (one tear each, as a pack makes): a bigger call would space itself for its widest body and send the rest
 ## off screen. Each pack comes from its own direction (up to 1.2 rad off the edge's normal, as a run's packs do), so the rows
 ## land at different places along the edge. Stops at n shrouded on a side, or when 8 calls in a row stand none (the edge is full).
-const EDGE_ROW := 8
+var edge_row := _env("LATE_EDGE_ROW", 8)   # LATE_EDGE_ROW=1: rows of one, a tear a foe (the worst case: the rate path's singles land so)
 func _edge_rows(w: World, n: int) -> void:
 	for side in 2:
 		var want := (n + 1) / 2 if side == 0 else n - (n + 1) / 2
@@ -159,7 +160,7 @@ func _edge_rows(w: World, n: int) -> void:
 		var stuck := 0
 		while got < want and stuck < 8:
 			var before := _shrouded(w)
-			w.spawn_row(mini(EDGE_ROW, want - got), (Vector2.UP if side == 0 else Vector2.DOWN).rotated(rng.randf_range(-1.2, 1.2)), 1.0e6, false)
+			w.spawn_row(mini(edge_row, want - got), (Vector2.UP if side == 0 else Vector2.DOWN).rotated(rng.randf_range(-1.2, 1.2)), 1.0e6, false)
 			var m := _shrouded(w) - before
 			got += m
 			stuck = stuck + 1 if m == 0 else 0

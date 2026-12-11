@@ -113,7 +113,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	_r = {"act": int(cfg.stage), "torment": w.torment, "hero": int(cfg.hero), "seed": sd, "skill": skill,
 		"boss_t": -1.0, "boss_lvl": -1, "boss_end": -1.0, "evo_t": -1.0, "evo_lvl": -1, "w5_t": -1.0, "w5_lvl": -1,
 		"lv_t": [], "item_t": [], "snaps": [], "keydeals": 0, "lv10_t": -1.0,
-		"onscreen": [], "lock": [], "shroud": [], "near": [], "onscreen_low_s": 0.0, "foe_cap": w.foe_cap()}
+		"onscreen": [], "lock": [], "shroud": [], "tears_max": 0, "near": [], "onscreen_low_s": 0.0, "foe_cap": w.foe_cap()}
 	w.moment.connect(_on_moment)
 	var dt := 1.0 / 60.0
 	var next_snap := 60.0
@@ -124,6 +124,7 @@ func play(cfg: Dictionary, skill: float, cap: float, die_at: float) -> Dictionar
 	while not w.over and w.t < cap:
 		bot.think()
 		w.step(dt)
+		if w.tears.size() > int(_r.tears_max): _r.tears_max = w.tears.size()      # the most rift tears alive at once (the strips' cost)
 		hp_low = minf(hp_low, w.hp / maxf(1.0, w.max_hp))
 		if not w.whisper_offer.is_empty(): w.accept_bargain(Bot.bargain(w.whisper_offer, sd))
 		while w.pending > 0:

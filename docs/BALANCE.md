@@ -1013,3 +1013,25 @@ late_bench with `LATE_EDGE=1` (a third of the supply foes asked for as shrouded 
 the 133, which is 18% of the 488 foes). Against the 0.12.2 base `0e31078`, six seeds, three runs a side, interleaved
 (`tools/late_compare.py`): tier 3 (High) -1.2%, tier 2 (Medium) -5.0%, median per-seed sim + view. The first build of the tear
 strips cost +7.3% on High: see docs/OPTIMIZATION.md "## 0.13".
+
+#### Fix round 1: HOLD 2.5 checked (R7), singles tested and benched (R8)
+
+HOLD 3.0 is needed. The final state with only HOLD back at 2.5 (everything else as committed, singles included):
+
+| tag | cell | wins | no Lockdown: median / under 10 / unshrouded | Warden hero | A3 |
+|---|---|---|---|---|---|
+| g1_j5 | `run_cell.sh g1_j5 4 mid 4 0 32` | 20/32 | 39 / 2% / 19 | | |
+| g1_jw | `run_cell.sh g1_jw 4 mid 4 0 16 0` | 5/16 | 74 / 0% / 56 | 5/16 | |
+| g1_j3 | `run_cell.sh g1_j3 4 mid 2 0 16` | 12/16 | 37 / 3% / 17 | | 12/16 |
+
+The screen median is 39, under the 40 band (HOLD 3.0: 43 on g1_i5); wins 20/32, the Warden 5/16 and A3 12/16 hold. So HOLD
+stays 3.0, and no other lever moved. Task 13 therefore has CHARGE_T (from 1.75 up to 2.0) as its one lever against wins above
+65%, with HOLD already at its 3.0 ceiling.
+
+Tear cost with singles (R8). The most rift tears alive at once in real A5 runs, with singles as rows and HOLD 3.0
+(`run_cell.sh g1_t5 4 mid 4 0 16`, `tears_max` a run in bal_sim's rows): 7, 12, 12, 13, 13, 13, 13, 13, 14, 14, 14, 15, 15,
+16, 16, 18 (median 13.5, most 18). The worst case, `LATE_EDGE_ROW=1` (a tear a foe; the bench stood 54 of them, 1.34 ms of
+`tears`), was over: LATECMP tier 3 +7.5% (sim -7.5%, view +31.0%), tier 2 +10.6% (sim -8.1%, view +25.3%). At the realistic
+count, `LATE_EDGE_ROW=5` (85 shrouded foes in about 18 tears, `tears` 0.84 ms): LATECMP tier 3 -4.0% (sim -12.3%, view +13.1%),
+tier 2 +0.4% (sim -10.0%, view +18.4%). Both at most +5%, so no fix to the strips. A test now drives the rate path's single
+(`_pack_next` -1) through the row branch: a tear, a shrouded foe, `supply_single_foes` + 1, and at the foe cap none of them.
