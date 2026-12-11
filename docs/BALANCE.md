@@ -732,15 +732,45 @@ the per-hero table and the Lockdown share of deaths and timeouts. A row without 
 
 ### Baseline (0.12.2 code)
 
-Mid profile, Act V, Normal, 16 seeds. These are reference numbers, not bands. Screen columns: median foes on screen over all
-samples from 240 s to the boss, the share of samples under 10, then the median over samples outside a Lockdown and inside one.
+Mid profile, Act V, Normal, 16 seeds. These are reference numbers, not bands. They are `tools/balance/report.py` printed in full
+(every column) on the two run dirs, so Step 8's "Goal 1" table compares like with like. Screen tables: foes on screen from
+240 s to the boss, over all samples, outside a Lockdown (lock 0) and inside one (lock 1).
 
-`run_cell.sh base13_a5 4 mid 4 0 16` (hero rotates by seed): 8/16 won; median death 430 s, 88% of deaths after 300 s; median
-boss fight 125.7 s; median kills 7776.
+`run_cell.sh base13_a5 4 mid 4 0 16` (hero rotates by seed), then `python3 tools/balance/report.py build/balance/base13_a5`:
 
-| act, torment | samples | median on screen | under 10 | no Lockdown: median | no Lockdown: under 10 | in a Lockdown: median |
-|---|---|---|---|---|---|---|
-| A5 T0 | 3212 | 15 | 38% | 20 | 25% | 7 |
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 8/16 | 430 | 88% (8) | 125.7 | 0.06 | 0.04 | 0.11 | 71 | 7776 | 27 |
+| **total** | 8/16 | 430 | 88% (8) | 125.7 | 0.06 | 0.04 | 0.11 | 71 | 7776 | 27 |
+
+Lockdowns (mid, all tiers)
+
+| act | runs | started | cleared | timed out | dropped | Whisperer/Gate moved in (R38) | deaths in one | stings | most stings in a run |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 16 | 29 | 17 | 5 | 0 | 0 | 7 | 25 | 7 |
+| **total** | 16 | 29 | 17 | 5 | 0 | 0 | 7 | 25 | 7 |
+
+Executions and Fury (mid, all tiers)
+
+| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 16 | 160 | 7.5 | 100% | 86 | 3.5 | 100% | 858 | 10.5% |
+| **total** | 16 | 160 | 7.5 | 100% | 86 | 3.5 | 100% | 858 | 10.5% |
+
+Threats acting (mid, all tiers): volleys per Mortar and lines per Firebrand (metrics.threats), median over runs that had one
+
+| act | runs | with a Mortar | volleys/mortar | with a Firebrand | lines/firebrand |
+|---|---|---|---|---|---|
+| A5 | 16 | 14 | 1.64 | 14 | 0.73 |
+| **total** | 16 | 14 | 1.64 | 14 | 0.73 |
+
+Foes on screen, 240 s to the boss (mid): all samples, then outside a Lockdown (lock 0), then inside one (lock 1)
+
+| act, torment | runs | samples | median | share under 10 | median unshrouded | median (no Lockdown) | share under 10 (no Lockdown) | median unshrouded (no Lockdown) | median in a Lockdown |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 16 | 3212 | 15 | 38% | 15 | 20 | 25% | 20 | 7 |
+
+Per hero (mid): runs, wins and median foes on screen, 240 s to the boss
 
 | act, torment | hero | runs | wins | median on screen |
 |---|---|---|---|---|
@@ -749,19 +779,50 @@ boss fight 125.7 s; median kills 7776.
 | A5 T0 | 2 | 4 | 2 | 10 |
 | A5 T0 | 3 | 4 | 4 | 11 |
 
-Lockdown deaths: 7/8 (88%). Lockdown timeouts: 5/29.
+Lockdown deaths: 7/8 (88%)
+Lockdown timeouts: 5/29
 
-`run_cell.sh base13_a5w 4 mid 4 0 16 0` (hero 0 only): 4/16 won; median death 452 s, 92% of deaths after 300 s; median boss
-fight 97.6 s; median kills 5444.
+`run_cell.sh base13_a5w 4 mid 4 0 16 0` (hero 0 only), then `python3 tools/balance/report.py build/balance/base13_a5w`:
 
-| act, torment | samples | median on screen | under 10 | no Lockdown: median | no Lockdown: under 10 | in a Lockdown: median |
-|---|---|---|---|---|---|---|
-| A5 T0 | 3098 | 40 | 25% | 73 | 2% | 10 |
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 4/16 | 452 | 92% (12) | 97.6 | 0.19 | 0.14 | 0.29 | 68 | 5444 | 25 |
+| **total** | 4/16 | 452 | 92% (12) | 97.6 | 0.19 | 0.14 | 0.29 | 68 | 5444 | 25 |
+
+Lockdowns (mid, all tiers)
+
+| act | runs | started | cleared | timed out | dropped | Whisperer/Gate moved in (R38) | deaths in one | stings | most stings in a run |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 16 | 26 | 8 | 9 | 2 | 0 | 9 | 47 | 9 |
+| **total** | 16 | 26 | 8 | 9 | 2 | 0 | 9 | 47 | 9 |
+
+Executions and Fury (mid, all tiers)
+
+| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 16 | 143 | 8.0 | 100% | 75 | 4.5 | 100% | 749 | 10.0% |
+| **total** | 16 | 143 | 8.0 | 100% | 75 | 4.5 | 100% | 749 | 10.0% |
+
+Threats acting (mid, all tiers): volleys per Mortar and lines per Firebrand (metrics.threats), median over runs that had one
+
+| act | runs | with a Mortar | volleys/mortar | with a Firebrand | lines/firebrand |
+|---|---|---|---|---|---|
+| A5 | 16 | 13 | 3.12 | 13 | 1.15 |
+| **total** | 16 | 13 | 3.12 | 13 | 1.15 |
+
+Foes on screen, 240 s to the boss (mid): all samples, then outside a Lockdown (lock 0), then inside one (lock 1)
+
+| act, torment | runs | samples | median | share under 10 | median unshrouded | median (no Lockdown) | share under 10 (no Lockdown) | median unshrouded (no Lockdown) | median in a Lockdown |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 16 | 3098 | 40 | 25% | 40 | 73 | 2% | 73 | 10 |
+
+Per hero (mid): runs, wins and median foes on screen, 240 s to the boss
 
 | act, torment | hero | runs | wins | median on screen |
 |---|---|---|---|---|
 | A5 T0 | 0 | 16 | 4 | 40 |
 
-Lockdown deaths: 9/12 (75%). Lockdown timeouts: 9/26.
+Lockdown deaths: 9/12 (75%)
+Lockdown timeouts: 9/26
 
 late_bench base for 0.13: `0e31078` (0.12.2 game code with LATE_SEED).
