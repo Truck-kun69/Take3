@@ -67,6 +67,16 @@ class Tele:
 	var slam := 0.0               # ring only: for the last `slam` s of its life the whole disc bites (r2 0: the seal's slam)
 	var iframes := true           # a bite gives the hero its usual i-frames (false: the seal, a Firebrand's flames; R31)
 
+## A rift tear (0.13 goal 1): the strip a row stands in at the screen's edge. It opens over TEAR_OPEN from born, stays open
+## until lift (its row lifts then: _step_rows), then closes over TEAR_CLOSE and is removed (tear_phase).
+class Tear:
+	var a := Vector2.ZERO         # the strip's ends: offsets from pp, or world points when fixed
+	var b := Vector2.ZERO
+	var fixed := false            # a, b are world points (a Lockdown's breach), not offsets that ride with the hero
+	var born := 0.0
+	var lift := 0.0
+	var uids := PackedInt32Array()  # the row's members
+
 const VIEW_R_DEFAULT := 640.0
 const STASH_CAP := 80
 
@@ -86,6 +96,10 @@ var view_r := VIEW_R_DEFAULT
 ## despawn radius: the polygon's farthest corner.
 var view_poly := PackedVector2Array()
 var _view_n := PackedVector2Array()     # outward unit normal of edge i (view_poly[i] -> view_poly[i + 1])
+## The open view (0.13 goal 1): the ground a row may stand on, relative to pp in view_poly's screen order. The view minus the
+## top HUD row and a bottom thumb band: set_view cuts view_poly by OPEN_TOP and OPEN_BOTTOM; a view may replace it (set_open_view).
+var open_poly := PackedVector2Array()
+var tears: Array[Tear] = []             # the rows' rift tears, oldest first (drawn by the views; _step_rows lifts and drops them)
 var terrain: Terrain = null      # set by setup(); heights, water and passability
 var torment := 0                 # difficulty tier (Content.TORMENT); 0 in rifts, which scale by level
 var echoes_run := 0              # Echoes earned (set at the end of the run)
@@ -258,7 +272,7 @@ var _label_t := {}
 var _crit_stop := -9.0
 var metrics := {"reactions": 0, "react_by": {}, "texts": 0, "peak_foes": 0, "dmg_taken": 0.0, "perfect": 0, "events": {}, "dmg_dealt": 0.0,
 	"react_dropped": 0, "cascade_max": 0, "items": 0, "deaths_by": "", "high_ground": 0, "terrain": {"freeze": 0, "shock": 0, "steam": 0},
-	"threats": {}, "executions": 0, "berserks": 0, "berserk_s": 0.0}
+	"threats": {}, "executions": 0, "berserks": 0, "berserk_s": 0.0, "row_foes": 0}
 
 # ================================================================= setup
 func setup(cfg: Dictionary) -> void:
@@ -574,6 +588,7 @@ func _step(dt: float) -> void:
 	lockdown.step(self, dt)
 	if prof: _pp("player")
 	_spawn(dt)
+	_step_rows(dt)
 	if prof: _pp("spawn")
 	grid.build(sw)
 	if prof: _pp("grid")
@@ -989,6 +1004,22 @@ const STRAGGLE_MARGIN := 160.0
 const STRAGGLE_MAX := 40
 const STRAGGLE_SKIP := Swarm.BOSSES | Swarm.F_EVENT | Swarm.F_ALLY
 var _straggle_t := 0.0
+## 0.13 goal 1, rows at the open edge: from EDGE_T on the act's clock (Acts II-V of campaign, Daily and atlas runs, until the
+## boss) the floor's and the rate path's packs land as rows (spawn_row) GATHER_IN inside a long edge of the open view, their
+## members 2r + ROW_GAP apart and ROW_CORNER from its corners, never nearer the hero than HERO_CLEAR (or the pack lands off
+## screen, as before). The open view is the view minus the top HUD row (OPEN_TOP of its height: Hud.top_row_bottom on a
+## 720-unit canvas) and a bottom thumb band (OPEN_BOTTOM); on the landscape bottom edge a row keeps to the middle OPEN_MID,
+## between the thumb clusters. A row's tear opens over TEAR_OPEN and closes over TEAR_CLOSE from its lift.
+const EDGE_T := 240.0
+const GATHER_IN := 30.0
+const HERO_CLEAR := 140.0
+const ROW_GAP := 6.0
+const ROW_CORNER := 40.0
+const OPEN_TOP := 136.0 / 720.0
+const OPEN_BOTTOM := 0.12
+const OPEN_MID := 0.6
+const TEAR_OPEN := 0.4
+const TEAR_CLOSE := 0.2
 
 ## Kills a second, averaged over KILL_TAU seconds.
 func kill_rate() -> float:
@@ -1031,10 +1062,180 @@ func spawn_pack(size: int, dir: Vector2) -> int:
 	var made := 0
 	for k in size:
 		if sw.n >= foe_cap() or sw.full(): break
-		var p := offscreen_point(d, 30.0, Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0)))
-		if on_screen(p): continue
-		if _supply_foe(_pick_type(), p) >= 0: made += 1
+		if _pack_offscreen(d) >= 0: made += 1
 	return made
+
+## One pack member around the point just past the screen edge along d (within +-60 units): of kind k, or of a _pick_type()
+## drawn after the point, as spawn_pack always drew it. Its index, or -1 when the point stays on screen or the swarm is full.
+func _pack_offscreen(d: Vector2, k: int = -1) -> int:
+	var p := offscreen_point(d, 30.0, Vector2(rng.randf_range(-60.0, 60.0), rng.randf_range(-60.0, 60.0)))
+	if on_screen(p): return -1
+	return _supply_foe(k if k >= 0 else _pick_type(), p)
+
+## Rows at the open edge: Acts II-V (stage >= 1) of campaign (the Daily Rift too) and atlas runs, from EDGE_T until the boss.
+func edge_rows_on() -> bool:
+	return (mode == "campaign" or mode == "atlas") and stage >= 1 and t >= EDGE_T and not boss_spawned
+
+## Whether the supply's packs land as rows now (spawn_row) rather than off screen (spawn_pack).
+func rows_now() -> bool:
+	return edge_rows_on()
+
+## A pack of up to `size` supply foes as a row on the open view's edge on dir's side (row_slots): each member stands shrouded at
+## its slot (Swarm.shroud) under one Tear that lifts `hold` s from now (hold_s() when hold < 0). The kinds come from _pick_type
+## and the largest radius spaces the row. A member with no slot takes spawn_pack's off-screen path. Capped, it never goes past
+## foe_cap(); uncapped, only the swarm's capacity stops it. The tear spans only the members that came, plus r. Adds the
+## shrouded members to metrics.row_foes. Returns the count spawned.
+func spawn_row(size: int, dir: Vector2, hold: float = -1.0, capped: bool = true) -> int:
+	var d := dir.normalized()
+	if d == Vector2.ZERO: d = Vector2.RIGHT
+	var m := mini(size, (foe_cap() if capped else Swarm.CAP) - sw.n)
+	if m <= 0: return 0
+	var kinds := PackedInt32Array()
+	var r := 0.0
+	for k in m:
+		kinds.append(_pick_type())
+		r = maxf(r, float(Content.ENEMIES[kinds[k]].r))
+	var slots := row_slots(m, r, d)
+	var u := Vector2.RIGHT                                  # along the row's edge; the tear's ends are measured on it
+	if not slots.is_empty():
+		var e := _row_edge(d)
+		u = (open_poly[(e + 1) % 4] - open_poly[e]).normalized()
+	var nu := u.orthogonal()
+	var lo := INF
+	var hi := -INF
+	var c_lo := INF
+	var c_hi := -INF
+	var uids := PackedInt32Array()
+	var made := 0
+	for k in m:
+		if (capped and sw.n >= foe_cap()) or sw.full(): break
+		if k >= slots.size():
+			if _pack_offscreen(d, kinds[k]) >= 0: made += 1
+			continue
+		var off := slots[k]
+		var i := _supply_foe(kinds[k], pp + off)
+		if i < 0: continue
+		sw.set_pos(i, pp + off)
+		sw.shroud(i, off)
+		uids.append(sw.uid[i])
+		lo = minf(lo, off.dot(u))
+		hi = maxf(hi, off.dot(u))
+		c_lo = minf(c_lo, off.dot(nu))
+		c_hi = maxf(c_hi, off.dot(nu))
+		made += 1
+	if not uids.is_empty():
+		var tr := Tear.new()
+		var mid := nu * (c_lo + c_hi) * 0.5                 # between the ranks (on the one rank's line when there is one)
+		tr.a = u * (lo - r) + mid
+		tr.b = u * (hi + r) + mid
+		tr.born = t
+		tr.lift = t + (hold if hold >= 0.0 else hold_s())
+		tr.uids = uids
+		tears.append(tr)
+		metrics.row_foes += uids.size()
+	return made
+
+## Where a row of n bodies of radius r stands for a pack coming from dir: offsets from pp; empty means it lands off screen.
+##  - The edge (_row_edge): the open view's top or bottom edge in landscape, its left or right edge in portrait, whichever's
+##    outward normal is nearer dir.
+##  - The line: that edge moved GATHER_IN inward, used from ROW_CORNER inside where it meets the open view's sides (on the
+##    landscape bottom edge only its middle OPEN_MID). Slots stand s = 2r + ROW_GAP apart, at most floor(L / s) + 1 on a line of
+##    length L, centred where the ray from the hero along dir meets the line (the line's end on dir's side when it misses),
+##    then shifted to fit.
+##  - A slot nearer than s to a standing shrouded member is skipped. What is skipped or does not fit stands in a second rank,
+##    s nearer the edge, by the same rules; whatever still does not fit is left out.
+##  - Any slot nearer the hero than HERO_CLEAR (a narrow window) empties the result.
+## Every slot lies inside the view, within view_r of the hero, so the far-ring recycle (_step_foes, past view_r + 280) never
+## takes a shrouded member.
+func row_slots(n: int, r: float, dir: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if n <= 0 or open_poly.size() != 4: return out
+	var d := dir.normalized()
+	if d == Vector2.ZERO: d = Vector2.RIGHT
+	var P := open_poly
+	var e := _row_edge(d)
+	var A := P[e]
+	var B := P[(e + 1) % 4]
+	var u := (B - A).normalized()
+	var no := _open_normal(e)
+	var s := 2.0 * r + ROW_GAP
+	var stand := PackedVector2Array()
+	for i in sw.n:
+		if (sw.flags[i] & Swarm.F_SHROUD) != 0: stand.append(sw.off[i])
+	var near2 := (s - 0.01) * (s - 0.01)                   # "within s": a member exactly s away (the rank behind) stands clear
+	var left := n
+	for rank in 2:
+		if left <= 0: break
+		var o := A - no * (GATHER_IN - s * rank)            # a point of this rank's line
+		var ta := _line_hit(o, u, P[(e + 3) % 4], A)        # where it meets the open view's side at A, and the side at B
+		var tb := _line_hit(o, u, B, P[(e + 2) % 4])
+		var lo := ta + ROW_CORNER
+		var hi := tb - ROW_CORNER
+		if e == 2:                                          # the landscape bottom edge (portrait never takes it): between the thumbs
+			var mid := (ta + tb) * 0.5
+			lo = maxf(lo, mid - (tb - ta) * OPEN_MID * 0.5)
+			hi = minf(hi, mid + (tb - ta) * OPEN_MID * 0.5)
+		if hi < lo: continue
+		var m := mini(left, floori((hi - lo) / s) + 1)
+		var dn := d.dot(no)
+		var dist := o.dot(no)                               # how far the line is from the hero
+		var tc := hi if d.dot(u) >= 0.0 else lo             # the ray misses the line: its end on dir's side
+		if dn > 0.0001 and dist > 0.0: tc = (d * (dist / dn) - o).dot(u)
+		var half := (m - 1) * s * 0.5
+		tc = clampf(tc, lo + half, hi - half)
+		for j in m:
+			var q := o + u * (tc - half + s * j)
+			var free := true
+			for p in stand:
+				if q.distance_squared_to(p) < near2:
+					free = false
+					break
+			if free:
+				out.append(q)
+				left -= 1
+	for q in out:
+		if q.length() < HERO_CLEAR: return PackedVector2Array()
+	return out
+
+## The open view's edge (open_poly[e] -> open_poly[e + 1]) a row from dir d stands on: top (0) or bottom (2) in landscape, right
+## (1) or left (3) in portrait, whichever's outward normal has the larger dot product with d (the first on a tie).
+func _row_edge(d: Vector2) -> int:
+	var e := 1 if view_portrait() else 0
+	if _open_normal(e + 2).dot(d) > _open_normal(e).dot(d): e += 2
+	return e
+
+## The outward unit normal of open_poly's edge e (open_poly[e] -> open_poly[e + 1]), whichever way the corners wind.
+func _open_normal(e: int) -> Vector2:
+	var P := open_poly
+	var a := P[e]
+	var ed := P[(e + 1) % 4] - a
+	var nrm := Vector2(ed.y, -ed.x).normalized()
+	if nrm.dot(a - (P[0] + P[1] + P[2] + P[3]) * 0.25) < 0.0: nrm = -nrm
+	return nrm
+
+## How far along the line o + u * x the line through p and q crosses it (p's projection onto it when the two are parallel).
+static func _line_hit(o: Vector2, u: Vector2, p: Vector2, q: Vector2) -> float:
+	var ed := q - p
+	var den := u.cross(ed)
+	if absf(den) < 1.0e-6: return (p - o).dot(u)
+	return (p - o).cross(ed) / den
+
+## A tear's phase: x opens 0 -> 1 over TEAR_OPEN from born; y closes 0 -> 1 over TEAR_CLOSE from lift, and is 0 before it.
+func tear_phase(tr: Tear) -> Vector2:
+	var x := clampf((t - tr.born) / TEAR_OPEN, 0.0, 1.0)
+	var y := 0.0 if t < tr.lift else clampf((t - tr.lift) / TEAR_CLOSE, 0.0, 1.0)
+	return Vector2(x, y)
+
+## Every tick, whatever else waits (a Lockdown, the boss): from a tear's lift its living members still shrouded lift (lift_foe);
+## a tear whose close is done (tear_phase y 1) is dropped.
+func _step_rows(_dt: float) -> void:
+	for k in range(tears.size() - 1, -1, -1):
+		var tr := tears[k]
+		if t < tr.lift: continue
+		for u in tr.uids:
+			var i := sw.index_of(u)
+			if i >= 0 and sw.hp[i] > 0.0 and (sw.flags[i] & Swarm.F_SHROUD) != 0: lift_foe(i)
+		if tear_phase(tr).y >= 1.0: tears.remove_at(k)
 
 func _roll_pack_dir() -> Vector2:
 	if vel.length() > 10.0 and rng.randf() < AHEAD_SHARE: return vel.normalized()
@@ -1049,7 +1250,9 @@ func _step_supply(dt: float) -> void:
 		_floor_t -= dt
 		if _floor_t <= 0.0:
 			_floor_t = PACK_GAP
-			spawn_pack(rng.randi_range(PACK_MIN, PACK_MAX), front_dir)
+			var pack_n := rng.randi_range(PACK_MIN, PACK_MAX)
+			if rows_now(): spawn_row(pack_n, front_dir)
+			else: spawn_pack(pack_n, front_dir)
 
 ## Foes left far behind a moving hero hold the cap and no new pack comes: every STRAGGLE_SWEEP seconds one that was
 ## already outside the view (plus the margin) at the last sweep is moved to a spot just past the edge ahead of the hero.
@@ -1116,7 +1319,9 @@ func _spawn_supply(dt: float) -> void:
 			var need := float(maxi(_pack_next, 1))
 			if spawn_acc < need: break
 			spawn_acc -= need
-			if _pack_next > 0: supply_pack_foes += spawn_pack(_pack_next, _roll_pack_dir())
+			if _pack_next > 0:
+				var d := _roll_pack_dir()
+				supply_pack_foes += spawn_row(_pack_next, d) if rows_now() else spawn_pack(_pack_next, d)
 			elif sw.n < foe_cap() and _supply_foe(_pick_type()) >= 0: supply_single_foes += 1
 			_pack_next = 0
 	if mode != "pinnacle" and not boss_spawned and t >= swarm_t:
@@ -1176,17 +1381,12 @@ func _pick_type() -> int:
 	return Content.E.GRUNT
 
 ## --- the visible area: a convex ground polygon relative to pp (set by the view; the 16:9 default until it does)
-## Replaces the polygon; fewer than 4 points or a zero area (a camera glitch) is ignored and the last good one kept.
+## Replaces the polygon; fewer than 4 points or a zero area (a camera glitch) is ignored and the last good one kept. The open
+## view (open_poly) becomes its share cut: the sides from OPEN_TOP of the way down to OPEN_BOTTOM short of the bottom.
 func set_view(poly: PackedVector2Array) -> void:
-	if poly.size() < 4: return
-	var area := 0.0
+	if not _poly_ok(poly): return
 	var c := Vector2.ZERO
-	for i in poly.size():
-		var a := poly[i]
-		var b := poly[(i + 1) % poly.size()]
-		area += a.cross(b) * 0.5
-		c += a
-	if absf(area) < 1.0: return
+	for q in poly: c += q
 	c /= float(poly.size())
 	var ns := PackedVector2Array()
 	for i in poly.size():
@@ -1197,6 +1397,30 @@ func set_view(poly: PackedVector2Array) -> void:
 		ns.append(n)
 	view_poly = poly
 	_view_n = ns
+	open_poly = PackedVector2Array([poly[0].lerp(poly[3], OPEN_TOP), poly[1].lerp(poly[2], OPEN_TOP), poly[1].lerp(poly[2], 1.0 - OPEN_BOTTOM),
+		poly[0].lerp(poly[3], 1.0 - OPEN_BOTTOM)])
+
+## Replaces the open view (a view that knows its HUD and thumb bands better than set_view's shares); a bad polygon is ignored.
+func set_open_view(poly: PackedVector2Array) -> void:
+	if _poly_ok(poly): open_poly = poly
+
+## At least 4 points and an area: a camera glitch gives neither.
+static func _poly_ok(poly: PackedVector2Array) -> bool:
+	if poly.size() < 4: return false
+	var area := 0.0
+	for i in poly.size():
+		area += poly[i].cross(poly[(i + 1) % poly.size()]) * 0.5
+	return absf(area) >= 1.0
+
+## The view's long axis: true when view_poly's bounding box is taller than it is wide (portrait); landscape with no view.
+func view_portrait() -> bool:
+	if view_poly.size() < 3: return false
+	var lo := view_poly[0]
+	var hi := view_poly[0]
+	for q in view_poly:
+		lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.y))
+		hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
+	return (hi.y - lo.y) > (hi.x - lo.x)
 
 ## Is the ground point p (world coordinates) inside the visible area grown by margin?
 func on_screen(p: Vector2, margin: float = 0.0) -> bool:
@@ -1633,17 +1857,9 @@ func add_seal() -> Tele:
 
 ## The closing seal's gap direction: a unit vector along the view's long axis (world x in landscape, y in portrait; either sign),
 ## turned by up to SEAL_JITTER either way, so the way out is on screen when the seal arms (a random way often faced off it).
-## The view is view_poly's bounding box; with none (a headless sim) it is landscape.
+## The long axis is view_portrait()'s.
 func seal_gap_dir() -> Vector2:
-	var portrait := false
-	if view_poly.size() >= 3:
-		var lo := view_poly[0]
-		var hi := view_poly[0]
-		for q in view_poly:
-			lo = Vector2(minf(lo.x, q.x), minf(lo.y, q.y))
-			hi = Vector2(maxf(hi.x, q.x), maxf(hi.y, q.y))
-		portrait = (hi.y - lo.y) > (hi.x - lo.x)
-	var base := (PI * 0.5 if portrait else 0.0) + (PI if rng.randf() < 0.5 else 0.0)
+	var base := (PI * 0.5 if view_portrait() else 0.0) + (PI if rng.randf() < 0.5 else 0.0)
 	return Vector2.from_angle(base + rng.randf_range(-SEAL_JITTER, SEAL_JITTER))
 
 ## Counts a threat in metrics.threats (the balance harness reads it); the first of each role in a run is named in a toast.

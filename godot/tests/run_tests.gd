@@ -9458,3 +9458,352 @@ func _edge_tests() -> void:
 	wh.sw.lift(hi, 0.0)
 	var sh_lifted: int = BS.count_shroud(wh)
 	ok(on_n == 1 and sh_n == 1 and sh_lifted == 0, "bal_sim counts a shrouded foe on screen (%d) and as shrouded (%d); lifted, not shrouded (%d)" % [on_n, sh_n, sh_lifted])
+	_edge_row_tests()
+
+## The living members of tear tr (swarm indices).
+func _tear_members(w: World, tr: World.Tear) -> Array[int]:
+	var out: Array[int] = []
+	for u in tr.uids:
+		var i := w.sw.index_of(u)
+		if i >= 0 and w.sw.hp[i] > 0.0: out.append(i)
+	return out
+
+## The shrouded foes' offsets from the hero.
+func _shroud_offs(w: World) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in w.sw.n:
+		if (w.sw.flags[i] & Swarm.F_SHROUD) != 0: out.append(w.sw.off[i])
+	return out
+
+## Row slots near the line y = y0 (within 0.5): [count, largest |x|, smallest gap between x-sorted neighbours, mean x].
+func _row_line(slots: PackedVector2Array, y0: float) -> Array:
+	var xs: Array[float] = []
+	for q in slots:
+		if absf(q.y - y0) <= 0.5: xs.append(q.x)
+	xs.sort()
+	var xmax := 0.0
+	var gap := INF
+	var mean := 0.0
+	for k in xs.size():
+		xmax = maxf(xmax, absf(xs[k]))
+		mean += xs[k] / xs.size()
+		if k > 0: gap = minf(gap, xs[k] - xs[k - 1])
+	return [xs.size(), xmax, gap, mean]
+
+## Task 3 (0.13 goal 1, "When", "Which packs", "Where"): from EDGE_T in Acts II-V the supply's packs land as rows GATHER_IN inside a
+## long edge of the open view (the view minus the top HUD row and a bottom thumb band), shrouded behind one rift tear a row,
+## and lift hold_s() later. The headless 16:9 rectangle's half extents are 557.81 x 313.77.
+func _edge_row_tests() -> void:
+	print("== 0.13: rows at the open edge")
+	const DT := 1.0 / 60.0
+	ok(World.EDGE_T == 240.0 and World.GATHER_IN == 30.0 and World.HERO_CLEAR == 140.0 and World.ROW_GAP == 6.0 and World.ROW_CORNER == 40.0
+		and World.OPEN_TOP == 136.0 / 720.0 and World.OPEN_BOTTOM == 0.12 and World.OPEN_MID == 0.6 and World.TEAR_OPEN == 0.4 and World.TEAR_CLOSE == 0.2,
+		"EDGE_T 240, GATHER_IN 30, HERO_CLEAR 140, ROW_GAP 6, ROW_CORNER 40, OPEN_TOP 136/720, OPEN_BOTTOM 0.12, OPEN_MID 0.6, TEAR_OPEN 0.4, TEAR_CLOSE 0.2")
+
+	# ---- the share cut: the open view is the view minus OPEN_TOP of its height at the top and OPEN_BOTTOM at the bottom
+	var wv := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1340})
+	wv.terrain = null
+	var op := wv.open_poly
+	ok(op.size() == 4 and absf(op[0].y + 195.24) <= 0.1 and absf(op[1].y + 195.24) <= 0.1 and absf(op[2].y - 238.47) <= 0.1 and absf(op[3].y - 238.47) <= 0.1
+		and absf(op[0].x + 557.81) <= 0.1 and absf(op[1].x - 557.81) <= 0.1 and absf(op[2].x - 557.81) <= 0.1 and absf(op[3].x + 557.81) <= 0.1,
+		"the share cut: open_poly %s runs TL, TR, BR, BL from y -195.24 to 238.47 across the full width" % str(op))
+	var share := wv.open_poly.duplicate()
+	var view := wv.view_poly.duplicate()
+	var other := _poly(400.0, 200.0)
+	wv.set_open_view(other)
+	var took := wv.open_poly == other
+	wv.set_open_view(PackedVector2Array([Vector2.ZERO, Vector2(10.0, 0.0), Vector2(0.0, 10.0)]))
+	wv.set_open_view(PackedVector2Array([Vector2.ZERO, Vector2(10.0, 0.0), Vector2(20.0, 0.0), Vector2(30.0, 0.0)]))
+	var kept := wv.open_poly == other
+	wv.set_view(view)
+	ok(took and kept and wv.open_poly == share and not wv.view_portrait(),
+		"set_open_view replaces open_poly (%s) and ignores 3 points or a zero area (%s); set_view puts the share cut back (%s); 16:9 is landscape" % [str(took), str(kept), str(wv.open_poly == share)])
+
+	# ---- top, bottom, the centre and two ranks (s = 2 x 12 + 6 = 30)
+	var top := _row_line(wv.row_slots(10, 12.0, Vector2.UP), -165.24)
+	ok(wv.row_slots(10, 12.0, Vector2.UP).size() == 10 and top[0] == 10 and top[2] >= 30.0 - 0.01 and top[1] <= 517.8,
+		"top: row_slots(10, 12, UP) gives 10 slots at y -165.24 (%d), neighbours %.2f apart at least, |x| %.2f at most" % [top[0], top[2], top[1]])
+	var bot := _row_line(wv.row_slots(10, 12.0, Vector2.DOWN), 208.47)
+	var wide := wv.row_slots(30, 12.0, Vector2.DOWN)
+	var wide1 := _row_line(wide, 208.47)
+	ok(wv.row_slots(10, 12.0, Vector2.DOWN).size() == 10 and bot[0] == 10 and bot[1] <= 334.7 and wide1[0] == 23 and wide1[1] <= 334.7,
+		"bottom: row_slots(10, 12, DOWN) gives 10 slots at y 208.47 (%d, |x| %.2f at most); 30 keep to the middle 60%%: 23 on the line, |x| %.2f at most" % [bot[0],
+		bot[1], wide1[1]])
+	var cen := _row_line(wv.row_slots(5, 12.0, Vector2(1.0, -1.0).normalized()), -165.24)
+	ok(cen[0] == 5 and absf(cen[3] - 165.24) <= 1.0, "the centre: row_slots(5, 12, up-right) centres where the ray meets the line, x %.2f (165.24)" % cen[3])
+	var two := wv.row_slots(80, 12.0, Vector2.UP)
+	var r1 := _row_line(two, -165.24)
+	var r2 := _row_line(two, -195.24)
+	var two_far := 0.0
+	for q in two: two_far = maxf(two_far, q.length())
+	ok(two.size() == 70 and r1[0] == 35 and r2[0] == 35 and two_far < wv.view_r,
+		"two ranks: row_slots(80, 12, UP) gives %d at -165.24 and %d at -195.24, %d in all (35, 35, 70), the farthest %.0f from the hero, inside view_r %.0f" % [r1[0],
+		r2[0], two.size(), two_far, wv.view_r])
+
+	# ---- a standing row: the next row's slots keep s from its members (here all in the second rank, right behind it)
+	var wsr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1341})
+	wsr.terrain = null
+	var first := wsr.spawn_row(10, Vector2.UP)
+	var offs := _shroud_offs(wsr)
+	var again := wsr.row_slots(10, 12.0, Vector2.UP)
+	var clear := INF
+	for q in again:
+		for o in offs: clear = minf(clear, q.distance_to(o))
+	ok(first == 10 and offs.size() == 10 and again.size() == 10 and clear >= 30.0 - 0.01,
+		"a standing row of %d: row_slots(10, 12, UP) gives %d slots, none within 30 of its members (%.2f at the nearest)" % [offs.size(), again.size(), clear])
+
+	# ---- review focus 2: portrait uses the left and right edges, never the bottom thumb band; a narrow window lands off screen
+	var wp := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1342})
+	wp.terrain = null
+	wp.set_view(_poly(313.77, 557.81))
+	var pr := wp.row_slots(10, 12.0, Vector2.RIGHT)
+	var px := INF if pr.is_empty() else 0.0
+	for q in pr: px = maxf(px, absf(q.x - 283.77))
+	var pd := wp.row_slots(10, 12.0, Vector2.DOWN)
+	var thumb := wp.open_poly[2].y
+	var pd_bad := 0
+	var p_near := INF
+	for q in pd:
+		if absf(absf(q.x) - 283.77) > 0.5 or q.y > thumb - World.ROW_CORNER + 0.5: pd_bad += 1
+	for q in pr + pd: p_near = minf(p_near, q.length())
+	ok(wp.view_portrait() and pr.size() == 10 and px <= 0.5 and pd.size() == 10 and pd_bad == 0 and p_near >= World.HERO_CLEAR,
+		"portrait: RIGHT stands at x 283.77 (%d slots, %.2f off); DOWN stands on a side edge above the thumb band (%d of %d astray); the nearest %.0f from the hero" % [pr.size(),
+		px, pd_bad, pd.size(), p_near])
+	var wnw := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1343})
+	wnw.terrain = null
+	var narrow_slots := 0
+	for hx in [[150.0, 100.0], [100.0, 300.0]]:
+		wnw.set_view(_poly(hx[0], hx[1]))
+		for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT, Vector2(1.0, -1.0).normalized()]:
+			narrow_slots += wnw.row_slots(8, 12.0, d).size()
+	wnw.set_view(_poly(150.0, 100.0))
+	var n8 := wnw.spawn_row(8, Vector2.UP)
+	var on8 := 0
+	for i in wnw.sw.n:
+		if wnw.on_screen(wnw.sw.pos[i]) or (wnw.sw.flags[i] & Swarm.F_SHROUD) != 0: on8 += 1
+	ok(narrow_slots == 0 and n8 == 8 and wnw.sw.n == 8 and on8 == 0 and wnw.tears.is_empty(),
+		"a narrow window (150 x 100, and 100 x 300 portrait): no slot (%d); spawn_row(8, UP) lands %d off screen (%d on screen or shrouded), no tear (%d)" % [narrow_slots, n8,
+		on8, wnw.tears.size()])
+
+	# ---- the row and its tear: shrouded until lift = born + hold_s(); the tear opens over TEAR_OPEN and closes over TEAR_CLOSE
+	var wt := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1344})
+	wt.terrain = null
+	wt.t = 320.0
+	var tn := wt.spawn_row(10, Vector2.UP)
+	if wt.tears.size() != 1:
+		ok(false, "spawn_row(10, UP) makes one tear (%d)" % wt.tears.size())
+	else:
+		var tr: World.Tear = wt.tears[0]
+		var tm := _tear_members(wt, tr)
+		var tsh := 0
+		var tr_r := 0.0
+		for i in tm:
+			if (wt.sw.flags[i] & Swarm.F_SHROUD) != 0: tsh += 1
+			tr_r = maxf(tr_r, float(Content.ENEMIES[wt.sw.kind[i]].r))
+		var span := tr.a.distance_to(tr.b)
+		var want := 9.0 * (2.0 * tr_r + World.ROW_GAP) + 2.0 * tr_r
+		ok(tn == 10 and tm.size() == 10 and tsh == 10 and not tr.fixed and tr.born == 320.0 and absf(tr.lift - tr.born - 2.5) < 1.0e-6
+			and absf(span - want) <= 0.5 and absf(tr.a.y + 165.24) <= 0.5 and absf(tr.b.y + 165.24) <= 0.5 and int(wt.metrics.row_foes) == 10,
+			"spawn_row(10, UP): %d members, %d shrouded, one tear from born %.1f to lift %.2f, along the row %.1f long (9s + 2r = %.1f), row_foes %d" % [tm.size(), tsh,
+			tr.born, tr.lift, span, want, int(wt.metrics.row_foes)])
+		wt.t = tr.born + 0.2
+		var ph := wt.tear_phase(tr)
+		ok(absf(ph.x - 0.5) < 1.0e-4 and ph.y == 0.0, "tear_phase 0.2 s after born: (%.3f, %.3f), half open and not closing" % [ph.x, ph.y])
+		wt.t = tr.lift - 0.01
+		wt._step_rows(DT)
+		_edge_tick(wt)
+		var held := 0
+		for i in _tear_members(wt, tr):
+			if (wt.sw.flags[i] & Swarm.F_SHROUD) != 0: held += 1
+		var ph_open := wt.tear_phase(tr)
+		wt.t = tr.lift
+		wt._step_rows(DT)
+		_edge_tick(wt)
+		var still := 0
+		var no_rush := 0
+		for i in _tear_members(wt, tr):
+			if (wt.sw.flags[i] & Swarm.F_SHROUD) != 0: still += 1
+			if (wt.sw.flags[i] & Swarm.F_FIREBRAND) == 0 and wt.sw.rush_t[i] <= 0.0: no_rush += 1
+		var kept_at_lift := wt.tears.size()
+		wt.t = tr.lift + 0.1
+		wt._step_rows(DT)
+		var ph_mid := wt.tear_phase(tr)
+		var kept_mid := wt.tears.size()
+		wt.t = tr.lift + World.TEAR_CLOSE + 1.0e-6
+		wt._step_rows(DT)
+		ok(held == 10 and ph_open == Vector2(1.0, 0.0) and still == 0 and no_rush == 0 and kept_at_lift == 1 and kept_mid == 1 and absf(ph_mid.y - 0.5) < 1.0e-3
+			and wt.tears.is_empty(),
+			"held to the lift (%d shrouded, tear %s); one tick after it none shrouded (%d), every non-Firebrand charging (%d not); closing at lift + 0.1 (%.2f); gone 0.2 s after (%d)" % [held,
+			str(ph_open), still, no_rush, ph_mid.y, wt.tears.size()])
+
+	# ---- the rows ride: every member stays at pp + off while the hero walks 200 units; inside view_r, so the far-ring recycle
+	# (past view_r + 280) never takes one
+	var wrd := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1345})
+	wrd.terrain = null
+	var m80 := wrd.spawn_row(80, Vector2.UP)                  # grunts at t 0: r 11, s 28, two ranks of floor(1035.62 / 28) + 1 = 37
+	var sh80 := _shroud_offs(wrd).size()
+	var out80 := 0
+	for i in wrd.sw.n:
+		if (wrd.sw.flags[i] & Swarm.F_SHROUD) == 0 and not wrd.on_screen(wrd.sw.pos[i]): out80 += 1
+	var m14 := wrd.spawn_row(14, Vector2.DOWN)
+	var ride_offs := _shroud_offs(wrd)
+	var ride_far := 0.0
+	for o in ride_offs: ride_far = maxf(ride_far, o.length())
+	var ride_dev := 0.0
+	for k in 120:
+		wrd.pp += Vector2(200.0 / 120.0, 0.0)
+		_edge_tick(wrd)
+		for i in wrd.sw.n:
+			if (wrd.sw.flags[i] & Swarm.F_SHROUD) != 0: ride_dev = maxf(ride_dev, wrd.sw.pos[i].distance_to(wrd.pp + wrd.sw.off[i]))
+	ok(m80 == 80 and sh80 == 74 and out80 == 6 and m14 == 14 and ride_offs.size() == 88 and ride_far < wrd.view_r and ride_dev <= 0.5 and _shroud_offs(wrd).size() == 88,
+		"the rows ride: %d + 14 shrouded (74 + 14; the %d with no slot off screen), the farthest %.0f from the hero (view_r %.0f), %.3f off pp + off at most over 200 units" % [sh80,
+		out80, ride_far, wrd.view_r, ride_dev])
+
+	# ---- when: Acts II-V of campaign, Daily and atlas runs, from EDGE_T until the boss
+	var node := {"id": 0, "x": 0, "y": 0, "tier": 1, "biome": 1, "mods": [], "kind": "map", "done": false, "open": true}
+	var when_bad := ""
+	for cfg in [{"mode": "campaign", "stage": 1}, {"mode": "campaign", "stage": 1, "daily": true}, {"mode": "atlas", "node": node}]:
+		cfg["hero"] = 0
+		cfg["seed"] = 1346
+		var wo := _world(cfg)
+		wo.t = World.EDGE_T
+		if not (wo.edge_rows_on() and wo.rows_now()): when_bad += " %s%s off at 240" % [cfg.mode, " daily" if wo.daily else ""]
+		wo.t = World.EDGE_T - 0.1
+		if wo.edge_rows_on() or wo.rows_now(): when_bad += " %s on before 240" % cfg.mode
+		wo.t = World.EDGE_T
+		wo.boss_spawned = true
+		if wo.edge_rows_on() or wo.rows_now(): when_bad += " %s on after the boss" % cfg.mode
+	for cfg in [{"mode": "campaign", "stage": 0}, {"mode": "campaign", "stage": 0, "daily": true}, {"mode": "rift", "gr": 1, "stage": 1}, {"mode": "pinnacle", "stage": 4}]:
+		cfg["hero"] = 0
+		cfg["seed"] = 1346
+		var wo := _world(cfg)
+		wo.t = 300.0
+		if wo.edge_rows_on() or wo.rows_now(): when_bad += " %s/%d on" % [cfg.mode, wo.stage]
+	ok(when_bad == "", "edge_rows_on: stage >= 1 of campaign, Daily and atlas from t 240 until the boss; not stage 0, a rift or the pinnacle%s" % when_bad)
+
+	# ---- the supply: in Act III at t 300 the alive floor's pack and a rate-path pack each come as a row; Act I keeps spawn_pack
+	var hook := []
+	for st in [2, 0]:
+		var wsu := _world({"mode": "campaign", "stage": st, "hero": 0, "seed": 1347})
+		wsu.t = 300.0
+		wsu.director.phase = Director.Phase.BUILD
+		wsu.director.phase_t = 100.0
+		var below := wsu.sw.n < wsu.alive_target()
+		wsu._step_supply(DT)
+		var floor_tears := wsu.tears.size()
+		wsu.director.phase = Director.Phase.RELAX            # the floor rests: the rate path alone
+		wsu._pack_next = 10
+		wsu.spawn_acc = 10.0
+		var p0 := wsu.supply_pack_foes
+		wsu._spawn_supply(DT)
+		hook.append([below, floor_tears, wsu.tears.size() - floor_tears, int(wsu.metrics.row_foes), wsu.supply_pack_foes - p0])
+	ok(hook[0][0] and hook[0][1] == 1 and hook[0][2] == 1 and hook[0][3] > 0 and hook[0][4] == 10,
+		"Act III at t 300 under alive_target: the floor's pack makes a tear (%d), a rate-path pack of 10 another (%d, %d supply pack foes), row_foes %d" % [hook[0][1],
+		hook[0][2], hook[0][4], hook[0][3]])
+	ok(hook[1][1] == 0 and hook[1][2] == 0 and hook[1][3] == 0 and hook[1][4] == 10,
+		"Act I at t 300: no tears (%d, %d), row_foes %d; its rate-path pack still comes (%d)" % [hook[1][1], hook[1][2], hook[1][3], hook[1][4]])
+
+	# ---- review focus 4: at the cap a row comes partly, its tear over only the members that came; capped = false ignores the cap
+	var wcap := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1348})
+	wcap.terrain = null
+	while wcap.sw.n < wcap.foe_cap() - 4: wcap.spawn_foe(Content.E.GRUNT)
+	var c4 := wcap.spawn_row(10, Vector2.UP)
+	var n_cap := wcap.sw.n
+	var c0 := wcap.spawn_row(10, Vector2.UP)
+	var c10 := wcap.spawn_row(10, Vector2.UP, 1.5, false)
+	if wcap.tears.size() != 2:
+		ok(false, "at the cap: a partial row and an uncapped row make two tears (%d)" % wcap.tears.size())
+	else:
+		var ct: World.Tear = wcap.tears[0]
+		var ut: World.Tear = wcap.tears[1]
+		var ct_r := 0.0
+		for i in _tear_members(wcap, ct): ct_r = maxf(ct_r, float(Content.ENEMIES[wcap.sw.kind[i]].r))
+		var c_span := ct.a.distance_to(ct.b)
+		var c_want := 3.0 * (2.0 * ct_r + World.ROW_GAP) + 2.0 * ct_r
+		ok(c4 == 4 and n_cap == wcap.foe_cap() and ct.uids.size() == 4 and absf(c_span - c_want) <= 0.5 and c0 == 0,
+			"foe_cap 4 below n + 10: spawn_row(10, UP) makes %d, its tear over those 4 (%.1f long, 3s + 2r = %.1f); at the cap another makes %d" % [c4, c_span, c_want, c0])
+		ok(c10 == 10 and wcap.sw.n == wcap.foe_cap() + 10 and ut.uids.size() == 10 and absf(ut.lift - ut.born - 1.5) < 1.0e-6,
+			"capped = false ignores foe_cap: %d more (n %d, cap %d), all shrouded (%d), lifting after the hold given (%.2f s)" % [c10, wcap.sw.n, wcap.foe_cap(),
+			ut.uids.size(), ut.lift - ut.born])
+
+	# ---- a row standing when the boss arrives lifts on schedule
+	var wba := _lock_world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1349}, Content.STAGE_TIME - 1.0)
+	var bn := wba.spawn_row(10, Vector2.UP)
+	if wba.tears.size() != 1:
+		ok(false, "a row before the boss makes one tear (%d)" % wba.tears.size())
+	else:
+		var bt: World.Tear = wba.tears[0]
+		var b_uids := bt.uids.duplicate()
+		var b_lift := bt.lift
+		var b_lifted := -1.0
+		var boss_at := -1.0
+		for k in 240:
+			wba.step(DT)
+			if boss_at < 0.0 and wba.boss_spawned: boss_at = wba.t
+			var sh := 0
+			for u in b_uids:
+				var i := wba.sw.index_of(u)
+				if i >= 0 and (wba.sw.flags[i] & Swarm.F_SHROUD) != 0: sh += 1
+			if sh == 0 and b_lifted < 0.0: b_lifted = wba.t
+		ok(bn == 10 and boss_at > 0.0 and boss_at < b_lift and b_lifted >= b_lift and b_lifted < b_lift + 1.5 * DT and not wba.edge_rows_on(),
+			"a row standing when the boss arrives (%.2f) lifts on schedule: at %.3f (lift %.3f); no rows after the boss" % [boss_at, b_lifted, b_lift])
+
+	# ---- review focus 3: a row over a frozen-then-thawed lake and a wall; at lift every member starts on walkable ground clear of props
+	var wg := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1351})
+	var T := wg.terrain
+	var lake := Vector2.INF
+	for rr in range(300, 6000, 32):
+		for k in 24:
+			var d := Vector2.from_angle(TAU * k / 24.0) * rr
+			var h := d + Vector2(0.0, 165.24)
+			if T.type_at(d) == Terrain.DEEP and T.passable(h) and T.props_clear(h, World.HERO_R):
+				lake = d
+				break
+		if lake != Vector2.INF: break
+	if lake == Vector2.INF:
+		ok(false, "a lake 165 above a walkable spot for the ground-at-lift check (none found)")
+	else:
+		wg.pp = lake + Vector2(0.0, 165.24)
+		T.freeze(lake, 200.0, 30.0)
+		_wall_ray(T, wg.pp + Vector2(56.0, -165.24), Vector2.RIGHT, 0.0, 60.0)
+		var gn := wg.spawn_row(9, Vector2.UP)
+		T.frozen.clear()                                       # it thaws while the row stands
+		var gt: World.Tear = wg.tears[0] if wg.tears.size() == 1 else null
+		var in_lake := 0
+		var in_wall := 0
+		if gt != null:
+			for i in _tear_members(wg, gt):
+				var p := wg.sw.pos[i]
+				if T.type_at(p) == Terrain.DEEP: in_lake += 1
+				elif not (T.passable(p) and T.props_clear(p, wg.sw.rad[i])): in_wall += 1
+			wg.t = gt.lift
+			wg._step_rows(DT)
+		var g_bad := 0
+		var g_shroud := 0
+		if gt != null:
+			for i in _tear_members(wg, gt):
+				var q := wg.sw.pos[i]
+				if not (T.passable(q) and T.props_clear(q, wg.sw.rad[i])): g_bad += 1
+				if (wg.sw.flags[i] & Swarm.F_SHROUD) != 0: g_shroud += 1
+		ok(gt != null and gn == 9 and in_lake >= 1 and in_wall >= 1 and g_bad == 0 and g_shroud == 0,
+			"a row of %d over a thawed lake (%d members) and a wall (%d): at lift %d stand where they cannot, %d still shrouded" % [gn, in_lake, in_wall, g_bad, g_shroud])
+
+	# ---- the hero's space: over 60 s of Act V from t 240 played by the bot, no member lands nearer the hero than HERO_CLEAR, and
+	# every shrouded member ends each tick at pp + off
+	var wh := _lock_world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1352}, World.EDGE_T)
+	var hb := Bot.new(wh, 7)
+	var h_rows := 0
+	var h_near := INF
+	var h_dev := 0.0
+	while wh.t < World.EDGE_T + 60.0 and not wh.over:
+		hb.think()
+		wh.step(DT)
+		for tr in wh.tears:
+			if tr.born != wh.t: continue
+			h_rows += 1
+			for i in _tear_members(wh, tr): h_near = minf(h_near, wh.sw.pos[i].distance_to(wh.pp))
+		for i in wh.sw.n:
+			if (wh.sw.flags[i] & Swarm.F_SHROUD) != 0: h_dev = maxf(h_dev, wh.sw.pos[i].distance_to(wh.pp + wh.sw.off[i]))
+	ok(h_rows >= 10 and h_near >= World.HERO_CLEAR and h_dev <= 0.5,
+		"a 60 s Act V bot run from t 240: %d rows, the nearest member %.0f from the hero at its landing (>= 140), shrouded members %.3f off pp + off at most" % [h_rows,
+		h_near, h_dev])
