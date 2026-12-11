@@ -826,3 +826,190 @@ Lockdown deaths: 9/12 (75%)
 Lockdown timeouts: 9/26
 
 late_bench base for 0.13: `0e31078` (0.12.2 game code with LATE_SEED).
+
+### Goal 1: measured and tuned (Task 6)
+
+Final constants: DMG_LATE_K 2.4 (was 3.0), GATHER_IN 52 (was 30), HOLD 3.0 (was 2.5), CHARGE_K 1.2 (was 1.5), CHARGE_T 1.75
+(was 1.5), EDGE_T 240 (unchanged), and the rate path's singles land as rows (`spawn_row(1, ...)`). Tasks 8 and 13 start from
+these values (R1). Mid Act V Normal, 240 s to the boss; every table is `tools/balance/report.py` on the run dir named.
+
+| Measure | Target | Baseline (Task 1: base13_a5, base13_a5w) | Now (g1_i5, 32 seeds; Warden g1_iw, 16) | Met |
+|---|---|---|---|---|
+| Foes on screen, outside Lockdowns: median | >= 40 | 20 | 43 | yes |
+| Share of seconds under 10, outside Lockdowns | <= 20% | 25% | 2% | yes |
+| Unshrouded foes on screen, outside Lockdowns: median | reported (< 12 lowers HOLD) | 20 | 20 | reported |
+| Shrouded foes on screen, outside Lockdowns: median | reported (the spec expects about 32) | 0 | 20 | reported; below the spec's 32 |
+| All seconds: median on screen / under 10 | checked after goal 2 | 15 / 38% | 32 / 23% | after goal 2 (Lockdown seconds are goal 2's) |
+| Mid A5 Normal wins | 8-10 of 16 (16-20 of 32) | 8/16 | 19/32 (59%) | yes |
+| Warden hero alone, mid A5 Normal | >= 4 of 16 | 4/16 | 8/16 (g1_iw) | yes |
+| Mid A3 Normal | about 70%; stop before 16/16 | 14/16 (0.12.1) | 14/16 (g1_a3f) | yes |
+| Mid A1 Normal | >= 85% | >= 85% (0.12.1) | 15/16 (g1_a1); the matrix cell is 3/4 | yes on 16 seeds; see below |
+| fresh1 wins | 8-10 of 16 | 10/16 | 10/16 (g1_f1) | yes |
+| fresh1's first two minutes | within noise of 0.12.1's f1 | | every shared field of every row equals f1's (the rows are gated on stage >= 1) | yes |
+| Kills a run, median in every cell | <= 13,200 | 7776 | at most 9348 in the matrix (g1_mx); 7036 in g1_i5 | yes |
+| Berserk share of mid time | 8-20% | 10.5% | 8.6% (g1_i5); 9.8% over the matrix | yes |
+| Volleys per Mortar / lines per Firebrand | >= 1 / >= 0.5 | 1.64 / 0.73 | 1.59 / 0.89 (g1_i5); matrix A5 2.82 / 1.46 | yes |
+| Mid deaths after 5:00 | most | 88% | 100% (g1_i5); 93% over the matrix | yes |
+| Boss fight, median | >= 45 s | 125.7 s | 88.6 s (g1_i5); 95.7 s over the matrix | yes |
+| late_bench, sim + view, High / Medium | within +5% of 0.12.2 | | -1.2% / -5.0% (LATE_EDGE=1, six seeds) | yes |
+
+Notes on the table.
+
+- The matrix's mid A1 Normal cell (4 seeds) won 3 of 4: hero 0 (the Warden) lost. Act I is untouched by every change here
+  (rows start at stage >= 1; DMG_LATE_K is scaled by the act), so 3/4 is four seeds of Act I's own spread. On the standing
+  measure's 16 seeds (`run_cell.sh g1_a1 4 mid 0 0 16`) it is 15/16.
+- The shrouded median is 20, not the spec's 32. The rows' slots are the limit: an edge takes one rank of floor(L / s) + 1
+  bodies, spaced for the widest body of the pack, and only bodies of r <= (GATHER_IN - 6) / 3 get a second rank (R3).
+  Lengthening HOLD to its ceiling of 3.0 and GATHER_IN to 52 is how it reached 20. The screen measure is met on the whole
+  (43) because the unshrouded 20 and the shrouded 20 add up past 40.
+- The win counts of 7/16 to 9/16 on 16 seeds are noisy; levers that moved screen by 1 or 2 were read on 32 seeds.
+
+#### Levers moved, in order
+
+Each lever from the state before it; the run that justified it is in the log below.
+
+1. GATHER_IN 30 -> 42 (g1_b: screen 34 -> 39) -> 60 (g1_c: 36, under 10 9%, no better) -> back to 42. Screen short of 40.
+2. Singles land as rows (g1_d, 32 seeds: screen 37, wins 14/32). It added nothing measurable; kept, since it is the brief's
+   second screen lever and costs one tear per single.
+3. DMG_LATE_K 3.0 -> 2.4 (g1_e: wins 14/32 -> 20/32; Act III g1_e3 14/16). Wins were under 50%.
+4. HOLD 2.5 -> 3.0 (g1_f: screen 37 -> 40, wins 20/32 -> 18/32). This is the allowed HOLD ceiling. The brief lists HOLD up
+   as a wins-over-65% lever; here it was used for the screen after the wins had been brought up to the band's top by step 3,
+   and the Warden check that followed (g1_warden, 2/16) failed.
+5. CHARGE_K 1.5 -> 1.2 (g1_g5, g1_gw: wins 19/32, Warden 4/16, Act III g1_g3 13/16; screen 39). The brief's second wins lever,
+   used here for the Warden tripwire (2/16 -> 4/16) with wins in band.
+6. GATHER_IN 42 -> 52 (g1_h5: screen 41, wins 22/32 = 69%, over 65%; g1_hw: Warden 9/16).
+7. CHARGE_T 1.5 -> 1.75 (g1_i5: wins 19/32, screen 43, Warden g1_iw 8/16, Act III g1_a3f 14/16). Wins over 65%.
+
+#### Run log
+
+All runs are `tools/balance/run_cell.sh <tag> 4 <prof> <act 0-4> <torment> <seeds> [hero]`; the constants are cumulative. The
+numbers are from `report.py build/balance/<tag>`: the wins column, the Foes-on-screen table's "no Lockdown" columns, and the
+per-hero table. "Shrouded" is the median of the rows' `shroud` samples outside Lockdowns (not a column of report.py).
+
+| tag | cell (`run_cell.sh <tag> 4 ...`) | constants | wins | no Lockdown: median on screen | under 10 | unshrouded | shrouded | Warden hero wins |
+|---|---|---|---|---|---|---|---|---|
+| g1_a5 | mid 4 0 16 | GATHER_IN 30, DMG_LATE_K 3.0, HOLD 2.5, CHARGE_K 1.5, CHARGE_T 1.5 (Task 3's values) | 7/16 | 34 | 3% | 21 | 13 | 0/4 |
+| g1_b | mid 4 0 16 | GATHER_IN 42 | 9/16 | 39 | 4% | 22 | 14.0 | 0/4 |
+| g1_c | mid 4 0 16 | GATHER_IN 60 | 7/16 | 36 | 9% | 20 | 13.0 | 0/4 |
+| g1_d | mid 4 0 32 | GATHER_IN 42, singles land as rows (first 16 seeds, then resumed to 32; the line is the 32) | 14/32 | 37 | 3% | 19 | 16.0 | 1/8 |
+| g1_e | mid 4 0 32 | + DMG_LATE_K 2.4 | 20/32 | 37 | 3% | 19 | 16 | 2/8 |
+| g1_e3 | mid 2 0 16 | as g1_e (Act III) | 14/16 | 36 | 3% | 18 | 15 | 2/4 |
+| g1_f | mid 4 0 32 | + HOLD 3.0 | 18/32 | 40 | 2% | 19 | 17 | 1/8 |
+| g1_warden | mid 4 0 16 0 | as g1_f (Warden only) | 2/16 | 77 | 0% | 57 | 18.0 | 2/16 |
+| g1_a3 | mid 2 0 16 | as g1_f (Act III) | 15/16 | 37 | 3% | 17 | 18 | 3/4 |
+| g1_g5 | mid 4 0 32 | + CHARGE_K 1.2 | 19/32 | 39 | 2% | 19 | 17 | 3/8 |
+| g1_gw | mid 4 0 16 0 | as g1_g5 (Warden only) | 4/16 | 82 | 1% | 62 | 17.0 | 4/16 |
+| g1_g3 | mid 2 0 16 | as g1_g5 (Act III) | 13/16 | 36 | 2% | 16 | 17.0 | 1/4 |
+| g1_h5 | mid 4 0 32 | + GATHER_IN 52 | 22/32 | 41 | 2% | 19 | 20 | 2/8 |
+| g1_hw | mid 4 0 16 0 | as g1_h5 (Warden only) | 9/16 | 91 | 0% | 70 | 20.0 | 9/16 |
+| g1_i5 | mid 4 0 32 | + CHARGE_T 1.75: the final constants | 19/32 | 43 | 2% | 20 | 20.0 | 3/8 |
+| g1_iw | mid 4 0 16 0 | final (Warden only) | 8/16 | 86 | 0% | 65 | 20.0 | 8/16 |
+| g1_a3f | mid 2 0 16 | final (Act III) | 14/16 | 40 | 2% | 18 | 20.0 | 2/4 |
+| g1_a1 | mid 0 0 16 | final (Act I) | 15/16 | 14 | 41% | 14 | 0.0 | 3/4 |
+
+The full report.py tables of every run are in the Task 6 report (`.superpowers/sdd/2026-12-10-midgame-0.13/task-6-report.md`).
+
+#### The final tables
+
+`run_cell.sh g1_i5 4 mid 4 0 32`, then `python3 tools/balance/report.py build/balance/g1_i5`:
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 19/32 | 429 | 100% (13) | 88.6 | 0.09 | 0.07 | 0.13 | 91 | 7036 | 28 |
+| **total** | 19/32 | 429 | 100% (13) | 88.6 | 0.09 | 0.07 | 0.13 | 91 | 7036 | 28 |
+
+Lockdowns (mid, all tiers)
+
+| act | runs | started | cleared | timed out | dropped | Whisperer/Gate moved in (R38) | deaths in one | stings | most stings in a run |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 32 | 59 | 35 | 12 | 1 | 6 | 12 | 19 | 5 |
+| **total** | 32 | 59 | 35 | 12 | 1 | 6 | 12 | 19 | 5 |
+
+Executions and Fury (mid, all tiers)
+
+| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 32 | 285 | 7.0 | 97% | 145 | 4.5 | 97% | 1439 | 8.6% |
+| **total** | 32 | 285 | 7.0 | 97% | 145 | 4.5 | 97% | 1439 | 8.6% |
+
+Threats acting (mid, all tiers): volleys per Mortar and lines per Firebrand (metrics.threats), median over runs that had one
+
+| act | runs | with a Mortar | volleys/mortar | with a Firebrand | lines/firebrand |
+|---|---|---|---|---|---|
+| A5 | 32 | 29 | 1.59 | 29 | 0.89 |
+| **total** | 32 | 29 | 1.59 | 29 | 0.89 |
+
+Foes on screen, 240 s to the boss (mid): all samples, then outside a Lockdown (lock 0), then inside one (lock 1)
+
+| act, torment | runs | samples | median | share under 10 | median unshrouded | median (no Lockdown) | share under 10 (no Lockdown) | median unshrouded (no Lockdown) | median in a Lockdown |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 32 | 6867 | 32 | 23% | 15 | 43 | 2% | 20 | 7 |
+
+Per hero (mid): runs, wins and median foes on screen, 240 s to the boss
+
+| act, torment | hero | runs | wins | median on screen |
+|---|---|---|---|---|
+| A5 T0 | 0 | 8 | 3 | 62 |
+| A5 T0 | 1 | 8 | 6 | 27 |
+| A5 T0 | 2 | 8 | 4 | 27 |
+| A5 T0 | 3 | 8 | 6 | 31 |
+
+Lockdown deaths: 12/13 (92%)
+Lockdown timeouts: 12/59
+
+`run_cell.sh g1_iw 4 mid 4 0 16 0` (the Warden hero alone), then `python3 tools/balance/report.py build/balance/g1_iw`:
+
+| act, torment | wins/n | median death t (s) | deaths after 300 s | median boss fight (s) | median onscreen / cap | median onscreen / cap from 120 s | median near / cap | worst onscreen_low_s | median kills | median boss lvl |
+|---|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 8/16 | 457 | 100% (8) | 72.7 | 0.20 | 0.14 | 0.27 | 72 | 5746 | 26 |
+| **total** | 8/16 | 457 | 100% (8) | 72.7 | 0.20 | 0.14 | 0.27 | 72 | 5746 | 26 |
+
+Lockdowns (mid, all tiers)
+
+| act | runs | started | cleared | timed out | dropped | Whisperer/Gate moved in (R38) | deaths in one | stings | most stings in a run |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 16 | 30 | 12 | 11 | 0 | 4 | 7 | 47 | 12 |
+| **total** | 16 | 30 | 12 | 11 | 0 | 4 | 7 | 47 | 12 |
+
+Executions and Fury (mid, all tiers)
+
+| act | runs | executions | median a run | runs with one | Berserks | median a run | runs with one | Berserk s | share of time in Berserk |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 | 16 | 123 | 7.0 | 100% | 67 | 4.0 | 100% | 669 | 8.3% |
+| **total** | 16 | 123 | 7.0 | 100% | 67 | 4.0 | 100% | 669 | 8.3% |
+
+Threats acting (mid, all tiers): volleys per Mortar and lines per Firebrand (metrics.threats), median over runs that had one
+
+| act | runs | with a Mortar | volleys/mortar | with a Firebrand | lines/firebrand |
+|---|---|---|---|---|---|
+| A5 | 16 | 15 | 2.85 | 15 | 1.30 |
+| **total** | 16 | 15 | 2.85 | 15 | 1.30 |
+
+Foes on screen, 240 s to the boss (mid): all samples, then outside a Lockdown (lock 0), then inside one (lock 1)
+
+| act, torment | runs | samples | median | share under 10 | median unshrouded | median (no Lockdown) | share under 10 (no Lockdown) | median unshrouded (no Lockdown) | median in a Lockdown |
+|---|---|---|---|---|---|---|---|---|---|
+| A5 T0 | 16 | 3546 | 43 | 23% | 32 | 86 | 0% | 65 | 12 |
+
+Per hero (mid): runs, wins and median foes on screen, 240 s to the boss
+
+| act, torment | hero | runs | wins | median on screen |
+|---|---|---|---|---|
+| A5 T0 | 0 | 16 | 8 | 43 |
+
+Lockdown deaths: 7/8 (88%)
+Lockdown timeouts: 11/30
+
+#### Must not break (final constants)
+
+`run_matrix.sh g1_mx 4 4` (93 runs), `run_fresh1.sh g1_f1 4 16` and `run_cell.sh g1_a3f 4 mid 2 0 16`: see the Task 6 report for the
+full tables. Matrix mid cells: A1 T0 3/4, A2 T0 4/4, A3 T0 4/4, A4 T0 3/4, A5 T0 3/4; the largest median kills in a cell is 9348
+(the largest single run 11,523); Berserk 9.8% of mid time; Mortar volleys 1.90-2.82 and Firebrand lines 1.00-1.46 by act; mid
+deaths after 5:00 93%; boss fight median 95.7 s. fresh1 10/16, rows equal to 0.12.1's f1 on every shared field.
+
+#### Phone budget
+
+late_bench with `LATE_EDGE=1` (a third of the supply foes asked for as shrouded rows on both long edges; the slots take 90 of
+the 133, which is 18% of the 488 foes). Against the 0.12.2 base `0e31078`, six seeds, three runs a side, interleaved
+(`tools/late_compare.py`): tier 3 (High) -1.2%, tier 2 (Medium) -5.0%, median per-seed sim + view. The first build of the tear
+strips cost +7.3% on High: see docs/OPTIMIZATION.md "## 0.13".

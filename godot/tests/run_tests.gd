@@ -9211,8 +9211,9 @@ func _edge_tests() -> void:
 	var wk := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1300})
 	wk.sw.rush_k = 9.0
 	wk.step(DT)
-	ok(World.HOLD == 2.5 and World.CHARGE_K == 1.5 and World.CHARGE_T == 1.5 and wk.hold_s() == 2.5 and wk.charge_k() == 1.5 and wk.sw.rush_k == 1.5,
-		"HOLD 2.5, CHARGE_K 1.5, CHARGE_T 1.5; hold_s() and charge_k() return them; a step hands charge_k() to the swarm (%.2f)" % wk.sw.rush_k)
+	# 0.13 Task 6 tuned these from the start values 2.5, 1.5 and 1.5 (docs/BALANCE.md "Goal 1"); the test pins the committed ones
+	ok(World.HOLD == 3.0 and World.CHARGE_K == 1.2 and World.CHARGE_T == 1.75 and wk.hold_s() == 3.0 and wk.charge_k() == 1.2 and wk.sw.rush_k == 1.2,
+		"HOLD 3.0, CHARGE_K 1.2, CHARGE_T 1.75; hold_s() and charge_k() return them; a step hands charge_k() to the swarm (%.2f)" % wk.sw.rush_k)
 
 	# ---- it rides the hero: its landing offset from pp every tick while the hero walks; a grunt dropped on its spot moves it not
 	var wr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1301})
@@ -9361,6 +9362,7 @@ func _edge_tests() -> void:
 	wl.sw.shroud(li, Vector2(0.0, -165.0))
 	for k in 3: wl.spawn_foe(Content.E.GRUNT, wl.pp + Vector2(9.0 * (k - 1), -150.0 + 6.0 * k), 0)      # a crowd in its path
 	_edge_tick(wl)
+	wl.sw.rush_k = wl.charge_k()                  # _edge_tick does not run the step that hands it over
 	wl.lift_foe(li)
 	var l_rush := wl.sw.rush_t[li]
 	var l_flags := wl.sw.flags[li]
@@ -9372,10 +9374,10 @@ func _edge_tests() -> void:
 		_edge_tick(wl)
 		bend = maxf(bend, absf((wl.sw.pos[li] - p0).cross(axis)))
 	var drop := d0 - wl.sw.pos[li].distance_to(wl.pp)
-	var want := 0.5 * wl.sw.spd[li] * 1.5
-	ok(l_rush == 1.5 and (l_flags & Swarm.F_SHROUD) == 0, "lift_foe on a grunt: unshrouded, rush_t %.3f" % l_rush)
+	var want := 0.5 * wl.sw.spd[li] * World.CHARGE_K
+	ok(l_rush == World.CHARGE_T and (l_flags & Swarm.F_SHROUD) == 0, "lift_foe on a grunt: unshrouded, rush_t %.3f (CHARGE_T)" % l_rush)
 	ok(absf(drop - want) <= 0.05 * want and bend < 0.5,
-		"its first 0.5 s of charge close %.1f on the hero (0.5 x spd x 1.5 = %.1f) along a straight line through a crowd (%.2f off it)" % [drop, want, bend])
+		"its first 0.5 s of charge close %.1f on the hero (0.5 x spd x CHARGE_K = %.1f) along a straight line through a crowd (%.2f off it)" % [drop, want, bend])
 	var ci2 := wl.spawn_foe(Content.E.GRUNT, wl.pp + Vector2(60.0, 0.0), 0)
 	wl.sw.shroud(ci2, Vector2(60.0, 0.0))
 	_edge_tick(wl)
@@ -9735,15 +9737,23 @@ func _edge_view_tests() -> void:
 	await get_tree().process_frame
 	sv2.data = keep2
 
+## A world whose rows stand at the 0.13 start depth (GATHER_IN 30): the geometry tests below pin that algorithm's numbers.
+## Task 6 tuned the shipped depth to 52 (docs/BALANCE.md "Goal 1"); one test pins that value and one checks its second ranks.
+func _world30(cfg: Dictionary) -> World:
+	var w := _world(cfg)
+	w.gather_in = 30.0
+	return w
+
 func _edge_row_tests() -> void:
 	print("== 0.13: rows at the open edge")
 	const DT := 1.0 / 60.0
-	ok(World.EDGE_T == 240.0 and World.GATHER_IN == 30.0 and World.HERO_CLEAR == 140.0 and World.ROW_GAP == 6.0 and World.ROW_CORNER == 40.0
+	# GATHER_IN 30 at the start, 52 after Task 6's tuning (docs/BALANCE.md "Goal 1")
+	ok(World.EDGE_T == 240.0 and World.GATHER_IN == 52.0 and World.HERO_CLEAR == 140.0 and World.ROW_GAP == 6.0 and World.ROW_CORNER == 40.0
 		and World.OPEN_TOP == 136.0 / 720.0 and World.OPEN_BOTTOM == 0.12 and World.OPEN_MID == 0.6 and World.TEAR_OPEN == 0.4 and World.TEAR_CLOSE == 0.2,
-		"EDGE_T 240, GATHER_IN 30, HERO_CLEAR 140, ROW_GAP 6, ROW_CORNER 40, OPEN_TOP 136/720, OPEN_BOTTOM 0.12, OPEN_MID 0.6, TEAR_OPEN 0.4, TEAR_CLOSE 0.2")
+		"EDGE_T 240, GATHER_IN 52, HERO_CLEAR 140, ROW_GAP 6, ROW_CORNER 40, OPEN_TOP 136/720, OPEN_BOTTOM 0.12, OPEN_MID 0.6, TEAR_OPEN 0.4, TEAR_CLOSE 0.2")
 
 	# ---- the share cut: the open view is the view minus OPEN_TOP of its height at the top and OPEN_BOTTOM at the bottom
-	var wv := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1340})
+	var wv := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1340})
 	wv.terrain = null
 	var op := wv.open_poly
 	ok(op.size() == 4 and absf(op[0].y + 195.24) <= 0.1 and absf(op[1].y + 195.24) <= 0.1 and absf(op[2].y - 238.47) <= 0.1 and absf(op[3].y - 238.47) <= 0.1
@@ -9791,7 +9801,7 @@ func _edge_row_tests() -> void:
 	var r18 := _row_line(two18, -165.24)
 	ok(two18.size() == 25 and r18[0] == 25, "R3: row_slots(80, 18, UP) gives the first rank alone: %d slots, %d at -165.24 (floor(1035.62 / 42) + 1 = 25)" % [two18.size(), r18[0]])
 	# a brute-led pack of 80 (Act V near the boss, where 80 picks hold a brute): the first rank stands, the rest lands off screen
-	var wbr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1353})
+	var wbr := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1353})
 	wbr.terrain = null
 	wbr.t = 470.0
 	var b80 := wbr.spawn_row(80, Vector2.UP)
@@ -9809,7 +9819,7 @@ func _edge_row_tests() -> void:
 	var rf_n := 0
 	var rf_in := INF
 	for hv in [[557.81, 313.77], [313.77, 557.81]]:
-		var wrf := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1354})
+		var wrf := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1354})
 		wrf.terrain = null
 		wrf.set_view(_poly(hv[0], hv[1]))
 		for sweep in 2:
@@ -9821,10 +9831,24 @@ func _edge_row_tests() -> void:
 	ok(rf_n > 0 and rf_in >= 18.0 - 0.01,
 		"R3: %d slots of r 18 in landscape and portrait, every centre at least r inside the open view (%.2f at the nearest)" % [rf_n, rf_in])
 
+	# the shipped depth (GATHER_IN 52 >= 3r + 6 for r 15): bodies of r 12 and r 8 get a second rank, and every centre stays at least r
+	# inside the open view (R3); the second rank stands s nearer the edge than the first
+	var wsh := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1356})
+	wsh.terrain = null
+	var sh12 := wsh.row_slots(80, 12.0, Vector2.UP)
+	var sh_in := INF
+	var sh_ys := {}
+	for q in sh12:
+		sh_in = minf(sh_in, _open_inside(wsh.open_poly, q))
+		sh_ys[snappedf(q.y, 0.01)] = true
+	ok(wsh.gather_in == World.GATHER_IN and sh_ys.size() == 2 and sh12.size() > 35 and sh_in >= 12.0 - 0.01,
+		"shipped GATHER_IN %.0f: row_slots(80, 12, UP) stands %d slots on %d ranks (more than the 35 of one), every centre at least r inside the open view (%.2f at the nearest)" % [
+		World.GATHER_IN, sh12.size(), sh_ys.size(), sh_in])
+
 	# ---- a standing row (grunts at t 0: r 11, s 28, x -126 .. 126 at y -165.24): the next row's slots keep s from its members.
 	# r 12 over it: every first-rank slot is taken and its second rank would not fit (R3), so none; shifted up-right, the free
 	# half of the first rank stands; r 8 (s 22): the second rank fits, right behind it
-	var wsr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1341})
+	var wsr := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1341})
 	wsr.terrain = null
 	var first := wsr.spawn_row(10, Vector2.UP)
 	var offs := _shroud_offs(wsr)
@@ -9843,7 +9867,7 @@ func _edge_row_tests() -> void:
 		again.size(), aside.size(), clear, behind.size(), clear8])
 
 	# ---- review focus 2: portrait uses the left and right edges, never the bottom thumb band; a narrow window lands off screen
-	var wp := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1342})
+	var wp := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1342})
 	wp.terrain = null
 	wp.set_view(_poly(313.77, 557.81))
 	var pr := wp.row_slots(10, 12.0, Vector2.RIGHT)
@@ -9859,7 +9883,7 @@ func _edge_row_tests() -> void:
 	ok(wp.view_portrait() and pr.size() == 10 and px <= 0.5 and pd.size() == 10 and pd_bad == 0 and p_near >= World.HERO_CLEAR,
 		"portrait: RIGHT stands at x 283.77 (%d slots, %.2f off); DOWN stands on a side edge above the thumb band (%d of %d astray); the nearest %.0f from the hero" % [pr.size(),
 		px, pd_bad, pd.size(), p_near])
-	var wnw := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1343})
+	var wnw := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1343})
 	wnw.terrain = null
 	var narrow_slots := 0
 	for hx in [[150.0, 100.0], [100.0, 300.0]]:
@@ -9876,7 +9900,7 @@ func _edge_row_tests() -> void:
 		on8, wnw.tears.size()])
 
 	# ---- the row and its tear: shrouded until lift = born + hold_s(); the tear opens over TEAR_OPEN and closes over TEAR_CLOSE
-	var wt := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1344})
+	var wt := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1344})
 	wt.terrain = null
 	wt.t = 320.0
 	var tn := wt.spawn_row(10, Vector2.UP)
@@ -9892,7 +9916,7 @@ func _edge_row_tests() -> void:
 			tr_r = maxf(tr_r, float(Content.ENEMIES[wt.sw.kind[i]].r))
 		var span := tr.a.distance_to(tr.b)
 		var want := 9.0 * (2.0 * tr_r + World.ROW_GAP) + 2.0 * tr_r
-		ok(tn == 10 and tm.size() == 10 and tsh == 10 and not tr.fixed and tr.born == 320.0 and absf(tr.lift - tr.born - 2.5) < 1.0e-6
+		ok(tn == 10 and tm.size() == 10 and tsh == 10 and not tr.fixed and tr.born == 320.0 and absf(tr.lift - tr.born - World.HOLD) < 1.0e-6
 			and absf(span - want) <= 0.5 and absf(tr.a.y + 165.24) <= 0.5 and absf(tr.b.y + 165.24) <= 0.5 and int(wt.metrics.row_foes) == 10,
 			"spawn_row(10, UP): %d members, %d shrouded, one tear from born %.1f to lift %.2f, along the row %.1f long (9s + 2r = %.1f), row_foes %d" % [tm.size(), tsh,
 			tr.born, tr.lift, span, want, int(wt.metrics.row_foes)])
@@ -9928,7 +9952,7 @@ func _edge_row_tests() -> void:
 
 	# ---- the rows ride: every member stays at pp + off while the hero walks 200 units; inside view_r, so the far-ring recycle
 	# (past view_r + 280) never takes one
-	var wrd := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1345})
+	var wrd := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1345})
 	wrd.terrain = null
 	var m80 := wrd.spawn_row(80, Vector2.UP)                  # grunts at t 0: r 11, s 28: one rank of floor(1035.62 / 28) + 1 = 37 (R3: no second)
 	var sh80 := _shroud_offs(wrd).size()
@@ -9955,7 +9979,7 @@ func _edge_row_tests() -> void:
 	for cfg in [{"mode": "campaign", "stage": 1}, {"mode": "campaign", "stage": 1, "daily": true}, {"mode": "atlas", "node": node}]:
 		cfg["hero"] = 0
 		cfg["seed"] = 1346
-		var wo := _world(cfg)
+		var wo := _world30(cfg)
 		wo.t = World.EDGE_T
 		if not (wo.edge_rows_on() and wo.rows_now()): when_bad += " %s%s off at 240" % [cfg.mode, " daily" if wo.daily else ""]
 		wo.t = World.EDGE_T - 0.1
@@ -9966,7 +9990,7 @@ func _edge_row_tests() -> void:
 	for cfg in [{"mode": "campaign", "stage": 0}, {"mode": "campaign", "stage": 0, "daily": true}, {"mode": "rift", "gr": 1, "stage": 1}, {"mode": "pinnacle", "stage": 4}]:
 		cfg["hero"] = 0
 		cfg["seed"] = 1346
-		var wo := _world(cfg)
+		var wo := _world30(cfg)
 		wo.t = 300.0
 		if wo.edge_rows_on() or wo.rows_now(): when_bad += " %s/%d on" % [cfg.mode, wo.stage]
 	ok(when_bad == "", "edge_rows_on: stage >= 1 of campaign, Daily and atlas from t 240 until the boss; not stage 0, a rift or the pinnacle%s" % when_bad)
@@ -9974,7 +9998,7 @@ func _edge_row_tests() -> void:
 	# ---- the supply: in Act III at t 300 the alive floor's pack and a rate-path pack each come as a row; Act I keeps spawn_pack
 	var hook := []
 	for st in [2, 0]:
-		var wsu := _world({"mode": "campaign", "stage": st, "hero": 0, "seed": 1347})
+		var wsu := _world30({"mode": "campaign", "stage": st, "hero": 0, "seed": 1347})
 		wsu.t = 300.0
 		wsu.director.phase = Director.Phase.BUILD
 		wsu.director.phase_t = 100.0
@@ -9995,7 +10019,7 @@ func _edge_row_tests() -> void:
 		"Act I at t 300: no tears (%d, %d), row_foes %d; its rate-path pack still comes (%d)" % [hook[1][1], hook[1][2], hook[1][3], hook[1][4]])
 
 	# ---- review focus 4: at the cap a row comes partly, its tear over only the members that came; capped = false ignores the cap
-	var wcap := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1348})
+	var wcap := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1348})
 	wcap.terrain = null
 	while wcap.sw.n < wcap.foe_cap() - 4: wcap.spawn_foe(Content.E.GRUNT)
 	var c4 := wcap.spawn_row(10, Vector2.UP)
@@ -10040,7 +10064,7 @@ func _edge_row_tests() -> void:
 			"a row standing when the boss arrives (%.2f) lifts on schedule: at %.3f (lift %.3f); no rows after the boss" % [boss_at, b_lifted, b_lift])
 
 	# ---- review focus 3: a row over a frozen-then-thawed lake and a wall; at lift every member starts on walkable ground clear of props
-	var wg := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1351})
+	var wg := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1351})
 	var T := wg.terrain
 	var lake := Vector2.INF
 	for rr in range(300, 6000, 32):
@@ -10102,7 +10126,7 @@ func _edge_row_tests() -> void:
 	# ---- the mirrored season: an elite member's twin (spawn_foe) joins its row: the next free slot, shrouded and in the tear, else
 	# off screen; no foe a spawn_row makes stands on screen unshrouded. Act V at t 470 with the "elite" mod (x3 elites), rows of 14
 	# from the four sides until the long edges are full, so twins meet both a free slot and none
-	var wmi := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1355, "season": "mirrored"})
+	var wmi := _world30({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1355, "season": "mirrored"})
 	wmi.terrain = null
 	wmi.t = 470.0
 	wmi.map_mods = ["elite"]

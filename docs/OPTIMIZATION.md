@@ -393,3 +393,34 @@ content: fire-spread arc effects alive went from 30-49 to 74-84 (about 1840 -> 2
 the other five seeds spreads differ by +4%. The sample is one seed in the first measures and six in the others. Ruling R12:
 by the spec's wording (no regression at Act V's worst moment beyond measurement noise) it is met. `late_bench.gd` is unchanged.
 
+
+## 0.13
+
+### Goal 1: the rift-tear wall against the phone budget (Task 6)
+
+`LATE_EDGE=1` in `late_bench.gd` stands shrouded rows on both long edges of the open view: foes made with `World.spawn_row`
+in packs of 8, each from its own direction (up to 1.2 rad off the edge's normal), with a hold of 1e6 s so none lifts, and with
+their tears drawn. It asks for a third of the supply's cap (133 of 400), half a side; the rows' slots take 90 of them (the first
+rank of an edge holds about 25 bodies, and a second rank only where a whole body stays inside the open view). Packs'
+members with no slot, which land off screen, are removed, so the supply's top-up keeps the total at 488 foes. The LATE line
+prints `edge <n>` (the shrouded foes alive at the freeze: 90). Headless, so the tears' cost is the view's scripts', as for the
+rest of the view. Method: `tools/late_compare.py --base <0e31078 checkout> --new <this tree> --tier <n> --env-new LATE_EDGE=1`,
+six seeds (4207, 11, 222, 3333, 44444, 5150), three runs a side, interleaved; the figure is the median of the six per-seed
+sim + view deltas, and within noise means at most +5%.
+
+| Build | Tier 3 (High) | Tier 2 (Medium) |
+|---|---|---|
+| First: ImmediateMesh tear strips, 41 shrouded (one `spawn_row` of a side) | LATECMP tier 3: +7.3% (sim -11.7%, view +29.8%) | LATECMP tier 2: +3.9% (sim -13.1%, view +31.7%) |
+| Strips as one indexed ArrayMesh, one height a sample, 41 shrouded | LATECMP tier 3: -2.0% (sim -11.6%, view +7.1%) | LATECMP tier 2: -5.3% (sim -13.1%, view +7.6%) |
+| Final: the same strips, packs of 8 from varied directions, 90 shrouded, GATHER_IN 52 | LATECMP tier 3: -1.2% (sim -12.6%, view +16.5%) | LATECMP tier 2: -5.0% (sim -14.2%, view +12.6%) |
+
+What the first build cost, and the fix. `LATE_PARTS=1` on the first build (seed 4207, High) printed the view's `tears` part at
+1.355 ms a frame, the one part the base lacks: `TearStrips.update` rebuilt an `ImmediateMesh` with a script call for each of
+about 24 vertices a sample, and each sample built nested arrays. The strips are now one indexed `ArrayMesh` surface a frame,
+built from packed arrays with five vertices a sample and one ground height a sample, not five (the spine's; a strip is at most
+72 units wide): `tears` fell to 0.33 ms for 41 shrouded foes (0.65 ms for the final 90, in a few more tears). The shader and
+the geometry are unchanged. Nothing else in the view was costly, so R63's separation-in-thirds option was not needed.
+
+The sim side falls by 11-14% because a shrouded foe neither moves nor separates (they are held at their offsets), so the sample
+holds 90 fewer active foes. That is what the game does too, but it also means the headless sim+view sum is the right
+comparison, not the view alone, which rises 7-17% for the tears.

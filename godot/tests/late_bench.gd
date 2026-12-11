@@ -21,7 +21,7 @@ extends Node
 ## edges of the open view, made with World.spawn_row (half on the top edge, the rest on the bottom; repeated calls fill the second
 ## rank) with a hold far longer than the bench, so they never lift, and their tears are drawn. They count among the supply's
 ## cap (the top-up keeps the total), so the rest of the supply is two thirds. The LATE line prints `edge <n>`: the shrouded
-## foes alive at the freeze (a row is limited by its slots, so n can fall short of a third on a small view).
+## foes alive at the freeze (the rows' slots limit it: at most about 90 of a third, 133, fit the open view's two long edges).
 ## LATE_KIT=proj swaps the hero's weapons for a projectile build (wisp, totem, bolt, glaive, +2 projectiles), whose shots
 ## re-aim through World.nearest_target while they fly. LATE_OPEN=1 leaves the Lockdown out: the same cap of supply foes,
 ## roles and Hunter pack, but no sealed ring, and the balance harness's Bot walks the hero (kiting, as in a run), so the
@@ -147,17 +147,31 @@ func _build(w: World) -> void:
 	w.buffs.add("berserk")
 
 ## LATE_EDGE: n supply foes as shrouded rows, half on the top edge and the rest on the bottom, held far past the bench's end.
+## Rows of EDGE_ROW foes (one tear each, as a pack makes): a bigger call would space itself for its widest body and send the rest
+## off screen. Each pack comes from its own direction (up to 1.2 rad off the edge's normal, as a run's packs do), so the rows
+## land at different places along the edge. Stops at n shrouded on a side, or when 8 calls in a row stand none (the edge is full).
+const EDGE_ROW := 8
 func _edge_rows(w: World, n: int) -> void:
 	for side in 2:
 		var want := (n + 1) / 2 if side == 0 else n - (n + 1) / 2
 		var n0 := w.sw.n
 		var got := 0
 		var stuck := 0
-		while got < want and stuck < 3:
-			var m := w.spawn_row(want - got, Vector2.UP if side == 0 else Vector2.DOWN, 1.0e6, false)
+		while got < want and stuck < 8:
+			var before := _shrouded(w)
+			w.spawn_row(mini(EDGE_ROW, want - got), (Vector2.UP if side == 0 else Vector2.DOWN).rotated(rng.randf_range(-1.2, 1.2)), 1.0e6, false)
+			var m := _shrouded(w) - before
 			got += m
 			stuck = stuck + 1 if m == 0 else 0
+		for i in range(w.sw.n - 1, n0 - 1, -1):         # a pack's members with no slot landed off screen as extra foes: the supply's top-up owns the count
+			if (w.sw.flags[i] & Swarm.F_SHROUD) == 0: w.sw.remove(i)
 		for i in range(n0, w.sw.n): w.sw.scale_hp(i, life_m)
+
+func _shrouded(w: World) -> int:
+	var c := 0
+	for i in w.sw.n:
+		if (w.sw.flags[i] & Swarm.F_SHROUD) != 0: c += 1
+	return c
 
 func _process(dt: float) -> void:
 	t += dt

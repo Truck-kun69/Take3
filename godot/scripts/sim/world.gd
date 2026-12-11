@@ -489,7 +489,7 @@ func dmg_mult() -> float:
 ## The run clock and the act only, never the hero's stats. Every lever before it raised the mid bot's damage taken but
 ## left its lowest life at a median 72%: Act III and Act V were won every time.
 const DMG_LATE_T := 180.0
-const DMG_LATE_K := 3.0
+const DMG_LATE_K := 2.4
 const DMG_LATE_P := 1.0
 
 func dmg_late() -> float:
@@ -1011,7 +1011,8 @@ var _straggle_t := 0.0
 ## 720-unit canvas) and a bottom thumb band (OPEN_BOTTOM); on the landscape bottom edge a row keeps to the middle OPEN_MID,
 ## between the thumb clusters. A row's tear opens over TEAR_OPEN and closes over TEAR_CLOSE from its lift.
 const EDGE_T := 240.0
-const GATHER_IN := 30.0
+const GATHER_IN := 52.0
+var gather_in := GATHER_IN              # what row_slots uses; a test seam (the geometry tests stand rows at the 0.13 start value, 30)
 const HERO_CLEAR := 140.0
 const ROW_GAP := 6.0
 const ROW_CORNER := 40.0
@@ -1169,7 +1170,7 @@ func spawn_row(size: int, dir: Vector2, hold: float = -1.0, capped: bool = true)
 ##  - A slot nearer than s to a standing shrouded member is skipped. What is skipped or does not fit stands in a second rank,
 ##    s nearer the edge, by the same rules, but only where a member's whole body stays inside the open view: its centre at
 ##    least r inside the edge (R3: never into the top HUD row or the bottom thumb band; with GATHER_IN 30 only bodies of r 8 or
-##    less have one). Whatever still does not fit is left out.
+##    less had one; at 52, r 16 or less have one: GATHER_IN >= 3r + 6). Whatever still does not fit is left out.
 ##  - Any slot nearer the hero than HERO_CLEAR (a narrow window) empties the result.
 ## Every slot lies inside the view, within view_r of the hero, so the far-ring recycle (_step_foes, past view_r + 280) never
 ## takes a shrouded member.
@@ -1192,7 +1193,7 @@ func row_slots(n: int, r: float, dir: Vector2) -> PackedVector2Array:
 	var left := n
 	for rank in 2:
 		if left <= 0: break
-		var depth := GATHER_IN - s * rank                   # how far inside the open edge this rank's centres stand
+		var depth := gather_in - s * rank                   # how far inside the open edge this rank's centres stand
 		if rank > 0 and depth < r: break                    # R3: a second rank only where a whole body stays inside the open view
 		var o := A - no * depth                             # a point of this rank's line
 		var ta := _line_hit(o, u, P[(e + 3) % 4], A)        # where it meets the open view's side at A, and the side at B
@@ -1350,6 +1351,8 @@ func _spawn_supply(dt: float) -> void:
 			if _pack_next > 0:
 				var d := _roll_pack_dir()
 				supply_pack_foes += spawn_row(_pack_next, d) if rows_now() else spawn_pack(_pack_next, d)
+			elif rows_now():
+				if spawn_row(1, _roll_pack_dir()) > 0: supply_single_foes += 1      # 0.13 goal 1: a single stands in a tear too (a row of one)
 			elif sw.n < foe_cap() and _supply_foe(_pick_type()) >= 0: supply_single_foes += 1
 			_pack_next = 0
 	if mode != "pinnacle" and not boss_spawned and t >= swarm_t:
@@ -1542,9 +1545,9 @@ func _roll_affix() -> int:
 ## cannot be targeted, hit or caught by anything the hero does (Swarm.NO_TARGET), deals no contact damage and does not act (a
 ## role foe waits: _step_threats). hold_s() after it lands the row lifts (lift_foe): each member charges straight at the hero at
 ## charge_k() x its speed for CHARGE_T s, or until it touches the hero (Swarm.step_move), then takes its kind's AI.
-const HOLD := 2.5
-const CHARGE_K := 1.5
-const CHARGE_T := 1.5
+const HOLD := 3.0
+const CHARGE_K := 1.2
+const CHARGE_T := 1.75
 
 ## How long a row stands shrouded before it lifts.
 func hold_s() -> float:
