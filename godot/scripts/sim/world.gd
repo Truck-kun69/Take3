@@ -67,8 +67,9 @@ class Tele:
 	var slam := 0.0               # ring only: for the last `slam` s of its life the whole disc bites (r2 0: the seal's slam)
 	var iframes := true           # a bite gives the hero its usual i-frames (false: the seal, a Firebrand's flames; R31)
 
-## A rift tear (0.13 goal 1): the strip a row stands in at the screen's edge. It opens over TEAR_OPEN from born, stays open
-## until lift (its row lifts then: _step_rows), then closes over TEAR_CLOSE and is removed (tear_phase).
+## A rift tear (0.13 goal 1): the strip a row stands in at the screen's edge, or (fixed, goal 2) a Lockdown's breach on its ring,
+## no row in it (Lockdown._next_wave). It opens over TEAR_OPEN from born, stays open until lift (its row lifts then: _step_rows),
+## then closes over TEAR_CLOSE and is removed (tear_phase).
 class Tear:
 	var a := Vector2.ZERO         # the strip's ends: offsets from pp, or world points when fixed
 	var b := Vector2.ZERO
@@ -99,7 +100,7 @@ var _view_n := PackedVector2Array()     # outward unit normal of edge i (view_po
 ## The open view (0.13 goal 1): the ground a row may stand on, relative to pp in view_poly's screen order. The view minus the
 ## top HUD row and a bottom thumb band: set_view cuts view_poly by OPEN_TOP and OPEN_BOTTOM; a view may replace it (set_open_view).
 var open_poly := PackedVector2Array()
-var tears: Array[Tear] = []             # the rows' rift tears, oldest first (drawn by the views; _step_rows lifts and drops them)
+var tears: Array[Tear] = []             # the rows' and the breaches' rift tears, oldest first (drawn by the views; _step_rows lifts and drops them)
 var terrain: Terrain = null      # set by setup(); heights, water and passability
 var torment := 0                 # difficulty tier (Content.TORMENT); 0 in rifts, which scale by level
 var echoes_run := 0              # Echoes earned (set at the end of the run)
@@ -1021,6 +1022,10 @@ const OPEN_BOTTOM := 0.12
 const OPEN_MID := 0.6
 const TEAR_OPEN := 0.4
 const TEAR_CLOSE := 0.2
+## 0.13 goal 2, half supply: in Acts II-V, while a Lockdown's wave runs (not in its calm), the rate path keeps coming at this share
+## of spawn_rate() (_spawn), its packs as rows (rows_now), on screen and so mostly inside the ring. The alive floor, stragglers,
+## the runner swarm, champions, Hunter packs and new seals stay paused (spawner_paused). In Act I only the stream comes.
+const LOCK_SUPPLY := 0.5
 
 ## Kills a second, averaged over KILL_TAU seconds.
 func kill_rate() -> float:
@@ -1081,9 +1086,10 @@ func _pack_point(d: Vector2) -> Vector2:
 func edge_rows_on() -> bool:
 	return (mode == "campaign" or mode == "atlas") and stage >= 1 and t >= EDGE_T and not boss_spawned
 
-## Whether the supply's packs land as rows now (spawn_row) rather than off screen (spawn_pack).
+## Whether the supply's packs land as rows now (spawn_row) rather than off screen (spawn_pack): edge_rows_on(), or a Lockdown
+## running in Acts II-V (its half supply's packs, LOCK_SUPPLY).
 func rows_now() -> bool:
-	return edge_rows_on()
+	return edge_rows_on() or (lockdown.active and stage >= 1)
 
 ## A pack of up to `size` supply foes as a row on the open view's edge on dir's side (row_slots): each member stands shrouded at
 ## its slot (Swarm.shroud) under one Tear that lifts `hold` s from now (hold_s() when hold < 0). The kinds come from _pick_type
@@ -1312,6 +1318,7 @@ func _step_stragglers(dt: float) -> void:
 ## The one switch (R8, R32): a Lockdown running, or the calm after one was broken (R14). While it holds, the normal spawner
 ## (the trickle, packs, singles, the alive floor, the straggler sweep, the 40 s swarm, champions), Hunter packs and new seals
 ## wait, and the spawn accumulator does not fill; a schedule that fell due meanwhile fires once after, then runs from then.
+## 0.13 goal 2: the one exception is the rate path at LOCK_SUPPLY while a Lockdown runs in Acts II-V (_spawn).
 func spawner_paused() -> bool:
 	return lockdown.paused()
 
@@ -1323,16 +1330,18 @@ func lockdown_times() -> Array[float]:
 		times.append(390.0)
 	return times
 
-## The normal supply unless spawner_paused(); the act boss comes on time regardless (R35).
+## The normal supply unless spawner_paused(); while a Lockdown runs in Acts II-V, its rate path alone at LOCK_SUPPLY (0.13 goal 2);
+## the act boss comes on time regardless (R35).
 func _spawn(dt: float) -> void:
 	_decay_kill_rate(dt)
 	if not spawner_paused(): _spawn_supply(dt)
+	elif lockdown.active and stage >= 1 and t >= PACK_T: _rate_path(dt, LOCK_SUPPLY)
 	if (mode == "campaign" or mode == "atlas") and not boss_spawned and t >= Content.STAGE_TIME:
 		bosses.spawn_stage_boss(has_mod("twinned"))
 
 func _spawn_supply(dt: float) -> void:
-	spawn_acc += spawn_rate() * dt
 	if t < PACK_T or mode == "pinnacle":
+		spawn_acc += spawn_rate() * dt
 		while spawn_acc >= 1.0:
 			spawn_acc -= 1.0
 			if sw.n < foe_cap():
@@ -1340,21 +1349,7 @@ func _spawn_supply(dt: float) -> void:
 	else:
 		_step_supply(dt)
 		_step_stragglers(dt)
-		# the rate path: PACK_SHARE of its foes arrives as packs, drawn from the accumulator, so the total
-		# a second still equals spawn_rate()
-		while true:
-			if _pack_next == 0:
-				_pack_next = rng.randi_range(PACK_MIN, PACK_MAX) if rng.randf() < PACK_ROLL else -1
-			var need := float(maxi(_pack_next, 1))
-			if spawn_acc < need: break
-			spawn_acc -= need
-			if _pack_next > 0:
-				var d := _roll_pack_dir()
-				supply_pack_foes += spawn_row(_pack_next, d) if rows_now() else spawn_pack(_pack_next, d)
-			elif rows_now():
-				if spawn_row(1, _roll_pack_dir()) > 0: supply_single_foes += 1      # 0.13 goal 1: a single stands in a tear too (a row of one)
-			elif sw.n < foe_cap() and _supply_foe(_pick_type()) >= 0: supply_single_foes += 1
-			_pack_next = 0
+		_rate_path(dt, 1.0)
 	if mode != "pinnacle" and not boss_spawned and t >= swarm_t:
 		swarm_t += 40.0
 		if swarm_t <= t: swarm_t = t + 40.0               # overdue after a pause: once, then from now (R32)
@@ -1363,6 +1358,24 @@ func _spawn_supply(dt: float) -> void:
 			spawn_foe(Content.E.RUNNER, edge_point(Vector2(cos(a), sin(a)), 40.0))
 	if (mode == "campaign" or mode == "atlas") and not boss_spawned and champions_met < 2 and t >= Content.STAGE_TIME * (champions_met + 1) / 3.0:
 		_spawn_champion()
+
+## The rate path (from PACK_T): the accumulator fills at k x spawn_rate() (k 1, or LOCK_SUPPLY in a Lockdown's wave); PACK_SHARE
+## of its foes arrives as packs drawn from it, so the total a second still equals k x spawn_rate().
+func _rate_path(dt: float, k: float) -> void:
+	spawn_acc += spawn_rate() * k * dt
+	while true:
+		if _pack_next == 0:
+			_pack_next = rng.randi_range(PACK_MIN, PACK_MAX) if rng.randf() < PACK_ROLL else -1
+		var need := float(maxi(_pack_next, 1))
+		if spawn_acc < need: break
+		spawn_acc -= need
+		if _pack_next > 0:
+			var d := _roll_pack_dir()
+			supply_pack_foes += spawn_row(_pack_next, d) if rows_now() else spawn_pack(_pack_next, d)
+		elif rows_now():
+			if spawn_row(1, _roll_pack_dir()) > 0: supply_single_foes += 1      # 0.13 goal 1: a single stands in a tear too (a row of one)
+		elif sw.n < foe_cap() and _supply_foe(_pick_type()) >= 0: supply_single_foes += 1
+		_pack_next = 0
 
 ## Rift Champions: a mid-boss at each third of an act. A giant twin-affix elite with an escort; it
 ## pays out a burst of experience, pulls every crystal in, and counts toward the unlock track.
@@ -1713,11 +1726,11 @@ func _role_ok(i: int, kind: int) -> bool:
 
 ## The role setters (R7: a Lockdown's Warden reuses make_warden). Each returns false when foe i cannot take the role:
 ## the wrong kind, a boss, a champion, an ally, or a role already. A Warden is an elite brute: one that was not an elite
-## gets an elite's life, size and damage (as spawn_foe gives them).
+## gets an elite's life (x ELITE_LIFE), size and damage (as spawn_foe gives them).
 func make_warden(i: int) -> bool:
 	if not _role_ok(i, Content.E.BRUTE): return false
 	if (sw.flags[i] & Swarm.F_ELITE) == 0:
-		sw.scale_hp(i, 5.0)
+		sw.scale_hp(i, ELITE_LIFE)
 		sw.rad[i] *= 1.35
 		sw.dmg[i] *= 1.4
 	sw.set_flags(i, sw.flags[i] | Swarm.F_ELITE | Swarm.F_WARDEN)

@@ -70,12 +70,15 @@ func _ready() -> void:
 		_edge_tests()
 		await _edge_view_tests()
 		await _edge_2d_tests()
+		_breach_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
 		_edge_tests()
 		await _edge_view_tests()
 		await _edge_2d_tests()
+	elif "breach" in args:
+		_breach_tests()
 	elif "intensity" in args:
 		_intensity_tests()
 		await _classic_view_tests()
@@ -5513,20 +5516,25 @@ func _lockdown_tests() -> void:
 	wv.banner.connect(func(tt: String, _s: String, _c: Color) -> void: titles.append(tt))
 	wv.lockdown.start(wv)
 	var L := wv.lockdown
-	var on_circle := 0
+	_stream_out(wv)                                                 # 0.13 goal 2: a wave streams in from its breaches
+	var by_breach := 0
 	for i in _tagged(wv):
-		if absf(wv.sw.pos[i].distance_to(L.center) - (L.r - 30.0)) < 1.0: on_circle += 1
+		var near := INF
+		for bp in L.breaches: near = minf(near, wv.sw.pos[i].distance_to(bp))
+		if near <= Lockdown.BREACH_LEN * 0.5 + 0.01 and L.inside(wv.sw.pos[i], Lockdown.SPAWN_IN - 0.01): by_breach += 1
 	var n1 := _tagged(wv).size()
-	ok(n1 == 54 and on_circle == 54, "wave 1: 54 foes tagged to it (%d), on the circle at r - 30 inside the ring (%d)" % [n1, on_circle])
+	ok(n1 == 54 and by_breach == 54, "wave 1, streamed out: 54 foes tagged to it (%d), each within 40 of a breach at r - 30 or nearer the centre (%d)" % [n1, by_breach])
 	_kill_wave(wv)
 	L.step(wv, DT)
+	_stream_out(wv)
 	var t2 := _tagged(wv)
 	var wardens := 0
 	for i in t2:
 		if (wv.sw.flags[i] & Swarm.F_WARDEN) != 0: wardens += 1
-	ok(L.wave == 2 and t2.size() == 67 and wardens >= 1, "wave 2 when wave 1 is dead: 66 + a Warden (%d tagged, %d Wardens)" % [t2.size(), wardens])
+	ok(L.wave == 2 and t2.size() == 67 and wardens >= 1, "wave 2 when wave 1's stream has ended and its foes are dead: 66 + a Warden (%d tagged, %d Wardens)" % [t2.size(), wardens])
 	_kill_wave(wv)
 	L.step(wv, DT)
+	_stream_out(wv)
 	var t3 := _tagged(wv)
 	var mini := -1
 	for i in t3:
@@ -5570,8 +5578,9 @@ func _lockdown_tests() -> void:
 	wo.lockdown.step(wo, 0.5)
 	var items := wo.picks.filter(func(p): return p.k == "item").size()
 	ok(at_745 and not wo.lockdown.active and wo.lockdown.timed_out == 1 and wo.lockdown.cleared == 0 and items == 0 and titles.has("The seal fades")
-		and not wo.spawner_paused() and _tagged(wo).is_empty() and wo.sw.n == n_alive,
-		"75 s without clearing: inactive (active at 74.5 s: %s), no chest (%d items), \"The seal fades\", no calm, its %d foes alive and untagged" % [str(at_745), items, wo.sw.n])
+		and not wo.spawner_paused() and _tagged(wo).is_empty() and wo.sw.n == n_alive + 54,
+		"75 s without clearing: inactive (active at 74.5 s: %s), no chest (%d items), \"The seal fades\", no calm, wave 1's %d streamed foes alive and untagged" % [str(at_745), items,
+		wo.sw.n - n_alive])
 
 	# ---- the ring holds the hero: back to r - 10 toward the centre, a sting of 4% of max life at most once a 0.5 s
 	var wh := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 77}, 300.0)
@@ -5619,6 +5628,7 @@ func _lockdown_tests() -> void:
 			continue
 		we.pp = found[0]
 		we.lockdown.start(we)
+		_stream_out(we)
 		var LE := we.lockdown
 		var off := 0
 		var tg := _tagged(we)
@@ -5635,9 +5645,10 @@ func _lockdown_tests() -> void:
 		ok(LE.active and tg.size() == 54 and off == 0 and holes > 0 and bad_push == 0,
 			"%s inside the ring (%d of 48 points on the hold line impassable): 54 wave foes, %d off walkable ground or outside; the hero put back on walkable ground inside, %d of 9 not" % [cs[3], holes, off, bad_push])
 
-	# ---- R32: one switch. While a Lockdown runs, _spawn only decays the kill rate: no rate path (spawn_acc frozen), no floor
-	# pack, no straggler move, no 40 s swarm, no champion; no Hunter pack; no new seal
-	var wp := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 78}, 330.0)
+	# ---- R32: one switch. While a Lockdown runs in Act I, _spawn only decays the kill rate: no rate path (spawn_acc frozen), no
+	# floor pack, no straggler move, no 40 s swarm, no champion; no Hunter pack; no new seal. (0.13 goal 2: in Acts II-V the rate
+	# path alone runs at LOCK_SUPPLY during a wave; _breach_tests checks that and that nothing else of the spawner comes.)
+	var wp := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 78}, 330.0)
 	wp.terrain = null
 	wp.champions_met = 1                                            # champion 2 (320 s) is due
 	wp.lockdown.start(wp)
@@ -5657,7 +5668,7 @@ func _lockdown_tests() -> void:
 		wp._spawn(DT)
 		wp._step_threats(DT)
 	ok(wp.sw.n == n0 and wp.spawn_acc == 0.5 and wp.champions_met == 1 and _flag_n(wp, Swarm.F_HUNTER) == 0 and wp.sw.pos[wp.sw.index_of(stray_u)] == stray_p and wp.kill_rate() < kr0,
-		"R32: 3 s of a Lockdown: no foe from the spawner (%d -> %d), spawn_acc held (%.2f), no champion, no Hunter pack, no straggler moved, the kill rate decays (%.2f -> %.2f)" % [n0, wp.sw.n, wp.spawn_acc, kr0, wp.kill_rate()])
+		"R32: 3 s of an Act I Lockdown: no foe from the spawner (%d -> %d), spawn_acc held (%.2f), no champion, no Hunter pack, no straggler moved, the kill rate decays (%.2f -> %.2f)" % [n0, wp.sw.n, wp.spawn_acc, kr0, wp.kill_rate()])
 	wp.lockdown.stop(wp, false)
 	var runners0 := 0
 	for i in wp.sw.n:
@@ -5689,6 +5700,7 @@ func _lockdown_tests() -> void:
 	var wb := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 80}, 476.0)
 	wb.lockdown.start(wb)
 	for k in 3:
+		_stream_out(wb)
 		_kill_wave(wb)
 		wb.lockdown.step(wb, DT)
 	var calm_at := wb.lockdown.calm
@@ -5881,6 +5893,7 @@ func _lockdown_tests() -> void:
 		D.step(DT)
 		opened_in += D.active.size() + D.objects.filter(func(o): return o.kind == "gate" or o.kind == "whisper").size()
 	for k in 3:
+		_stream_out(wev)
 		_kill_wave(wev)
 		wev.lockdown.step(wev, DT)
 	var t_resume := -1.0
@@ -5914,7 +5927,8 @@ func _lockdown_tests() -> void:
 	wf.terrain = null
 	while wf.sw.n < wf.foe_cap(): wf.spawn_foe(Content.E.GRUNT, wf.pp + Vector2(3000, wf.sw.n), 0)
 	wf.lockdown.start(wf)
-	ok(_tagged(wf).size() == 54, "a wave at the foe cap (%d) still spawns all 54 (%d)" % [wf.foe_cap(), _tagged(wf).size()])
+	_stream_out(wf)
+	ok(_tagged(wf).size() == 54, "a wave at the foe cap (%d) still streams out all 54 (%d)" % [wf.foe_cap(), _tagged(wf).size()])
 	# a full swarm: the wave waits for room (an empty wave would count as beaten and hand out the chest)
 	var wq := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 91}, 300.0)
 	wq.terrain = null
@@ -5924,14 +5938,22 @@ func _lockdown_tests() -> void:
 	var waited := wq.lockdown.active and wq.lockdown.wave == 0 and wq.lockdown.cleared == 0
 	for k in 60: wq.sw.remove(wq.sw.n - 1)
 	wq.lockdown.step(wq, DT)
-	ok(waited and wq.lockdown.wave == 1 and _tagged(wq).size() == 54, "a full swarm: no wave and no clear (wave %d) until there is room, then wave 1 (%d tagged)" % [wq.lockdown.wave, _tagged(wq).size()])
+	_stream_out(wq)
+	ok(waited and wq.lockdown.wave == 1 and _tagged(wq).size() == 54, "a full swarm: no wave and no clear (wave %d) until there is room, then wave 1 streams out (%d tagged)" % [wq.lockdown.wave, _tagged(wq).size()])
 
 	# ---- review focus 1: a run that ends inside a Lockdown (death, win, leaving) leaves nothing of it behind
 	for how in ["death", "win", "quit"]:
 		var we := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 90}, 300.0)
 		we.lockdown.start(we)
+		while we.lockdown.streaming():                                 # the clock runs, so wave 1's tears lift as its stream ends
+			we.t += DT
+			we.lockdown.step(we, DT)
 		_kill_wave(we)
-		we.lockdown.step(we, DT)                                      # wave 2: its Warden too
+		we.lockdown.step(we, DT)
+		for k in 420:                                                  # wave 2, 7 s into its stream: its Warden (5.9 s) out, its breaches open
+			we.t += DT
+			we.lockdown.step(we, DT)
+		var mid := we.lockdown.streaming() and we.lockdown.breaches.size() == 2 and _flag_n(we, Swarm.F_WARDEN) >= 1 and not _tagged(we).is_empty()
 		var had_tele := we.teles.any(func(z): return z.tag == Lockdown.TAG)
 		match how:
 			"death":
@@ -5940,8 +5962,11 @@ func _lockdown_tests() -> void:
 			"win": we.end_run(true)
 			"quit": we.end_run(false, true)
 		var tele_left := we.teles.any(func(z): return z.tag == Lockdown.TAG)
-		ok(we.over and had_tele and not we.lockdown.active and not tele_left and _tagged(we).is_empty() and not we.spawner_paused() and we.lockdown.died == (1 if how == "death" else 0),
-			"end_run inside a Lockdown (%s): inactive, no \"lockdown\" telegraph, no foe tagged to it, no calm (deaths counted %d)" % [how, we.lockdown.died])
+		var open_tears := we.tears.filter(func(tr): return tr.fixed and tr.lift > we.t).size()
+		ok(mid and we.over and had_tele and not we.lockdown.active and not tele_left and _tagged(we).is_empty() and not we.spawner_paused() and we.lockdown.died == (1 if how == "death" else 0)
+			and not we.lockdown.streaming() and we.lockdown.breaches.is_empty() and open_tears == 0,
+			"end_run inside a Lockdown mid-stream (%s): inactive, no \"lockdown\" telegraph, no foe tagged to it, no breach or tear left open (%d), no calm (deaths counted %d)" % [how,
+			open_tears, we.lockdown.died])
 
 ## Review focus 1 and 4 in the app (main.tscn, headless): the HUD's wave line and the 3D view's crystal ring while a
 ## Lockdown runs; a level-up or the pause menu never step the World (its timer holds), a level-up arriving in the first of
@@ -6391,10 +6416,11 @@ func _fury_tests() -> void:
 	# ---- a Lockdown's wave-3 mini-champion, executed, breaks the seal like a kill (its _prune drops the dead)
 	var wl := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 73}, 330.0)
 	wl.lockdown.start(wl)
-	_kill_wave(wl)
-	wl.lockdown.step(wl, DT)
-	_kill_wave(wl)
-	wl.lockdown.step(wl, DT)
+	for k in 2:
+		_stream_out(wl)
+		_kill_wave(wl)
+		wl.lockdown.step(wl, DT)
+	_stream_out(wl)                                                  # wave 3 streams out: its mini-champion comes last
 	var mini_u := -1
 	for i in _tagged(wl):
 		if wl.sw.kind[i] == Content.E.BRUTE and wl.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wl.hp_mult() * 9.9: mini_u = wl.sw.uid[i]
@@ -10184,3 +10210,448 @@ func _edge_row_tests() -> void:
 	ok(mi_twins >= 2 and mi_slotted >= 1 and mi_bad == 0,
 		"the mirrored season: 24 rows of 14 made %d foes with %d twins (%d elite pairs standing in a row); every one shrouded and in its row's tear or off screen (%d astray)" % [mi_count,
 		mi_twins, mi_slotted, mi_bad])
+
+## Steps a Lockdown alone for `ticks` ticks of 1/60 s, the World's clock with it (nothing else runs: no foe moves). Each wave foe
+## that steps out is noted in `seen` by uid: {t: seconds since t0, pos, wave, flags, kind, mhp, hpm: hp_mult() then}. kill: each
+## of the wave's foes dies the tick it comes (_kill_wave).
+func _breach_run(w: World, ticks: int, t0: float, seen: Dictionary, kill: bool = false) -> void:
+	for k in ticks:
+		var n0 := w.sw.n
+		w.t += 1.0 / 60.0
+		w.lockdown.step(w, 1.0 / 60.0)
+		for i in range(n0, w.sw.n):                       # a new foe is appended (nothing is removed before the kill below)
+			if w.sw.tag[i] == Lockdown.FOE_TAG and not seen.has(w.sw.uid[i]):
+				seen[w.sw.uid[i]] = {"t": w.t - t0, "pos": w.sw.pos[i], "wave": w.lockdown.wave, "flags": w.sw.flags[i], "kind": w.sw.kind[i],
+					"mhp": w.sw.mhp[i], "hpm": w.hp_mult()}
+		if kill: _kill_wave(w)
+
+## Steps a Lockdown alone, 1/60 s at a time, until its current wave has streamed out (every foe of it has stepped out and the
+## stream has ended), the World's clock held. The tests that end a wave at once (_kill_wave) run its stream out first.
+func _stream_out(w: World) -> void:
+	var guard := 0
+	while w.lockdown.streaming() and guard < 6000:
+		w.lockdown.step(w, 1.0 / 60.0)
+		guard += 1
+
+## `seen`'s entries in the order they came (by uid).
+func _seen_list(seen: Dictionary) -> Array:
+	var ks := seen.keys()
+	ks.sort()
+	var out := []
+	for u in ks: out.append(seen[u])
+	return out
+
+## The breach tears of w: its fixed tears still open (lift ahead of the clock).
+func _breach_tears(w: World) -> Array:
+	return w.tears.filter(func(tr): return tr.fixed and tr.lift > w.t)
+
+## The lift of w's first open breach tear (-1 when there is none).
+func _first_lift(w: World) -> float:
+	var bt := _breach_tears(w)
+	return float(bt[0].lift) if not bt.is_empty() else -1.0
+
+## Task 7 (0.13 goal 2): a Lockdown's waves stream from breaches. A wave opens BREACHES[act] breaches on the ring at r - 30, at
+## least BREACH_SEP apart, each a fixed rift tear BREACH_LEN long from the wave's start (R9). After WARN_T its foes step out in
+## turn over STREAM_T, within BREACH_LEN / 2 of their breach. Wave 2's Warden comes halfway, wave 3's mini-champion last, and
+## it slams (R10: the telegraph carries the brute's base damage x SLAM_K, scaled once at the bite). A full swarm holds the
+## stream (review focus 4). The next wave waits for the stream's end. In Acts II-V the rate path runs at LOCK_SUPPLY while a
+## wave runs, its packs as rows; nothing else of the spawner comes. make_warden reads ELITE_LIFE.
+func _breach_tests() -> void:
+	print("== 0.13: Lockdown waves stream from breaches")
+	const DT := 1.0 / 60.0
+	ok(Lockdown.BREACHES == [2, 2, 3, 3, 3] and Lockdown.BREACH_SEP == 100.0 and Lockdown.WARN_T == 1.0 and Lockdown.STREAM_T == 10.0
+		and Lockdown.SLAM_R == 110.0 and Lockdown.SLAM_ARM == 1.0 and Lockdown.SLAM_GAP == Vector2(6.0, 8.0) and Lockdown.SLAM_K == 2.0
+		and Lockdown.BREACH_LEN == 80.0 and Lockdown.WAVES == [54, 66, 78] and World.LOCK_SUPPLY == 0.5,
+		"BREACHES [2, 2, 3, 3, 3], BREACH_SEP 100, WARN_T 1, STREAM_T 10, SLAM_R 110, SLAM_ARM 1, SLAM_GAP 6-8, SLAM_K 2, BREACH_LEN 80 (R9), WAVES 54/66/78, LOCK_SUPPLY 0.5")
+
+	# ---- the breaches: 2 in Acts I-II, 3 in Acts III-V; over 50 Lockdowns every pair at least 100 deg apart around the centre,
+	# each on walkable ground no farther out than r - 30, each with a fixed tear
+	var counts := []
+	var sep_min := INF
+	var bad_pts := 0
+	var tear_bad := 0
+	var starts := 0
+	for st in 5:
+		var wc := _lock_world({"mode": "campaign", "stage": st, "hero": 0, "seed": 1400 + st}, 330.0)
+		for j in 10:
+			wc.pp = wc.terrain.nearest_passable(Vector2(700.0 * j, -300.0 * j))
+			wc.lockdown.start(wc)
+			var LC := wc.lockdown
+			var bs := LC.breaches
+			if j == 0: counts.append(bs.size())
+			elif bs.size() != counts[st]: counts[st] = -1
+			for a in bs.size():
+				if bs[a].distance_to(LC.center) > LC.r - Lockdown.SPAWN_IN + 0.01 or not wc.terrain.passable(bs[a]): bad_pts += 1
+				for b in range(a + 1, bs.size()):
+					sep_min = minf(sep_min, rad_to_deg(absf(angle_difference((bs[a] - LC.center).angle(), (bs[b] - LC.center).angle()))))
+			if _breach_tears(wc).size() != bs.size(): tear_bad += 1
+			LC.stop(wc, false)
+			wc.tears.clear()
+			starts += 1
+	ok(counts == [2, 2, 3, 3, 3], "a wave opens 2 breaches in Acts I-II and 3 in Acts III-V %s" % str(counts))
+	ok(starts == 50 and sep_min >= 100.0 - 1.0e-3 and bad_pts == 0 and tear_bad == 0,
+		"over %d Lockdowns every two breaches stand %.2f deg apart at least (100), %d off walkable ground or past r - 30, %d without a tear each" % [starts,
+		sep_min, bad_pts, tear_bad])
+
+	# ---- the warning: for the first 1.0 s no wave foe; tears holds one fixed tear per breach, centred on it along the ring's
+	# tangent, 80 long, born at the start, lifting at the stream's end (1.0 + 10 s)
+	var ws := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1410}, 330.0)
+	ws.weapons.clear()
+	ws._warden_next = 1.0e9                                   # no Warden from the supply's roles: wave 2's own is the only one
+	ws.lockdown.start(ws)
+	var LS := ws.lockdown
+	var t0 := ws.t
+	var nb := LS.breaches.size()
+	var bt := _breach_tears(ws)
+	var bt_ok := 0
+	for tr in bt:
+		var mid: Vector2 = (tr.a + tr.b) * 0.5
+		for bp in LS.breaches:
+			if mid.distance_to(bp) < 0.01 and absf(tr.a.distance_to(tr.b) - Lockdown.BREACH_LEN) < 0.01 and absf((tr.b - tr.a).normalized().dot((bp - LS.center).normalized())) < 1.0e-3 \
+				and tr.born == t0 and absf(tr.lift - t0 - 11.0) < 1.0e-6 and tr.uids.is_empty():
+				bt_ok += 1
+	var seen := {}
+	_breach_run(ws, 59, t0, seen)
+	ok(nb == 3 and bt.size() == 3 and bt_ok == 3 and seen.is_empty() and LS.streaming() and _tagged(ws).is_empty(),
+		"the warning (Act III): %d breaches, %d fixed tears (%d centred on a breach along the tangent, 80 long, born at the start, lifting 11 s on); no wave foe for 0.98 s (%d)" % [nb,
+		bt.size(), bt_ok, seen.size()])
+
+	# ---- the stream: wave 1's 54 foes, the k-th within one tick of 1.0 + k x 10/54 s, from breach k % 3, within 40 of it
+	var t_end := -1.0
+	var guard := 0
+	while guard < 1200:
+		_breach_run(ws, 1, t0, seen)
+		guard += 1
+		if not LS.streaming():
+			t_end = ws.t - t0
+			break
+	var s1 := _seen_list(seen)
+	var late_lo := INF
+	var late_hi := -INF
+	var far := 0.0
+	var off := 0
+	for k in s1.size():
+		var late: float = s1[k].t - (1.0 + k * 10.0 / 54.0)
+		late_lo = minf(late_lo, late)
+		late_hi = maxf(late_hi, late)
+		var p: Vector2 = s1[k].pos
+		far = maxf(far, p.distance_to(LS.breaches[k % nb]))
+		if not ws.terrain.passable(p) or p.distance_to(LS.center) > LS.r - Lockdown.SPAWN_IN + 0.01: off += 1
+	ok(s1.size() == 54 and late_lo >= -1.0e-6 and late_hi <= DT + 1.0e-6 and far <= Lockdown.BREACH_LEN * 0.5 + 0.01 and off == 0,
+		"Act III wave 1: %d foes, the k-th %.4f to %.4f s after 1.0 + k x 10/54 (within a tick), %.1f at most from breach k %% 3 (40), %d off walkable ground or past r - 30" % [s1.size(),
+		late_lo, late_hi, far, off])
+	var lift_off := 0.0                                       # how far each tear's lift is from the stream's end
+	for tr in bt: lift_off = maxf(lift_off, absf(tr.lift - (t0 + t_end)))
+	ws.t += World.TEAR_CLOSE + 0.01
+	ws._step_rows(DT)
+	var left_fixed := ws.tears.filter(func(tr): return tr.fixed).size()
+	ok(absf(t_end - 11.0) <= DT + 1.0e-6 and lift_off <= DT + 1.0e-6 and left_fixed == 0 and LS.wave == 1,
+		"the stream ends at %.3f s (11.0): its tears lift then (%.4f s off at most) and are gone TEAR_CLOSE later (%d left); still wave %d" % [t_end, lift_off, left_fixed, LS.wave])
+
+	# ---- wave 2: 67 foes; the Warden is spawn number 33 (67 / 2), at 1.0 + 33 x 10/67 = 5.93 s
+	_kill_wave(ws)
+	ws.t += DT
+	LS.step(ws, DT)
+	var t2 := ws.t
+	var seen2 := {}
+	guard = 0
+	while LS.streaming() and guard < 1200:
+		_breach_run(ws, 1, t2, seen2)
+		guard += 1
+	var s2 := _seen_list(seen2)
+	var wardens := []
+	for k in s2.size():
+		if (int(s2[k].flags) & Swarm.F_WARDEN) != 0: wardens.append(k)
+	var w_t: float = s2[33].t if s2.size() > 33 else -1.0
+	ok(LS.wave == 2 and s2.size() == 67 and wardens == [33] and int(s2[33].kind) == Content.E.BRUTE and w_t - (1.0 + 33.0 * 10.0 / 67.0) >= -1.0e-6
+		and w_t - (1.0 + 33.0 * 10.0 / 67.0) <= DT + 1.0e-6,
+		"wave 2: %d foes, the Warden spawn number %s (33), a brute, at %.3f s (1.0 + 4.93)" % [s2.size(), str(wardens), w_t])
+
+	# ---- wave 3: 79 foes, the last the elite mini-champion: a brute with life x ELITE_LIFE x MINI_HP
+	_kill_wave(ws)
+	ws.t += DT
+	LS.step(ws, DT)
+	var t3 := ws.t
+	var seen3 := {}
+	guard = 0
+	while LS.streaming() and guard < 1200:
+		_breach_run(ws, 1, t3, seen3)
+		guard += 1
+	var s3 := _seen_list(seen3)
+	var last: Dictionary = s3[-1] if not s3.is_empty() else {}
+	var want_hp: float = float(Content.ENEMIES[Content.E.BRUTE].hp) * float(last.get("hpm", 0.0)) * World.ELITE_LIFE * Lockdown.MINI_HP
+	var elites := 0
+	for e in s3:
+		if (int(e.flags) & Swarm.F_ELITE) != 0 and absf(float(e.mhp) - want_hp) < want_hp * 1.0e-3: elites += 1
+	ok(LS.wave == 3 and s3.size() == 79 and int(last.get("kind", -1)) == Content.E.BRUTE and (int(last.get("flags", 0)) & Swarm.F_ELITE) != 0
+		and absf(float(last.get("mhp", 0.0)) - want_hp) < want_hp * 1.0e-3 and elites == 1,
+		"wave 3: %d foes, the last the elite mini-champion, life %.0f (x5 x2 = %.0f), the only one" % [s3.size(), float(last.get("mhp", 0.0)), want_hp])
+
+	# ---- the slam: over 24 s alive the mini-champion makes 3-4 "slam" telegraphs, each r 110, arm 1.0, damage 24 (2 x the brute's
+	# base 12, unscaled: R10); one bite on a hero with no armour takes 2 x 12 x dmg_mult()
+	var mini_u := -1
+	for i in _tagged(ws):
+		if (ws.sw.flags[i] & Swarm.F_ELITE) != 0 and ws.sw.kind[i] == Content.E.BRUTE and absf(ws.sw.mhp[i] - want_hp) < want_hp * 1.0e-3: mini_u = ws.sw.uid[i]
+	for i in _tagged(ws):
+		if ws.sw.uid[i] != mini_u: ws.hit(i, 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
+	ws._reap()
+	var slam_from := t3 + float(last.get("t", 0.0))
+	var mini_p := ws.sw.pos[ws.sw.index_of(mini_u)] if mini_u >= 0 else Vector2.INF
+	var teles0 := ws.teles.size()
+	while ws.t < slam_from + 24.0 - 1.0e-6 and LS.active:
+		ws.t += DT
+		LS.step(ws, DT)
+	var slams := ws.teles.slice(teles0).filter(func(z): return z.tag == "slam")
+	var slam_bad := 0
+	for z in slams:
+		if z.shape != 0 or z.r != 110.0 or z.arm != 1.0 or z.life != 0.0 or absf(z.dmg - 24.0) > 1.0e-6 or not z.hostile or z.friendly or z.pos.distance_to(mini_p) > 0.01: slam_bad += 1
+	ok(mini_u >= 0 and LS.active and _tagged(ws).size() == 1 and slams.size() >= 3 and slams.size() <= 4 and slam_bad == 0,
+		"the mini-champion alive 24 s makes %d \"slam\" telegraphs (3-4), each a circle of r 110 at it, arming 1.0 s, damage 24 unscaled (%d not)" % [slams.size(), slam_bad])
+	var lost := -1.0
+	var want_bite := 2.0 * 12.0 * ws.dmg_mult()
+	var armour := -1.0
+	if not slams.is_empty():
+		var z: World.Tele = slams[0]
+		ws.teles.clear()
+		ws.teles.append(z)
+		for s in Content.SLOTS: ws.stats.clear_source("item:" + s)      # gear an earlier test equipped (an Iron Ring) carries armour
+		ws.stats.clear_source("passives")
+		ws.stats.set_source("t", [["max_hp", "add", 1.0e5]])
+		armour = ws.stats.value("armor", 0.0)
+		want_bite = 2.0 * 12.0 * ws.dmg_mult()
+		ws._refresh_max_hp()
+		ws.hp = ws.max_hp
+		ws.pp = z.pos
+		ws.inv_t = 0.0
+		var hp0 := ws.hp
+		for k in 70: ws._step_teles(DT)
+		lost = hp0 - ws.hp
+	ok(armour == 0.0 and absf(lost - want_bite) <= want_bite * 1.0e-4,
+		"a slam's bite on a hero with no armour takes %.2f: 2 x 12 x dmg_mult() = %.2f (scaled once, as a brute's hit)" % [lost, want_bite])
+
+	# ---- the next wave waits: each foe killed as it comes, wave stays 1 until the stream ends (11 s), then wave 2 opens
+	var wn := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1412}, 330.0)
+	wn.lockdown.start(wn)
+	var tn0 := wn.t
+	var seenn := {}
+	var t_w2 := -1.0
+	var alive_max := 0
+	while wn.t - tn0 < 12.0:
+		_breach_run(wn, 1, tn0, seenn, true)
+		alive_max = maxi(alive_max, _tagged(wn).size())
+		if t_w2 < 0.0 and wn.lockdown.wave >= 2: t_w2 = wn.t - tn0
+	var w1n := seenn.values().filter(func(e): return int(e.wave) == 1).size()
+	ok(w1n == 54 and alive_max == 0 and t_w2 >= 11.0 - 1.0e-6 and t_w2 <= 11.0 + 2.0 * DT,
+		"each foe killed as it comes (%d of wave 1, %d alive at most after a tick): wave 2 opens only at the stream's end, %.3f s (11.0)" % [w1n, alive_max, t_w2])
+
+	# ---- review focus 4: a full swarm holds the stream; the tears lift later by the hold; with every wave foe dead the next wave
+	# still waits; room again: it resumes at its spacing, and the Warden and the mini-champion still come
+	var wq := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1411}, 330.0)
+	wq._warden_next = 1.0e9
+	wq.lockdown.start(wq)
+	var LQ := wq.lockdown
+	_stream_out(wq)
+	_kill_wave(wq)
+	wq.tears.clear()                                          # wave 1's tears (the clock held while it streamed out)
+	wq.t += DT
+	LQ.step(wq, DT)
+	var tq2 := wq.t
+	var seenq := {}
+	_breach_run(wq, 240, tq2, seenq)                          # 4 s: about 20 of wave 2 out
+	var sent0 := seenq.size()
+	var lift0 := _first_lift(wq)
+	var fillers := []
+	while not wq.sw.full(): fillers.append(wq.sw.uid[wq.spawn_foe(Content.E.GRUNT, wq.pp + Vector2(3000.0, wq.sw.n), 0)])
+	_kill_wave(wq)                                            # every wave foe dead ...
+	while not wq.sw.full(): fillers.append(wq.sw.uid[wq.spawn_foe(Content.E.GRUNT, wq.pp + Vector2(3000.0, wq.sw.n), 0)])
+	_breach_run(wq, 210, tq2, seenq)                          # ... and 3.5 s of a full swarm
+	var held_n := seenq.size() - sent0
+	var held_wave := LQ.wave
+	var held_on := LQ.streaming()
+	var push := _first_lift(wq) - lift0
+	for u in fillers: wq.sw.remove(wq.sw.index_of(u))
+	var t_res := wq.t - tq2
+	var tq_end := -1.0
+	var lift_q := _first_lift(wq)
+	guard = 0
+	while guard < 1200:
+		_breach_run(wq, 1, tq2, seenq)
+		guard += 1
+		if not LQ.streaming():
+			tq_end = wq.t - tq2
+			break
+	var sq := _seen_list(seenq)
+	var wq_w := []
+	var burst := 0
+	for k in sq.size():
+		if (int(sq[k].flags) & Swarm.F_WARDEN) != 0: wq_w.append(k)
+		if k > 0 and float(sq[k].t) > t_res and float(sq[k].t) - float(sq[k - 1].t) < 0.5 * DT: burst += 1
+	ok(sent0 > 15 and held_n == 0 and held_wave == 2 and held_on and push >= 3.5 - 10.0 / 67.0 - DT - 1.0e-6 and push <= 3.5 + 1.0e-6,
+		"a full swarm mid-stream: %d out before it, %d during 3.5 s of it with every wave foe dead, still wave %d and streaming (%s); its tears lift %.3f s later" % [sent0,
+		held_n, held_wave, str(held_on), push])
+	ok(sq.size() == 67 and wq_w == [33] and burst == 0 and absf((tq2 + tq_end) - lift_q) <= 1.5 * DT,
+		"room again: the stream resumes at its spacing (%d in one tick) and all %d come, the Warden spawn number %s (33); it ends at its tears' lift (%.3f, lift %.3f)" % [burst,
+		sq.size(), str(wq_w), tq2 + tq_end, lift_q])
+	_kill_wave(wq)
+	wq.t += DT
+	LQ.step(wq, DT)
+	var tq3 := wq.t
+	var seenq3 := {}
+	guard = 0
+	while LQ._sent < LQ._total - 1 and guard < 1200:
+		_breach_run(wq, 1, tq3, seenq3)
+		guard += 1
+	var before_mini := seenq3.size()
+	var fillers3 := []
+	while not wq.sw.full(): fillers3.append(wq.sw.uid[wq.spawn_foe(Content.E.GRUNT, wq.pp + Vector2(3000.0, wq.sw.n), 0)])
+	_breach_run(wq, 120, tq3, seenq3)
+	var mini_held := seenq3.size() - before_mini
+	for u in fillers3: wq.sw.remove(wq.sw.index_of(u))
+	guard = 0
+	while LQ.streaming() and guard < 1200:
+		_breach_run(wq, 1, tq3, seenq3)
+		guard += 1
+	var sq3 := _seen_list(seenq3)
+	var mq: Dictionary = sq3[-1] if not sq3.is_empty() else {}
+	ok(before_mini == 78 and mini_held == 0 and sq3.size() == 79 and int(mq.get("kind", -1)) == Content.E.BRUTE and (int(mq.get("flags", 0)) & Swarm.F_ELITE) != 0
+		and float(mq.get("mhp", 0.0)) > float(Content.ENEMIES[Content.E.BRUTE].hp) * float(mq.get("hpm", 1.0)) * 9.9,
+		"wave 3 held by a full swarm with %d out: the mini-champion waits (%d come in 2 s), then comes last (%d foes)" % [before_mini, mini_held, sq3.size()])
+
+	# ---- the seal fading mid-stream: the breaches close (their tears lift now and go TEAR_CLOSE later), no more foes come
+	var wt := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1419}, 330.0)
+	wt.terrain = null
+	wt.lockdown.start(wt)
+	var LT := wt.lockdown
+	var seent := {}
+	_breach_run(wt, 300, wt.t, seent)
+	LT.left = 0.0
+	_breach_run(wt, 1, wt.t, seent)
+	var lift_now := wt.tears.filter(func(tr): return tr.fixed and tr.lift <= wt.t).size()
+	var n_fade := seent.size()
+	_breach_run(wt, 120, wt.t, seent)
+	wt._step_rows(DT)
+	ok(not LT.active and LT.timed_out == 1 and LT.breaches.is_empty() and not LT.streaming() and lift_now == 3 and seent.size() == n_fade
+		and wt.tears.filter(func(tr): return tr.fixed).is_empty(),
+		"the seal fades mid-stream: no breaches, not streaming, its %d tears lifting at once and gone 2 s later; no foe comes after (%d then %d)" % [lift_now, n_fade,
+		seent.size()])
+
+	# ---- half supply: during an Act III wave one spawner step raises spawn_acc by 0.5 x spawn_rate() x dt; not in the calm, not
+	# in an Act I wave
+	var wh := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1413}, 330.0)
+	wh.terrain = null
+	wh.lockdown.start(wh)
+	wh._pack_next = 14                                        # a pack the accumulator cannot pay for: nothing drawn from it
+	wh.spawn_acc = 0.0
+	var rate := wh.spawn_rate()
+	wh._spawn(DT)
+	var rise := wh.spawn_acc
+	wh.lockdown.stop(wh, true)
+	var calm_acc := wh.spawn_acc
+	wh._spawn(DT)
+	var calm_rise := wh.spawn_acc - calm_acc
+	var w1 := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1414}, 390.0)
+	w1.terrain = null
+	w1.lockdown.start(w1)
+	w1.spawn_acc = 0.3
+	w1._spawn(DT)
+	ok(absf(rise - 0.5 * rate * DT) <= 1.0e-6 and wh.spawner_paused() and not wh.lockdown.active and calm_rise == 0.0 and w1.spawn_acc == 0.3,
+		"half supply: an Act III wave's spawner step raises spawn_acc %.6f (0.5 x %.3f x dt = %.6f); in the calm by %.6f; in an Act I wave it stays %.2f" % [rise, rate,
+		0.5 * rate * DT, calm_rise, w1.spawn_acc])
+
+	# ---- 10 s of an Act IV wave, the World stepped: only the rate path's foes come. With each due, none of the alive floor, the
+	# straggler sweep, the runner swarm, a champion, a Hunter pack or a new seal; the front holds; the kill rate decays
+	var w4 := _lock_world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 1415}, 330.0)
+	w4.weapons.clear()
+	w4.champions_met = 1                                      # champion 2 (320 s) is due
+	w4.lockdown.start(w4)
+	w4.swarm_t = w4.t - 75.0                                  # the runner swarm fell due long ago
+	w4._hunter_next = 0.0                                     # a Hunter pack is due
+	w4._floor_t = 0.0                                         # the floor's next pack is due
+	w4.director.phase = Director.Phase.BUILD
+	w4.director.seal_t = w4.t                                 # a seal is due
+	var stray := w4.spawn_foe(Content.E.GRUNT, w4.pp + Vector2(-2000.0, 0.0), 0)
+	w4.sw.set_flags(stray, w4.sw.flags[stray] | Swarm.F_STRAY)
+	for k in 5: w4._note_kill()
+	var kr0 := w4.kill_rate()
+	var n4 := w4.sw.n
+	var sup0 := w4.supply_pack_foes + w4.supply_single_foes
+	var swarm0 := w4.swarm_t
+	var straggle0 := w4._straggle_t
+	var front0 := w4._front_t
+	for k in 600: w4.step(DT)
+	var sup := w4.supply_pack_foes + w4.supply_single_foes - sup0
+	var untagged := w4.sw.n - n4 - _tagged(w4).size()
+	var seals := w4.teles.filter(func(z): return z.tag == World.SEAL_TAG).size()
+	ok(w4.lockdown.active and sup > 0 and untagged == sup and w4._floor_t == 0.0 and w4._straggle_t == straggle0 and w4.swarm_t == swarm0 and w4.champions_met == 1
+		and _flag_n(w4, Swarm.F_HUNTER) == 0 and w4._hunter_next == 0.0 and seals == 0 and w4._front_t == front0 and w4.kill_rate() < kr0,
+		"10 s of an Act IV wave: %d new foes outside the wave, all the rate path's (%d); no floor pack, straggler sweep, runner swarm, champion, Hunter pack (%d) or seal (%d); kill rate %.2f -> %.2f" % [untagged,
+		sup, _flag_n(w4, Swarm.F_HUNTER), seals, kr0, w4.kill_rate()])
+	# R32 on resume, as in Act I: the seal fades (no calm) and the next spawner step brings the overdue runner swarm once, due again
+	# 40 s on, and champion 2
+	w4.lockdown.stop(w4, false)
+	var run0 := 0
+	for i in w4.sw.n:
+		if w4.sw.kind[i] == Content.E.RUNNER: run0 += 1
+	w4._spawn(DT)
+	var run1 := 0
+	for i in w4.sw.n:
+		if w4.sw.kind[i] == Content.E.RUNNER: run1 += 1
+	var swarm4 := w4.swarm_t - w4.t
+	w4.t += DT
+	w4._spawn(DT)
+	var run2 := 0
+	for i in w4.sw.n:
+		if w4.sw.kind[i] == Content.E.RUNNER: run2 += 1
+	ok(run1 - run0 >= 22 and run2 - run1 < 22 and absf(swarm4 - 40.0) < 0.01 and w4.champions_met == 2,
+		"R32 on resume in Act IV: the overdue runner swarm comes once (+%d runners, then +%d), next due 40 s on (%.1f), champion 2 comes (%d met)" % [run1 - run0,
+		run2 - run1, swarm4, w4.champions_met])
+
+	# ---- rows in a wave: a rate-path pack during an Act III wave lands as a row in a tear; rows_now() holds for a Lockdown in Acts
+	# II-V (even before EDGE_T), not in its calm and not in Act I
+	var wr := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1416}, 330.0)
+	wr.terrain = null
+	wr.lockdown.start(wr)
+	var rows0 := wr.tears.filter(func(tr): return not tr.fixed).size()
+	wr._pack_next = 10
+	wr.spawn_acc = 10.0
+	var p0 := wr.supply_pack_foes
+	wr._spawn(DT)
+	var rows1 := wr.tears.filter(func(tr): return not tr.fixed).size()
+	var w2e := _lock_world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1417}, 200.0)
+	w2e.terrain = null
+	var pre := w2e.rows_now()
+	w2e.lockdown.start(w2e)
+	var during := w2e.rows_now()
+	w2e.lockdown.stop(w2e, true)
+	var in_calm := w2e.rows_now()
+	var w1r := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1414}, 390.0)
+	w1r.terrain = null
+	w1r.lockdown.start(w1r)
+	ok(rows1 - rows0 == 1 and wr.supply_pack_foes - p0 == 10 and not pre and during and not in_calm and not w1r.rows_now(),
+		"a rate-path pack in an Act III wave makes a tear (%d) of %d; rows_now in an Act II Lockdown at t 200: before %s, during %s, in the calm %s; an Act I wave %s" % [rows1 - rows0,
+		wr.supply_pack_foes - p0, str(pre), str(during), str(in_calm), str(w1r.rows_now())])
+
+	# ---- make_warden: a non-elite brute's life x World.ELITE_LIFE
+	var wm := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1418})
+	wm.terrain = null
+	var bi := wm.spawn_foe(Content.E.BRUTE, wm.pp + Vector2(200.0, 0.0), 0)
+	var mhp0 := wm.sw.mhp[bi]
+	var made := wm.make_warden(bi)
+	ok(made and absf(wm.sw.mhp[bi] - mhp0 * World.ELITE_LIFE) < 1.0e-3 and wm.sw.hp[bi] == wm.sw.mhp[bi] and (wm.sw.flags[bi] & Swarm.F_ELITE) != 0,
+		"make_warden: a non-elite brute's life %.1f -> %.1f (x ELITE_LIFE %.0f)" % [mhp0, wm.sw.mhp[bi], World.ELITE_LIFE])
+
+	# ---- the coach's tear tip ("Foes gather in rift tears at the edge. They charge when the tear closes.") waits for a row's tear: a
+	# breach holds no row (Act I, where no row comes, has its Lockdown's breaches at 6:30)
+	var wcc := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1420}, 390.0)
+	wcc.terrain = null
+	var cc := Coach.new()
+	cc.bind(wcc, null)
+	var prof := Save.defaults()
+	wcc.lockdown.start(wcc)
+	var tip_breach := cc._ready_for("tear", prof)
+	var n_breach := wcc.tears.size()
+	wcc.spawn_row(5, Vector2.UP)
+	var tip_row := cc._ready_for("tear", prof)
+	cc.free()
+	ok(n_breach == 2 and not tip_breach and tip_row, "the coach's tear tip: not at a Lockdown's %d breach tears in Act I (%s); at a row's tear (%s)" % [n_breach, str(tip_breach),
+		str(tip_row)])

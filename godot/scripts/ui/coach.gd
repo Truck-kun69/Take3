@@ -240,7 +240,7 @@ func _ready_for(id: String, d: Dictionary) -> bool:
 		"execute": return _staggered_in_view()
 		"fury": return w.fury_ready()
 		"lockdown": return w.lockdown.active
-		"tear": return not w.tears.is_empty()
+		"tear": return w.tears.any(func(tr): return not tr.fixed)      # a row's tear: a Lockdown's breach (fixed) holds no row
 	return false
 
 ## A staggered foe (an elite or champion under a fifth of its life) inside the visible area.

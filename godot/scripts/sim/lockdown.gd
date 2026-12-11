@@ -3,12 +3,14 @@ extends RefCounted
 ## A Lockdown (spec C): twice an act between the second Rift Champion and the boss (World.lockdown_times(): Act I once,
 ## at 6:30), campaign (the Daily Rift too) and atlas only, the rift seals a ring around the hero, drawn as shard crystals
 ## (WorldView3D) over a harmless ring telegraph tagged TAG. Inside it come three waves: a pack, a pack with a Warden
-## (World.make_warden, R7), a pack with a mini-champion (an elite brute, life x MINI_HP). The next wave comes when the last
-## one's foes (tagged FOE_TAG in Swarm.tag) are dead. Crossing the ring puts the hero back inside on walkable ground and
+## (World.make_warden, R7), a pack with a mini-champion (an elite brute, life x MINI_HP, that slams). 0.13 goal 2: a wave
+## streams in from breaches (_next_wave, _stream). The next wave comes when the last one's stream has ended and its foes
+## (tagged FOE_TAG in Swarm.tag) are dead. Crossing the ring puts the hero back inside on walkable ground and
 ## stings. Clearing the third wave breaks the seal: a chest (one item, RARE, or in Acts III-V LEGENDARY one time in four),
 ## every flask full and a short calm (CALM s more with the normal spawner off, R14). After TIME s of sim time the seal
 ## fades anyway and the chest is lost: never a death trap. While one runs, and through its calm, World.spawner_paused()
-## holds the normal spawner, Hunter packs and new seals (R32); the act boss comes on time regardless and ends both (R35).
+## holds the normal spawner, Hunter packs and new seals (R32), except that in Acts II-V the rate path runs at
+## World.LOCK_SUPPLY while a wave runs (World._spawn); the act boss comes on time regardless and ends both (R35).
 ## When one is due see _schedule (R33, R36, R38).
 ## World owns one, steps it each tick after the hero moves, and stops it in end_run.
 
@@ -17,7 +19,7 @@ const CALM := 6.0                   # the spawner stays off this long after a cl
 const R_MIN := 260.0
 const R_K := 0.8                    # r = R_K x the visible polygon's short half extent, at least R_MIN
 const HOLD_IN := 10.0               # a hero past r - HOLD_IN is put back there, toward the centre
-const SPAWN_IN := 30.0              # waves arrive on a circle at r - SPAWN_IN
+const SPAWN_IN := 30.0              # the breaches open on a circle at r - SPAWN_IN
 const STING := 0.04                 # of max life, unscaled, at most once a STING_GAP s, never during a dodge roll
 const STING_GAP := 0.5
 const STING_SRC := "the Lockdown's seal"
@@ -36,6 +38,23 @@ const TAG := "lockdown"             # the ring telegraph's tag
 const FOE_TAG := -1                 # Swarm.tag of a wave's foes (Director's event uids count up from 1001)
 const RING_ARM := 0.6
 const RING_BAND := 14.0
+## 0.13 goal 2: a wave opens BREACHES[act] breaches on the ring at r - SPAWN_IN (breach_points), every two at least BREACH_SEP
+## degrees apart around the centre, each shown as a rift tear (a fixed World.Tear BREACH_LEN long on the ring's tangent, R9)
+## from the wave's start. After WARN_T its foes step out in turn, evenly over STREAM_T, and walk inward; the lanes between the
+## breaches stay open. The tears lift at the stream's end and close over World.TEAR_CLOSE.
+const BREACHES := [2, 2, 3, 3, 3]   # by act
+const BREACH_SEP := 100.0           # degrees
+const BREACH_LEN := 80.0            # a breach's tear; its foes step out within half of it of the breach point
+const WARN_T := 1.0
+const STREAM_T := 10.0
+## Wave 3's mini-champion slams every SLAM_GAP s while it lives: a SLAM_R circle shown SLAM_ARM s, hitting as the act's brute
+## x SLAM_K. The telegraph carries the brute's base damage x SLAM_K, unscaled: its bite scales it once (World.hurt_player), as
+## every telegraph's (R10).
+const SLAM_R := 110.0
+const SLAM_ARM := 1.0
+const SLAM_GAP := Vector2(6.0, 8.0)
+const SLAM_K := 2.0
+const SLAM_TAG := "slam"
 
 var active := false
 var center := Vector2.ZERO
@@ -50,7 +69,14 @@ var dropped := 0
 var moved := 0                      # R38: Rift Gates and Whisperers brought inside a ring started at LATEST
 var died := 0
 var stings := 0
+var breaches := PackedVector2Array()   # the current wave's breach points (empty between waves and when it ends)
 var _uids: Array[int] = []          # the current wave's foes still alive
+var _total := 0                     # the current wave's foes, its Warden or mini-champion included; 0: no wave open
+var _sent := 0                      # how many of them have stepped out
+var _clock := 0.0                   # the stream's clock: seconds since the wave opened, held while a full swarm holds it
+var _tears: Array[World.Tear] = []  # the breaches' tears
+var _mini := -1                     # wave 3's mini-champion (uid) while it slams
+var _slam_t := 0.0                  # seconds to its next slam
 var _sting_t := 0.0
 var _next := 0                      # index into World.lockdown_times() of the next one
 var _due := -1.0                    # when it is due (a postponement moves it); < 0: not read yet
@@ -73,6 +99,10 @@ func inside(p: Vector2, pad: float = 0.0) -> bool:
 func paused() -> bool:
 	return active or calm > 0.0
 
+## A wave's stream runs: from the wave's opening (its warning) until its clock reaches WARN_T + STREAM_T.
+func streaming() -> bool:
+	return active and _total > 0 and _clock < WARN_T + STREAM_T
+
 ## Seals a ring on the hero now and sends the first wave. False in a rift or the pinnacle, once the boss is up, after the
 ## run ended, or while one is already running.
 func start(w: World) -> bool:
@@ -86,6 +116,7 @@ func start(w: World) -> bool:
 	calm = 0.0
 	_sting_t = 0.0
 	_uids.clear()
+	_end_stream(w)
 	started += 1
 	var z := w.add_tele(1, center, r, RING_ARM, TIME + 1.0, 0.0, false, false, -1, Color(Content.WARN, 0.55), TAG)
 	z.r2 = r - RING_BAND
@@ -113,11 +144,14 @@ func step(w: World, dt: float) -> void:
 	_sting_t = maxf(0.0, _sting_t - dt)
 	_hold(w)
 	_prune(w)
-	if _uids.is_empty() and wave >= WAVES.size():
+	_slam(w, dt)
+	_stream(w, dt)
+	var done := _uids.is_empty() and not streaming()
+	if done and wave >= WAVES.size():
 		stop(w, true)
 	elif left <= 0.0:
 		_time_out(w)
-	elif _uids.is_empty():
+	elif done:
 		_next_wave(w)
 
 ## Ends it: the wave's foes lose their tag (a timeout leaves them as ordinary foes), the ring telegraph goes. won: the seal
@@ -130,6 +164,7 @@ func stop(w: World, won: bool) -> void:
 		var i := w.sw.index_of(u)
 		if i >= 0 and i < w.sw.n and w.sw.tag[i] == FOE_TAG: w.sw.set_tag(i, 0)
 	_uids.clear()
+	_end_stream(w)
 	var k := w.teles.size() - 1
 	while k >= 0:
 		if w.teles[k].tag == TAG: w.teles.remove_at(k)
@@ -223,31 +258,117 @@ func _bring_in(w: World) -> void:
 		o.pos = best
 		moved += 1
 
-## The next wave on a circle at r - SPAWN_IN (walkable ground, inside the ring), through the normal supply so the act's
-## mix and its roles apply; limited by the swarm's capacity only, never by World.foe_cap() (an empty wave would clear at once).
-## A full swarm: the wave waits (step tries again each tick).
+## The next wave: its breaches (BREACHES by act), a fixed tear on each (R9: centred on it along the ring's tangent, BREACH_LEN
+## long, born now, lifting at the stream's end), and its stream's clock from now. A full swarm: it waits (step tries again).
 func _next_wave(w: World) -> void:
 	if w.sw.full():
 		return
 	wave += 1
-	var n: int = WAVES[wave - 1]
-	var total := n + (1 if wave >= 2 else 0)
-	var a0 := w.rng.randf() * TAU
-	for k in total:
-		if w.sw.full(): break
-		var p := _inner(w, Vector2.from_angle(a0 + TAU * k / total), r - SPAWN_IN, 0.0)
-		var i := -1
-		if k < n:
-			i = w._supply_foe(w._pick_type(), p)
-		elif wave == 2:                                  # the Warden: one of the wave's brutes, made one (R7)
-			i = w._supply_foe(Content.E.BRUTE, p)
-			if i >= 0 and (w.sw.flags[i] & Swarm.F_WARDEN) == 0: w.make_warden(i)
-		else:                                            # the mini-champion: spawn_foe's elite path, life x MINI_HP
-			i = w.spawn_foe(Content.E.BRUTE, p, 1, 0, MINI_HP)
-		if i < 0: continue
-		w.sw.set_tag(i, FOE_TAG)
-		_uids.append(w.sw.uid[i])
-		w._burst(w.sw.pos[i], Content.WARN, 4, 90.0)
+	_total = WAVES[wave - 1] + (1 if wave >= 2 else 0)
+	_sent = 0
+	_clock = 0.0
+	breaches = breach_points(w, BREACHES[clampi(w.stage, 0, BREACHES.size() - 1)])
+	_tears.clear()
+	for bp in breaches:
+		var u := (bp - center).orthogonal().normalized()
+		if u == Vector2.ZERO: u = Vector2.RIGHT
+		var tr := World.Tear.new()
+		tr.fixed = true
+		tr.a = bp - u * BREACH_LEN * 0.5
+		tr.b = bp + u * BREACH_LEN * 0.5
+		tr.born = w.t
+		tr.lift = w.t + WARN_T + STREAM_T
+		w.tears.append(tr)
+		_tears.append(tr)
+
+## n breach points on the ring at r - SPAWN_IN, made walkable through _inner (along their bearings, so the spacing holds): from
+## a random bearing, each gap to the next is BREACH_SEP plus a random share of what the n gaps leave of the circle, so every two
+## stand at least BREACH_SEP apart around the centre.
+func breach_points(w: World, n: int) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if n <= 0: return out
+	var sep := deg_to_rad(BREACH_SEP)
+	var spare := maxf(0.0, TAU - sep * n)
+	var share := PackedFloat32Array()
+	var sum := 0.0
+	for k in n:
+		share.append(w.rng.randf() + 0.001)
+		sum += share[k]
+	var a := w.rng.randf() * TAU
+	for k in n:
+		out.append(_inner(w, Vector2.from_angle(a), r - SPAWN_IN, 0.0))
+		a += sep + spare * share[k] / sum
+	return out
+
+## The stream's clock runs and each foe due steps out (_step_out). A foe due while the swarm is full (Swarm.CAP) holds the clock
+## at its time, and the breaches' tears lift that much later (review focus 4): the stream resumes at its spacing when there is
+## room, the Warden and the mini-champion still in their places.
+func _stream(w: World, dt: float) -> void:
+	if not streaming():
+		return
+	_clock += dt
+	while _sent < _total:
+		var due := WARN_T + STREAM_T * _sent / _total
+		if _clock < due:
+			break
+		if w.sw.full():
+			for tr in _tears: tr.lift += _clock - due
+			_clock = due
+			break
+		_step_out(w, _sent)
+		_sent += 1
+
+## The wave's k-th foe steps out of breach k % n: on the circle at r - SPAWN_IN within BREACH_LEN / 2 of arc of the breach's
+## bearing, walked in to walkable ground (_inner; the breach point itself if that ends farther off), through the normal supply
+## so the act's mix and its roles apply; limited by the swarm's capacity only, never by World.foe_cap() (an empty wave would
+## clear at once). Wave 2's Warden is the foe at total / 2; wave 3's mini-champion comes last, its first slam SLAM_GAP s on.
+func _step_out(w: World, k: int) -> void:
+	var bp := breaches[k % breaches.size()] if not breaches.is_empty() else center
+	var rr := r - SPAWN_IN
+	var a := (bp - center).angle() + w.rng.randf_range(-0.5, 0.5) * BREACH_LEN / maxf(rr, 1.0)
+	var p := _inner(w, Vector2.from_angle(a), rr, 0.0)
+	if p.distance_to(bp) > BREACH_LEN * 0.5: p = bp
+	var i := -1
+	if wave == 2 and k == floori(_total / 2.0):          # the Warden: one of the wave's brutes, made one (R7)
+		i = w._supply_foe(Content.E.BRUTE, p)
+		if i >= 0 and (w.sw.flags[i] & Swarm.F_WARDEN) == 0: w.make_warden(i)
+	elif wave == 3 and k == _total - 1:                  # the mini-champion: spawn_foe's elite path, life x MINI_HP
+		i = w.spawn_foe(Content.E.BRUTE, p, 1, 0, MINI_HP)
+		if i >= 0:
+			_mini = w.sw.uid[i]
+			_slam_t = w.rng.randf_range(SLAM_GAP.x, SLAM_GAP.y)
+	else:
+		i = w._supply_foe(w._pick_type(), p)
+	if i < 0: return
+	w.sw.set_tag(i, FOE_TAG)
+	_uids.append(w.sw.uid[i])
+	w._burst(w.sw.pos[i], Content.WARN, 4, 90.0)
+
+## Wave 3's mini-champion, while it lives and the Lockdown runs: a slam every SLAM_GAP s, a SLAM_R circle where it stands.
+func _slam(w: World, dt: float) -> void:
+	if _mini < 0:
+		return
+	var i := w.sw.index_of(_mini)
+	if i < 0 or i >= w.sw.n or w.sw.hp[i] <= 0.0:
+		_mini = -1
+		return
+	_slam_t -= dt
+	if _slam_t > 0.0:
+		return
+	_slam_t += w.rng.randf_range(SLAM_GAP.x, SLAM_GAP.y)
+	w.add_tele(0, w.sw.pos[i], SLAM_R, SLAM_ARM, 0.0, SLAM_K * float(Content.ENEMIES[Content.E.BRUTE].dmg), true, false, -1,
+		Color(Content.WARN, 0.55), SLAM_TAG)
+
+## The stream stops (the Lockdown ended, or a new one starts): the breaches close (their tears lift now, if not yet), no foe is
+## left to come and the mini-champion's slam ends.
+func _end_stream(w: World) -> void:
+	for tr in _tears: tr.lift = minf(tr.lift, w.t)
+	_tears.clear()
+	breaches = PackedVector2Array()
+	_total = 0
+	_sent = 0
+	_clock = 0.0
+	_mini = -1
 
 ## Forgets the wave's foes that died (or lost the tag).
 func _prune(w: World) -> void:
