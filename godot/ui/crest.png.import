@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://ykjljddiwons"
+path="res://.godot/imported/crest.png-33c3c4800c050730c157fb63d1d10748.image"
+
+[deps]
+
+source_file="res://ui/crest.png"
+dest_files=["res://.godot/imported/crest.png-33c3c4800c050730c157fb63d1d10748.image"]
+
+[params]
+
