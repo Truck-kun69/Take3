@@ -10562,6 +10562,31 @@ func _breach_tests() -> void:
 		"the seal fades mid-stream: no breaches, not streaming, its %d tears lifting at once and gone 2 s later; no foe comes after (%d then %d)" % [lift_now, n_fade,
 		seent.size()])
 
+	# ---- the record: a wave-3 timeout with the mini-champion alive counts in to_w3 and to_mini; a wave-1 timeout in to_w1 only
+	var wrec3 := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1424}, 330.0)
+	wrec3.terrain = null
+	wrec3.weapons.clear()
+	wrec3.lockdown.start(wrec3)
+	var LREC := wrec3.lockdown
+	LREC.wave = 2                                               # the next wave is the third
+	LREC._next_wave(wrec3)
+	var seenrec := {}
+	var guardrec := 0
+	while LREC._sent < LREC._total and guardrec < 1500:
+		_breach_run(wrec3, 1, wrec3.t, seenrec)
+		guardrec += 1
+	var mini_up := LREC._mini_uid >= 0 and wrec3.sw.index_of(LREC._mini_uid) >= 0
+	LREC.left = 0.0
+	_breach_run(wrec3, 1, wrec3.t, seenrec)
+	ok(mini_up and LREC.timed_out == 1 and LREC.to_w3 == 1 and LREC.to_mini == 1 and LREC.to_w1 == 0 and LREC.to_w2 == 0,
+		"a wave-3 timeout with the mini-champion alive: to_w3 %d, to_mini %d, others %d %d" % [LREC.to_w3, LREC.to_mini, LREC.to_w1, LREC.to_w2])
+	var wrec1 := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1425}, 330.0)
+	wrec1.terrain = null
+	wrec1.lockdown.start(wrec1)
+	wrec1.lockdown.left = 0.0
+	wrec1.lockdown._time_out(wrec1)
+	ok(wrec1.lockdown.to_w1 == 1 and wrec1.lockdown.to_w3 == 0 and wrec1.lockdown.to_mini == 0, "a wave-1 timeout counts in to_w1 only")
+
 	# ---- half supply: during an Act III wave one spawner step raises spawn_acc by 0.5 x spawn_rate() x dt; not in the calm, not
 	# in an Act I wave
 	var wh := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1413}, 330.0)

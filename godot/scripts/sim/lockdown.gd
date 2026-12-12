@@ -65,6 +65,10 @@ var calm := 0.0                     # seconds of the post-clear calm left
 var cleared := 0                    # this run: Lockdowns broken ...
 var started := 0                    # ... started, timed out, dropped (R36), deaths inside one, ring stings landed
 var timed_out := 0
+var to_w1 := 0                      # of the timeouts: in which wave it came (the boss's end counts too), and in wave 3 how many
+var to_w2 := 0                      # found the mini-champion alive (to_mini; Acts I-V alike). Record only: nothing reads these.
+var to_w3 := 0
+var to_mini := 0
 var dropped := 0
 var moved := 0                      # R38: Rift Gates and Whisperers brought inside a ring started at LATEST
 var died := 0
@@ -75,6 +79,7 @@ var _total := 0                     # the current wave's foes, its Warden or min
 var _sent := 0                      # how many of them have stepped out
 var _clock := 0.0                   # the stream's clock: seconds since the wave opened, held while a full swarm holds it
 var _tears: Array[World.Tear] = []  # the breaches' tears
+var _mini_uid := -1                 # wave 3's mini-champion (uid) in every act, for the timeout record only
 var _mini := -1                     # wave 3's mini-champion (uid) while it slams
 var _slam_t := 0.0                  # seconds to its next slam
 var _sting_t := 0.0
@@ -131,6 +136,7 @@ func step(w: World, dt: float) -> void:
 		calm = 0.0                                       # R36: and drops any still to come
 		if active:                                       # a timeout, but quietly: the boss's nameplate keeps the banner
 			timed_out += 1
+			_note_timeout(w)
 			stop(w, false)
 		if _next >= 0:
 			dropped += maxi(0, w.lockdown_times().size() - _next)
@@ -191,8 +197,19 @@ func chest_rarity(w: World) -> int:
 	if w.stage >= 2 and w.rng.randf() < LEGENDARY_CHANCE: return Content.Rarity.LEGENDARY
 	return Content.Rarity.RARE
 
+## Which wave the timeout came in, and whether wave 3's mini-champion was still alive (the record only).
+func _note_timeout(w: World) -> void:
+	match wave:
+		1: to_w1 += 1
+		2: to_w2 += 1
+		3:
+			to_w3 += 1
+			var i := w.sw.index_of(_mini_uid) if _mini_uid >= 0 else -1
+			if i >= 0 and i < w.sw.n and w.sw.hp[i] > 0.0: to_mini += 1
+
 func _time_out(w: World) -> void:
 	timed_out += 1
+	_note_timeout(w)
 	stop(w, false)
 	w.banner.emit("The seal fades", "The chest is lost.", Color("a7a0b8"))
 
@@ -335,6 +352,7 @@ func _step_out(w: World, k: int) -> void:
 		if i >= 0 and (w.sw.flags[i] & Swarm.F_WARDEN) == 0: w.make_warden(i)
 	elif wave == 3 and k == _total - 1:                  # the mini-champion: spawn_foe's elite path, life x MINI_HP
 		i = w.spawn_foe(Content.E.BRUTE, p, 1, 0, MINI_HP)
+		if i >= 0: _mini_uid = w.sw.uid[i]
 		if i >= 0 and w.stage >= 1:                      # R11: no slam in Act I
 			_mini = w.sw.uid[i]
 			_slam_t = w.rng.randf_range(SLAM_GAP.x, SLAM_GAP.y)
@@ -371,6 +389,7 @@ func _end_stream(w: World) -> void:
 	_sent = 0
 	_clock = 0.0
 	_mini = -1
+	_mini_uid = -1
 
 ## Forgets the wave's foes that died (or lost the tag).
 func _prune(w: World) -> void:

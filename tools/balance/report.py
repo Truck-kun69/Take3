@@ -207,6 +207,8 @@ def lock_share(rows):
     started = sum(int(r["lockdown"].get("started", 0)) for r in rs)
     print("\nLockdown deaths: %d/%d (%s%%)" % (died, deaths, "-" if deaths == 0 else "%.0f" % (100 * died / deaths)))
     print("Lockdown timeouts: %d/%d" % (timeout, started))
+    w = [sum(int(r["lockdown"].get(k, 0)) for r in rs) for k in ("to_w1", "to_w2", "to_w3", "to_mini")]
+    print("Lockdown timeouts by wave: wave 1 %d, wave 2 %d, wave 3 %d (mini-champion alive in %d)" % tuple(w))
 
 
 def main():
