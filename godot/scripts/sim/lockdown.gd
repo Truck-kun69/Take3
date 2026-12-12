@@ -28,7 +28,7 @@ const STING_SRC := "the Lockdown's seal"
 ## (with x6 it had up to 65k life in Act V, about two thirds of the Tyrant: wave 3 was one foe chewed for 15-60 s, and 13 of 24
 ## Act V Lockdowns timed out with nothing else on screen).
 const WAVES := [54, 66, 78]
-const MINI_HP := 2.0
+const MINI_HP := 1.0
 const LEGENDARY_CHANCE := 0.25      # Acts III-V: the chest's item is LEGENDARY this often, else RARE
 const POSTPONE := 10.0              # due while a champion lives, a seal closes, or the Whisperer or a Rift Gate is open
 const LATEST := Content.STAGE_TIME - TIME     # R35: the last start time, so a timeout ends before the boss comes

@@ -1035,3 +1035,70 @@ Tear cost with singles (R8). The most rift tears alive at once in real A5 runs, 
 count, `LATE_EDGE_ROW=5` (85 shrouded foes in about 18 tears, `tears` 0.84 ms): LATECMP tier 3 -4.0% (sim -12.3%, view +13.1%),
 tier 2 +0.4% (sim -10.0%, view +18.4%). Both at most +5%, so no fix to the strips. A test now drives the rate path's single
 (`_pack_next` -1) through the row branch: a tear, a shrouded foe, `supply_single_foes` + 1, and at the foe cap none of them.
+
+### Goal 2: Lockdown waves stream in (Task 8)
+
+Baseline (0.12.1, m3 read with report.py today): Lockdown deaths 18/22 (82%), timeouts 17/95. The spec's 13/19 and 19/94 are an
+older record. report.py's lock_share was checked and is right: a row's top-level `timeout` is the 900 s cap (never true in any
+row), the Lockdown's own is `lockdown.timeout`. Rows now also carry `to_w1`, `to_w2`, `to_w3` and `to_mini` (the wave of each
+timeout and whether wave 3's mini-champion lived); report.py prints them under "Lockdown timeouts". Re-running g2_mx's command
+as g2_mxr gave all 93 rows identical to g2_mx apart from those four fields (compared field by field in Python).
+
+Levers (every run is mid unless noted; the matrix is `run_matrix.sh <tag> 4 4`, cells `run_cell.sh <tag> 4 mid <act> 0 <n>`):
+
+| tag | state | wave screen | timeouts | Lockdown deaths | A5 wins | owner's median / under 10 |
+|---|---|---|---|---|---|---|
+| g2_mx, g2_a5 | Task 7 (STREAM_T 10, WAVES 54/66/78, K 2.4) | 30 | 54/106 | 4/7 | 15/16 | 38 / 3.1% |
+| g2_mx2, g2_a5b | STREAM_T 8 | 31 | 52/106 | 3/7 | 16/16 | 37 / 3.3% |
+| g2_mx3, g2_a5c | BREACHES all 2 | 30 | 49/106 | 2/4 | 15/16 | 36 / 3.3% |
+| g2_mx4, g2_a5d | WAVES 36/44/52 | 31 | 52/107 | 4/6 | 16/16 | 37 / 3.4% |
+| g2_k3mx, g2_k3a5 (32) | K 3.0 | 30 | 55/107 | 3/9 | 21/32 | 40 / 2.7% |
+| g2_s12mx, g2_s12a5 (32) | K 3.0, STREAM_T 12, breaches 3 | 30 | 66/108 | 6/9 | 28/32 | 39 / 3.0% |
+| g2_mxr | Task 7 + record | | 54/106: wave 1 2, wave 2 8, wave 3 44 (mini alive in 39) | | | |
+| g2_m15 | MINI_HP 1.5 | 30 | 51/107 (mini alive in 29) | 2/6 | | |
+| g2_m10 | MINI_HP 1.0 | 30 | 45/107 (mini alive in 24) | 3/6 | | |
+
+None of STREAM_T, the breaches or WAVES moved timeouts or A5 outside noise. The split says wave 3 holds 44 of 54 timeouts and the
+mini-champion is alive in 39; MINI_HP 2.0 to 1.0 took timeouts from 54 to 45 of 107 (42%), still over the 25% bar.
+
+A5 and A3 after streamed waves (the Lockdown no longer kills):
+
+| tag | state | A5 (32) | A3 (16) |
+|---|---|---|---|
+| g2_r14a, g2_r14a3 | K 3.0, MINI_HP 1.0 | 23/32 | 16/16 |
+| g2_r14b, g2_r14b3 | K 2.7, MINI_HP 1.0 | 28/32 | 16/16 |
+| g2_r14c3 | K 2.4, MINI_HP 1.0 | | 16/16 |
+| g2_r14d3 | K 3.0, MINI_HP 2.0 | | 16/16 |
+| g2_r14e, g2_r14e3 | K 3.0, MINI_HP 1.0, CHARGE_T 2.0 | 27/32 | 16/16 |
+| g2_r17 | as r14e, GATHER_IN 60 | 25/32 | |
+
+A3 reads 16/16 at every K from 2.4 to 3.0, so streamed waves, not K, took A3 to the ceiling. A5 reads 23-28 of 32 whatever K or
+CHARGE_T it gets (the spread is noise). GATHER_IN 60 left the owner's median at 37 and the outside-Lockdown median 41 (44 at 52),
+so it went back to 52.
+
+Final constants: STREAM_T 10, BREACHES [2, 2, 3, 3, 3], WAVES 54/66/78, LOCK_SUPPLY 0.5 (all as Task 7), MINI_HP 2.0 to 1.0,
+DMG_LATE_K 2.4 to 3.0, CHARGE_T 1.75 to 2.0 (goal 1's lever, ruled by the controller after streams removed the Lockdown deaths).
+HOLD, CHARGE_K, EDGE_T and GATHER_IN (52) stay.
+
+Final reads (`g2_fin` = `run_matrix.sh g2_fin 4 4`, `g2_r14e` = the 32-seed A5 cell, `g2_f32` = `run_fresh1.sh g2_f32 4 32`,
+`g2_fa1` = mid A1 16):
+
+| measure | band | result | met |
+|---|---|---|---|
+| Wave screen, mid A2-A5 Normal, lock 1 | >= 25 | 30 (g2_fin; A2 24, A3 32, A4 29, A5 32 by the report's per-cell column) | yes pooled; A2 one under |
+| Lockdown deaths, pooled mid Normal-Torment II (g2_fin + g2_r14e) | <= 25% (>= 12 deaths) | 5/13 (38%); g2_fin alone 3/8 | no |
+| Lockdown timeouts | m3 17/95 | 71/168 (42%); wave 1 2, wave 2 12, wave 3 57 (mini alive in 42) | no |
+| Owner's measure, mid A5 Normal, 32 seeds (g2_r14e) | median >= 40, <= 20% under 10 | 38 / 3.6%; outside a Lockdown 44 / 2%, unshrouded 22 | median 2 short |
+| Mid A5 Normal wins | 16-20 of 32 | 27/32 (g2_r14e); 31/36 with the matrix cell | no |
+| Mid A3 Normal | 11-15 of 16 | 16/16 (g2_r14e3) | no |
+| Mid A1 Normal | >= 14 of 16 | 15/16 (g2_fa1) | yes |
+| fresh1 | 16-20 of 32 | 19/32 (g2_f32); Act I's breaches stay 2 | yes |
+| Kills a run, cell median | <= 13,200 | at most 10,504 | yes |
+| Berserk, share of mid time | 8-20% | 10.5% | yes |
+| Volleys per Mortar / lines per Firebrand | >= 1 / >= 0.5 | 2.31 / 1.22 | yes |
+| tears_max (most live tears) by tier, mid | flag over 40 | Normal 19, Torment I 16, Torment II 16 (fresh 14, 2, 2) | yes |
+
+Open for Tasks 12-13 (the boss turn adds pressure; Task 13 places DMG_LATE_K last): A5 and A3 are over their bands, the owner's median
+is 2 short of 40, and wave 3's mini-champion still times out about 4 Lockdowns in 10. Lockdown deaths in Acts II-V were mostly projectiles
+and Mortar shells (17 of 22 over the Task 7-state matrices); they cannot be told apart from Mortars being the top killer, so the one-sided
+half supply (front_dir does not turn during a Lockdown) was not changed.

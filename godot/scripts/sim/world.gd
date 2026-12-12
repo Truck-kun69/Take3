@@ -490,7 +490,7 @@ func dmg_mult() -> float:
 ## The run clock and the act only, never the hero's stats. Every lever before it raised the mid bot's damage taken but
 ## left its lowest life at a median 72%: Act III and Act V were won every time.
 const DMG_LATE_T := 180.0
-const DMG_LATE_K := 2.4
+const DMG_LATE_K := 3.0
 const DMG_LATE_P := 1.0
 
 func dmg_late() -> float:
@@ -1560,7 +1560,7 @@ func _roll_affix() -> int:
 ## charge_k() x its speed for CHARGE_T s, or until it touches the hero (Swarm.step_move), then takes its kind's AI.
 const HOLD := 3.0
 const CHARGE_K := 1.2
-const CHARGE_T := 1.75
+const CHARGE_T := 2.0
 
 ## How long a row stands shrouded before it lifts.
 func hold_s() -> float:

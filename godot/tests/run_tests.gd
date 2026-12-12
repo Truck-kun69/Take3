@@ -5538,11 +5538,11 @@ func _lockdown_tests() -> void:
 	var t3 := _tagged(wv)
 	var mini := -1
 	for i in t3:
-		if wv.sw.kind[i] == Content.E.BRUTE and wv.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 9.9: mini = i
-	var want_hp := float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * 5.0 * 2.0
+		if wv.sw.kind[i] == Content.E.BRUTE and wv.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * World.ELITE_LIFE * Lockdown.MINI_HP * 0.99: mini = i
+	var want_hp := float(Content.ENEMIES[Content.E.BRUTE].hp) * wv.hp_mult() * World.ELITE_LIFE * Lockdown.MINI_HP
 	ok(L.wave == 3 and t3.size() == 79 and mini >= 0 and (wv.sw.flags[mini] & Swarm.F_ELITE) != 0 and wv.sw.affix[mini] != 0
 		and absf(wv.sw.mhp[mini] - want_hp) < want_hp * 0.001 and not wv.champ_uids.has(wv.sw.uid[mini]),
-		"wave 3: 78 + a mini-champion, an elite brute with an affix and life x5 x2 (%d tagged, mhp %.0f vs %.0f), not a Rift Champion" % [t3.size(), wv.sw.mhp[mini] if mini >= 0 else -1.0, want_hp])
+		"wave 3: 78 + a mini-champion, an elite brute with an affix and life x5 x MINI_HP (%d tagged, mhp %.0f vs %.0f), not a Rift Champion" % [t3.size(), wv.sw.mhp[mini] if mini >= 0 else -1.0, want_hp])
 	for fl in wv.flasks: fl.c = 0.0
 	var picks0 := wv.picks.size()
 	_kill_wave(wv)
@@ -6423,7 +6423,7 @@ func _fury_tests() -> void:
 	_stream_out(wl)                                                  # wave 3 streams out: its mini-champion comes last
 	var mini_u := -1
 	for i in _tagged(wl):
-		if wl.sw.kind[i] == Content.E.BRUTE and wl.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wl.hp_mult() * 9.9: mini_u = wl.sw.uid[i]
+		if wl.sw.kind[i] == Content.E.BRUTE and wl.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wl.hp_mult() * World.ELITE_LIFE * Lockdown.MINI_HP * 0.99: mini_u = wl.sw.uid[i]
 	for i in _tagged(wl):
 		if wl.sw.uid[i] != mini_u: wl.hit(i, 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
 	wl._reap()
@@ -9238,8 +9238,9 @@ func _edge_tests() -> void:
 	wk.sw.rush_k = 9.0
 	wk.step(DT)
 	# 0.13 Task 6 tuned these from the start values 2.5, 1.5 and 1.5 (docs/BALANCE.md "Goal 1"); the test pins the committed ones
-	ok(World.HOLD == 3.0 and World.CHARGE_K == 1.2 and World.CHARGE_T == 1.75 and wk.hold_s() == 3.0 and wk.charge_k() == 1.2 and wk.sw.rush_k == 1.2,
-		"HOLD 3.0, CHARGE_K 1.2, CHARGE_T 1.75; hold_s() and charge_k() return them; a step hands charge_k() to the swarm (%.2f)" % wk.sw.rush_k)
+	# CHARGE_T 1.75 -> 2.0 in Task 8 (R14): goal 1's over-65% lever, pulled after streamed waves removed the Lockdown deaths
+	ok(World.HOLD == 3.0 and World.CHARGE_K == 1.2 and World.CHARGE_T == 2.0 and wk.hold_s() == 3.0 and wk.charge_k() == 1.2 and wk.sw.rush_k == 1.2,
+		"HOLD 3.0, CHARGE_K 1.2, CHARGE_T 2.0; hold_s() and charge_k() return them; a step hands charge_k() to the swarm (%.2f)" % wk.sw.rush_k)
 
 	# ---- it rides the hero: its landing offset from pp every tick while the hero walks; a grunt dropped on its spot moves it not
 	var wr := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 1301})
@@ -10385,7 +10386,7 @@ func _breach_tests() -> void:
 		if (int(e.flags) & Swarm.F_ELITE) != 0 and absf(float(e.mhp) - want_hp) < want_hp * 1.0e-3: elites += 1
 	ok(LS.wave == 3 and s3.size() == 79 and int(last.get("kind", -1)) == Content.E.BRUTE and (int(last.get("flags", 0)) & Swarm.F_ELITE) != 0
 		and absf(float(last.get("mhp", 0.0)) - want_hp) < want_hp * 1.0e-3 and elites == 1,
-		"wave 3: %d foes, the last the elite mini-champion, life %.0f (x5 x2 = %.0f), the only one" % [s3.size(), float(last.get("mhp", 0.0)), want_hp])
+		"wave 3: %d foes, the last the elite mini-champion, life %.0f (x5 x MINI_HP = %.0f), the only one" % [s3.size(), float(last.get("mhp", 0.0)), want_hp])
 
 	# ---- the slam: over 24 s alive the mini-champion makes 3-4 "slam" telegraphs, each r 110, arm 1.0, damage 24 (2 x the brute's
 	# base 12, unscaled: R10); one bite on a hero with no armour takes 2 x 12 x dmg_mult()
@@ -10541,7 +10542,7 @@ func _breach_tests() -> void:
 	var sq3 := _seen_list(seenq3)
 	var mq: Dictionary = sq3[-1] if not sq3.is_empty() else {}
 	ok(before_mini == 78 and mini_held == 0 and sq3.size() == 79 and int(mq.get("kind", -1)) == Content.E.BRUTE and (int(mq.get("flags", 0)) & Swarm.F_ELITE) != 0
-		and float(mq.get("mhp", 0.0)) > float(Content.ENEMIES[Content.E.BRUTE].hp) * float(mq.get("hpm", 1.0)) * 9.9,
+		and float(mq.get("mhp", 0.0)) > float(Content.ENEMIES[Content.E.BRUTE].hp) * float(mq.get("hpm", 1.0)) * World.ELITE_LIFE * Lockdown.MINI_HP * 0.99,
 		"wave 3 held by a full swarm with %d out: the mini-champion waits (%d come in 2 s), then comes last (%d foes)" % [before_mini, mini_held, sq3.size()])
 
 	# ---- the seal fading mid-stream: the breaches close (their tears lift now and go TEAR_CLOSE later), no more foes come
