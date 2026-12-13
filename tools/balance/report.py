@@ -211,6 +211,29 @@ def lock_share(rows):
     print("Lockdown timeouts by wave: wave 1 %d, wave 2 %d, wave 3 %d (mini-champion alive in %d)" % tuple(w))
 
 
+def tier_table(rows):
+    """Per profile and act (0, 2, 4 when present), for each tier 0-6 present: wins/n, the rate and the median boss fight (won runs).
+    A tier whose rate is more than 1/8 above the tier below is flagged."""
+    for prof in ("mid", "fresh"):
+        rs = [r for r in rows if r["prof"] == prof and r["torment"] >= 0]
+        if not any(r["torment"] >= 3 for r in rs):
+            continue
+        print("\nTorment tiers (%s): wins/n, rate, median boss fight; ! marks a rise of more than 1/8 over the tier below\n" % prof)
+        print("| act | tier | wins/n | rate | median boss fight (s) | flag |")
+        print("|---|---|---|---|---|---|")
+        for act in range(5):
+            prev = None
+            for tm in range(7):
+                ra = [r for r in rs if r["act"] == act and r["torment"] == tm]
+                if not ra:
+                    continue
+                c = cell(ra)
+                rate = c["wins"] / c["n"]
+                flag = "!" if prev is not None and rate - prev > 0.125 + 1e-9 else ""
+                print("| A%d | T%d | %d/%d | %.0f%% | %s | %s |" % (act + 1, tm, c["wins"], c["n"], 100 * rate, fmt(c["fight"], "%.1f"), flag))
+                prev = rate
+
+
 def main():
     rows = []
     for d in sys.argv[1:]:
@@ -241,6 +264,7 @@ def main():
         screen_table(rows, prof)
         hero_table(rows, prof)
     lock_share(rows)
+    tier_table(rows)
 
 
 main()

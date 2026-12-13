@@ -10789,8 +10789,8 @@ func _rules_tests() -> void:
 	Save.data = Save.defaults()
 	Save.data.options.sound = false
 	# ---- the tables
-	var hp_want := [1.0, 1.35, 1.7, 2.1, 2.6, 3.2, 3.9]
-	var dmg_want := [1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6]
+	var hp_want := [1.0, 1.55, 1.9, 2.1, 2.6, 3.2, 3.9]
+	var dmg_want := [1.0, 1.3, 1.4, 1.3, 1.4, 1.5, 1.6]
 	var tc_ok: bool = Content.TORMENT_CAMPAIGN.size() == 7
 	for n in mini(7, Content.TORMENT_CAMPAIGN.size()):
 		tc_ok = tc_ok and absf(float(Content.TORMENT_CAMPAIGN[n].hp) - hp_want[n]) < 1e-6 and absf(float(Content.TORMENT_CAMPAIGN[n].dmg) - dmg_want[n]) < 1e-6

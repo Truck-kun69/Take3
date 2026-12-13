@@ -1213,3 +1213,36 @@ life and its summon did not change in this task, so the 23/32 is Task 8b's readi
 - Lockdown deaths pooled, mid Normal-Torment II: 4 of 8 deaths. Fewer than 12 deaths, so the bar is at most 3: not met, one over.
 - Lockdown timeouts: Normal 19/97, Torment I 17/35, Torment II 16/36 (pooled 52/168 = 31%; the matrix alone 36/106 = 34%).
 - Owner's measure, mid A5 Normal (g4_f32): median foes on screen 39 from 240 s to the boss, 3% of samples under 10, 38 inside a Lockdown.
+
+### Goal 5: the Torment tiers (Task 15)
+
+Tools: `bal_sim.gd tiers` (Acts I, III, V x Torment III-VI x seeds, mid profile, restart-safe), `tools/balance/run_tiers.sh <tag> <nshards> <seeds>`
+and `report.py`'s `tier_table` (wins/n, rate and median boss fight per act and tier; `!` marks a rise of more than 1/8 over the tier below).
+
+Lever (R30): `Content.TORMENT_CAMPAIGN`, each value within 0.2 of its starting value, damage before life. Starting values: hp 1.0 / 1.35 / 1.7 / 2.1 /
+2.6 / 3.2 / 3.9, dmg 1.0 / 1.1 / 1.2 / 1.3 / 1.4 / 1.5 / 1.6.
+
+Mid A5, 16 seeds (T0 is g4_b4, 15/16):
+
+| tag | T1 hp / dmg | T2 hp / dmg | T1 wins | T2 wins |
+|---|---|---|---|---|
+| g5_a5_t1, g5_a5_t2 | 1.35 / 1.1 | 1.7 / 1.2 | 9/16 | 10/16 |
+| g5b_a5_t1, g5b_a5_t2 | 1.35 / 1.3 | 1.7 / 1.4 | 9/16 | 10/16 |
+| g5c_a5_t1, g5c_a5_t2 | 1.55 / 1.3 | 1.9 / 1.4 | 9/16 | 8/16 |
+
+Bands: A5 Torment I 6 or 7 of 16, Torment II 4 of 16. Both are unmet with hp and dmg of both tiers at their +0.2 end (9/16 and 8/16, neither within
+one win of an edge, so no 32-seed run). Result: BLOCKED for those two bands. The final values are the +0.2 ends: T1 1.55 / 1.3, T2 1.9 / 1.4.
+The pin in `_rules_tests()` moved with them.
+
+Final tier table (A1/A3 T0 g5_a0_t0 and g5_a2_t0, T1-T2 g5c_a0/a2, A5 T0 g4_b4, T3-T6 g5_tiers; no tier rises by more than 1/8):
+
+| act | T0 | T1 | T2 | T3 | T4 | T5 | T6 |
+|---|---|---|---|---|---|---|---|
+| A1 | 7/8 | 8/8 | 8/8 | 8/8 | 8/8 | 8/8 | 8/8 |
+| A3 | 8/8 | 8/8 | 8/8 | 7/8 | 7/8 | 8/8 | 6/8 |
+| A5 | 15/16 | 9/16 | 8/16 | 5/8 | 4/8 | 3/8 | 3/8 |
+
+Boss fight medians (s): A5 T1 91.3, T2 128.0 (at most 150, met); A3 T1 111.2, T2 89.7; A1 T1 58.0, T2 51.5. A5 T5 is 232.8 s (not constrained).
+
+`run_matrix.sh g5_mx 4 4`, mid, 20 runs a tier: Lockdown timeouts Normal 3/35, Torment I 11/35 (31%), Torment II 13/35 (37%);
+wave split (w1/w2/w3, mini-champion alive): Normal 0/0/3 (2), Torment I 3/1/7 (6), Torment II 1/5/7 (7). Torment I-II are over 25% with no lever here.

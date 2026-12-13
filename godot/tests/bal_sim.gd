@@ -7,6 +7,8 @@ extends Node
 ##       a first run, many seeds: fresh profile, Act I, Normal
 ##   godot ... -- res://tests/bal_sim.gd cell <out.jsonl> <shard> <nshards> <prof fresh|mid> <act 0-4> <torment 0-6> <nseeds> <hero -1..3> <mid.var>
 ##       one cell, seeds 0 .. nseeds-1 (the matrix's seed formula; hero -1 rotates sd % 4); restart-safe like matrix
+##   godot ... -- res://tests/bal_sim.gd tiers <out.jsonl> <shard> <nshards> <seeds> <mid.var>
+##       Torment III-VI: acts 0, 2, 4 x torment 3-6 x seeds 0 .. seeds-1 on the mid profile (the matrix's seed formula, hero = sd % 4); restart-safe
 ##   godot ... -- res://tests/bal_sim.gd one <out.jsonl> <act> <torment> <hero> <seed> [profile.var]
 ## Rows carry `onscreen` (live foes inside the visible area, one sample per sim second from t >= 180), `onscreen_low_s`
 ## (longest run of consecutive samples under ONSCREEN_LOW foes after t >= 240) and `foe_cap` (w.foe_cap() at t = 0: 0.11.8's
@@ -36,7 +38,7 @@ func _ready() -> void:
 	sv.data = sv.defaults()
 	sv.data.options.sound = false
 	Quality.cap_pin = Quality.CAP_LIMIT[2]       # R10: the High and Medium limit, whatever this machine's tier
-	var prof_arg := 6 if String(a[1]) == "matrix" else 7 if String(a[1]) == "one" else 10 if String(a[1]) == "cell" else -1
+	var prof_arg := 6 if String(a[1]) in ["matrix", "tiers"] else 7 if String(a[1]) == "one" else 10 if String(a[1]) == "cell" else -1
 	if prof_arg > 0 and a.size() > prof_arg and not FileAccess.file_exists(String(a[prof_arg])):
 		printerr("bal_sim: profile not found: ", a[prof_arg])
 		get_tree().quit(1)
@@ -45,6 +47,7 @@ func _ready() -> void:
 		"matrix": _matrix(a)
 		"fresh1": _fresh1(a)
 		"cell": _cell(a)
+		"tiers": _tiers(a)
 		"one":
 			if a.size() > 7: sv.data = load_prof(a[7])
 			var r := play({"mode": "campaign", "stage": int(a[3]), "torment": int(a[4]), "hero": int(a[5]), "seed": int(a[6])}, 1.0, 900.0, 0.0)
@@ -257,6 +260,32 @@ func _cell(a: PackedStringArray) -> void:
 		r.erase("snaps"); r.erase("item_t")
 		r.prof = prof
 		r.mseed = sd
+		_emit(out, r)
+
+# ================================================================= Torment III-VI on Acts I, III and V (mid profile)
+func _tiers(a: PackedStringArray) -> void:
+	var out := String(a[2])
+	var shard := int(a[3])
+	var nsh := int(a[4])
+	var seeds := int(a[5])
+	var mid := load_prof(String(a[6]))
+	var done := _done_keys(out)
+	var todo: Array = []
+	for sd in seeds:
+		for act in [0, 2, 4]:
+			for tm in [3, 4, 5, 6]:
+				if not done.has("mid|%d|%d|%d" % [act, tm, sd]): todo.append([act, tm, sd])
+	for j in todo.size():
+		if j % nsh != shard: continue
+		var J: Array = todo[j]
+		sv.data = mid.duplicate(true)
+		sv.data.options.sound = false
+		sv.data.nemesis = {}
+		sv.data.prophecy.active = {}
+		var r := play({"mode": "campaign", "stage": int(J[0]), "torment": int(J[1]), "hero": int(J[2]) % 4, "seed": 9000 + 97 * int(J[2]) + 13 * int(J[0]) + int(J[1])}, 1.0, 900.0, 0.0)
+		r.erase("snaps"); r.erase("item_t")
+		r.prof = "mid"
+		r.mseed = int(J[2])
 		_emit(out, r)
 
 # ================================================================= a first run, many seeds: fresh profile, Act I, Normal
