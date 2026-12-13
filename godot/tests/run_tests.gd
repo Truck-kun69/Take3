@@ -10870,7 +10870,386 @@ func _bossturn_tests() -> void:
 	var rep := Diag.report_text()
 	ok(rep.contains("-- play log --") and rep.contains("won acts (median game / phone minutes):") and rep.contains("A3: 1 won") and rep.contains("abandoned 1"),
 		"the report prints the won acts and the abandons")
+	_turn_tests()
 	Save.data = keep
+
+## A campaign boss fight to test the turn on: no props, a hero who cannot die and has no weapons (the boss's life moves only
+## when a test sets it), the act's boss (or twins) spawned.
+func _turn_world(stage: int, sd: int, twin: bool = false) -> World:
+	var w := _world({"mode": "campaign", "stage": stage, "hero": 0, "seed": sd})
+	w.terrain.props_on = false
+	w.stats.set_source("t", [["max_hp", "add", 1e7], ["regen", "add", 1e6]])
+	w.hp = 1e7
+	w.weapons.clear()
+	w.bosses.spawn_stage_boss(twin)
+	return w
+
+## Sets boss u's life to `frac` of its most.
+func _boss_life(w: World, u: int, frac: float) -> void:
+	var i := w.sw.index_of(u)
+	w.sw.hp[i] = w.sw.mhp[i] * frac
+
+## How many "<boss> rages" banners a test caught.
+func _rages(got: Array) -> int:
+	var c := 0
+	for b in got:
+		if String(b[0]).ends_with(" rages"): c += 1
+	return c
+
+## The attacks a tyrant is offered (weight above 0) at range d.
+func _offered(w: World, st: Dictionary, guardian: bool, d: float) -> Array:
+	var out := []
+	for o in w.bosses.attack_opts(st, guardian, d):
+		if float(o[1]) > 0.0: out.append(String(o[0]))
+	return out
+
+## 0.13 goal 4, the turn: the first time a stage tyrant falls under half life it roars for ROAR_T (it stands, hittable; a
+## banner and a shake). In Acts II-V two rows of 10 then come, once a fight. A turned boss has its act's new attack.
+func _turn_tests() -> void:
+	print("== 0.13: the turn at half life")
+	const DT := 1.0 / 60.0
+	# ---- the roar
+	var w := _turn_world(1, 1201)
+	var got: Array = []
+	w.banner.connect(func(t: String, s: String, _c: Color) -> void: got.append([t, s]))
+	var u: int = w.bosses.stage_uids[0]
+	for k in 30: w.step(DT)
+	var st: Dictionary = w.bosses.bstate[u]
+	ok(Bosses.ROAR_T == 1.2 and st.has("turned") and not bool(st.turned), "ROAR_T is 1.2; a boss at full life has not turned")
+	_boss_life(w, u, 0.49)
+	w.shake = 0.0
+	w.step(DT)
+	var i := w.sw.index_of(u)
+	ok(bool(st.get("turned", false)) and int(st.s) == Bosses.ROAR, "within one tick of half life the boss roars (state %d)" % int(st.s))
+	ok(got.has(["Cindermaw rages", "It calls its pack."]), "the banner: \"Cindermaw rages\", \"It calls its pack.\" (%s)" % str(got))
+	ok(w.shake > 0.0, "the screen shakes (%.2f)" % w.shake)
+	var h0 := w.sw.hp[i]
+	w.hit(i, 100.0, 0, Vector2.ZERO, 0.0, 1)
+	ok(w.sw.hp[w.sw.index_of(u)] < h0, "a hit during the roar lowers its life: it is not invulnerable")
+	var p0 := w.sw.pos[w.sw.index_of(u)]
+	var still := 0
+	for k in 120:
+		w.step(DT)
+		if w.sw.pos[w.sw.index_of(u)].distance_to(p0) > 0.01: break
+		still += 1
+	ok(absi(still - roundi(Bosses.ROAR_T / DT)) <= 1 and int(st.s) != Bosses.ROAR, "it stands still for 1.2 s (%d ticks), then fights on" % still)
+	# ---- only once
+	_boss_life(w, u, 0.9)
+	for k in 5: w.step(DT)
+	_boss_life(w, u, 0.4)
+	for k in 90: w.step(DT)
+	ok(_rages(got) == 1, "raised over half and dropped under again: no second banner (%d)" % _rages(got))
+	var wk := _turn_world(1, 1203)
+	var gk: Array = []
+	wk.banner.connect(func(t: String, s: String, _c: Color) -> void: gk.append([t, s]))
+	var uk: int = wk.bosses.stage_uids[0]
+	wk.step(DT)
+	_boss_life(wk, uk, 0.0)
+	wk.step(DT)
+	ok(_rages(gk) == 0 and wk.sw.index_of(uk) < 0, "a boss killed outright from full life does not roar (%s)" % str(gk))
+
+	# ---- a wind-up in hand at the turn is called off: its telegraph is taken back
+	var wc := _turn_world(4, 1202)
+	var uc: int = wc.bosses.stage_uids[0]
+	wc.step(DT)
+	var sc: Dictionary = wc.bosses.bstate[uc]
+	wc.teles.clear()
+	wc.bosses._begin_attack(sc, "slam", false, false, wc.sw.pos[wc.sw.index_of(uc)])
+	var had := wc.teles.size()
+	_boss_life(wc, uc, 0.45)
+	wc.step(DT)
+	var stray := 0
+	for z in wc.teles:
+		if z.tag == "a slam": stray += 1
+	ok(had == 1 and stray == 0 and int(sc.s) == Bosses.ROAR and String(sc.atk) == "", "a slam winding up at the turn is called off, its circle gone (%d then %d)" % [had, stray])
+
+	# ---- the rows: at the roar's end in Acts II-V, two tears of 10 shrouded foes, lifting 1.5 s later; none in Act I
+	for stg in 5:
+		var wr := _turn_world(stg, 1210 + stg)
+		var ur: int = wr.bosses.stage_uids[0]
+		wr.step(DT)
+		_boss_life(wr, ur, 0.45)
+		var in_roar := 0
+		var flood_in_roar := false
+		var ended := false
+		for k in 100:
+			wr.step(DT)
+			var sr: Dictionary = wr.bosses.bstate[ur]
+			if int(sr.s) == Bosses.ROAR:
+				in_roar = maxi(in_roar, wr.tears.size())
+				flood_in_roar = flood_in_roar or bool(sr.get("flood", false))
+			elif bool(sr.get("turned", false)):
+				ended = true
+				break
+		if stg == 4:
+			ok(not flood_in_roar and bool(wr.bosses.bstate[ur].get("flood", false)), "the Tide Bishop floods the nave at its roar's end, not over its banner")
+		if stg == 0:
+			ok(ended and wr.tears.is_empty() and int(wr.metrics.row_foes) == 0, "Act I: the roar brings no rows (%d tears)" % wr.tears.size())
+			continue
+		var sizes: Array = []
+		var rows_ok := wr.tears.size() == 2
+		var above := 0
+		for tr in wr.tears:
+			sizes.append(tr.uids.size())
+			rows_ok = rows_ok and absf(tr.born - wr.t) < 1e-6 and absf(tr.lift - tr.born - 1.5) < 1e-4
+			if (tr.a + tr.b).y < 0.0: above += 1
+			for m in tr.uids:
+				var j := wr.sw.index_of(m)
+				rows_ok = rows_ok and j >= 0 and (wr.sw.flags[j] & Swarm.F_SHROUD) != 0
+		ok(ended and in_roar == 0 and rows_ok and sizes == [10, 10] and above == 1,
+			"act %d: the roar's end leaves 2 tears of 10 shrouded foes, one on each long edge, lifting 1.5 s later (%s)" % [stg + 1, str(sizes)])
+		if stg == 1:
+			var members: Array = []
+			for tr in wr.tears: members.append_array(Array(tr.uids))
+			for k in 88: wr.step(DT)
+			var held := 0
+			for m in members:
+				var j := wr.sw.index_of(m)
+				if j >= 0 and (wr.sw.flags[j] & Swarm.F_SHROUD) != 0: held += 1
+			for k in 3: wr.step(DT)
+			var lifted := 0
+			for m in members:
+				var j := wr.sw.index_of(m)
+				if j >= 0 and (wr.sw.flags[j] & Swarm.F_SHROUD) == 0: lifted += 1
+			ok(held == 20 and lifted == 20, "the rows stand shrouded until 1.5 s, then lift (%d held, %d lifted)" % [held, lifted])
+
+	# ---- twins: each roars at its own half life; one pair of rows a fight
+	var wt := _turn_world(1, 1220, true)
+	var gt: Array = []
+	wt.banner.connect(func(t: String, s: String, _c: Color) -> void: gt.append([t, s]))
+	var ua: int = wt.bosses.stage_uids[0]
+	var ub: int = wt.bosses.stage_uids[1]
+	wt.step(DT)
+	_boss_life(wt, ua, 0.45)
+	for k in 80: wt.step(DT)
+	var rows_a := int(wt.metrics.row_foes)
+	var b_waits := not bool(wt.bosses.bstate[ub].get("turned", true))
+	_boss_life(wt, ub, 0.45)
+	for k in 80: wt.step(DT)
+	ok(b_waits and bool(wt.bosses.bstate[ub].get("turned", false)) and _rages(gt) == 2 and rows_a == 20 and int(wt.metrics.row_foes) == 20,
+		"twins: two banners (%d), one pair of rows (%d foes, then %d)" % [_rages(gt), rows_a, int(wt.metrics.row_foes)])
+
+	# ---- a full swarm at the turn: the rows come partly, nothing breaks
+	var wf := _turn_world(2, 1230)
+	var uf: int = wf.bosses.stage_uids[0]
+	wf.bosses.step(DT)
+	while wf.sw.n < Swarm.CAP - 13: wf.sw.add(Content.E.GRUNT, wf.pp + Vector2(3000, 3000), 10.0, 0.0, 8.0, 0.0, 0.0, 0, 0)
+	_boss_life(wf, uf, 0.45)
+	for k in 80: wf.bosses.step(DT)
+	var fsz: Array = []
+	for tr in wf.tears: fsz.append(tr.uids.size())
+	ok(wf.sw.n == Swarm.CAP and fsz == [10, 3] and int(wf.metrics.row_foes) == 13 and bool(wf.bosses.bstate[uf].get("turned", false)),
+		"13 places left in the swarm at the turn: the rows come partly (%s), the swarm full" % str(fsz))
+	var wff := _turn_world(3, 1231)
+	var uff: int = wff.bosses.stage_uids[0]
+	wff.bosses.step(DT)
+	while not wff.sw.full(): wff.sw.add(Content.E.GRUNT, wff.pp + Vector2(3000, 3000), 10.0, 0.0, 8.0, 0.0, 0.0, 0, 0)
+	_boss_life(wff, uff, 0.45)
+	for k in 80: wff.bosses.step(DT)
+	ok(wff.tears.is_empty() and bool(wff.bosses.bstate[uff].get("turned", false)) and int(wff.bosses.bstate[uff].s) != Bosses.ROAR,
+		"a full swarm at the turn: no rows, the roar ends and the fight goes on (%d tears)" % wff.tears.size())
+
+	# ---- nothing new before the turn: 60 s of forced wind-ups at full life
+	for stg in range(1, 5):
+		var wn := _turn_world(stg, 1240 + stg)
+		var un: int = wn.bosses.stage_uids[0]
+		var seen := {}
+		var bad := ""
+		var prev := -1
+		for k in 60 * 60:
+			var jn := wn.sw.index_of(un)
+			if k % 150 == 0: wn.pp = wn.sw.pos[jn] + Vector2.from_angle(wn.rng.randf() * TAU) * wn.rng.randf_range(80.0, 380.0)
+			var sn: Dictionary = wn.bosses.bstate[un]
+			if sn.has("s") and int(sn.s) == Bosses.CHASE: sn.t = minf(float(sn.t), 0.0)     # a wind-up at every chance
+			if sn.has("beam_cd"): sn.beam_cd = 0.0                                          # the beam would always be ready
+			wn.step(DT)
+			if int(sn.s) == Bosses.WINDUP and prev != Bosses.WINDUP: seen[String(sn.atk)] = int(seen.get(String(sn.atk), 0)) + 1
+			prev = int(sn.s)
+			for z in wn.teles:
+				if z.tag == World.FIRE_TAG: bad = "a fire line"
+				elif z.tag == Bosses.RING_TAG: bad = "a ring's gap"
+				elif z.shape == 1 and z.r > 200.0: bad = "a second toll"
+				elif z.shape == 2 and z.length > 600.0: bad = "a beam"
+		var jl := wn.sw.index_of(un)
+		var n_atk := 0
+		for a in seen: n_atk += int(seen[a])
+		ok(n_atk >= 20 and not seen.has("ring") and not seen.has("beam") and bad == "" and not bool(wn.bosses.bstate[un].get("turned", false)) and wn.sw.hp[jl] > wn.sw.mhp[jl] * 0.5,
+			"act %d before the turn: no ring, beam, fire line or second toll in 60 s of forced wind-ups (%s%s)" % [stg + 1, str(seen), (", " + bad) if bad != "" else ""])
+
+	# ---- Act II turned: a dash-cleave leaves an ember trail, a Firebrand's burning line along the dash
+	var w1 := _turn_world(1, 1250)
+	var u1: int = w1.bosses.stage_uids[0]
+	var s1: Dictionary = w1.bosses.bstate[u1]
+	w1.step(DT)
+	_boss_life(w1, u1, 0.45)
+	for k in 80: w1.step(DT)
+	w1.teles.clear()
+	w1.pp = w1.sw.pos[w1.sw.index_of(u1)] + Vector2(200, 0)
+	w1.bosses._begin_attack(s1, "cleave", true, false, w1.sw.pos[w1.sw.index_of(u1)])
+	var from := Vector2.INF
+	var to := Vector2.INF
+	for k in 120:
+		w1.step(DT)
+		var p1 := w1.sw.pos[w1.sw.index_of(u1)]
+		if int(s1.s) == Bosses.EXECUTE and from == Vector2.INF: from = p1
+		if int(s1.s) == Bosses.EXECUTE and float(s1.dash_t) <= 0.0 and to == Vector2.INF: to = p1
+		if int(s1.s) == Bosses.RECOVER: break
+	var fl: World.Tele = null
+	for z in w1.teles:
+		if z.tag == World.FIRE_TAG: fl = z
+	ok(fl != null and to != Vector2.INF and fl.pos.distance_to(to) < 20.0 and (fl.pos + fl.dir * fl.length).distance_to(from) < 20.0,
+		"Cindermaw turned: its cleave leaves a fire line from the dash's start to its end (%s)" % (("%s to %s, dash %s to %s" % [str(fl.pos + fl.dir * fl.length), str(fl.pos), str(from), str(to)]) if fl != null else "none"))
+	var fb := w1.spawn_foe(Content.E.CHARGER, w1.pp + Vector2(0, 300), 0)
+	w1.make_firebrand(fb)
+	ok(fl != null and absf(fl.dmg - w1.bosses.ember_dmg()) < 1e-6 and absf(w1.bosses.ember_dmg() - w1.sw.dmg[fb]) < 1e-6 and fl.block,
+		"the ember trail carries a Firebrand's line damage (%.1f, a Firebrand %.1f) and blocks like one" % [fl.dmg if fl != null else -1.0, w1.sw.dmg[fb]])
+	var thr: Dictionary = w1.metrics.threats
+	ok(int(thr.get("ember", 0)) == 1 and int(thr.get("line", 0)) == 0, "the ember trail counts apart from the Firebrands' lines (%s)" % str(thr))
+
+	# ---- Act III turned: the ring
+	var w2 := _turn_world(2, 1260)
+	var u2: int = w2.bosses.stage_uids[0]
+	var s2: Dictionary = w2.bosses.bstate[u2]
+	w2.step(DT)
+	_boss_life(w2, u2, 0.45)
+	for k in 80: w2.step(DT)
+	ok(_offered(w2, s2, false, 250.0).has("ring"), "the Pale Regent turned is offered the ring (%s)" % str(_offered(w2, s2, false, 250.0)))
+	var apart_ok := true
+	for k in 20:
+		w2.teles.clear()
+		w2.bosses._begin_attack(s2, "ring", true, false, w2.sw.pos[w2.sw.index_of(u2)])
+		var gz: Array = []
+		for z in w2.teles:
+			if z.tag == Bosses.RING_TAG: gz.append(z)
+		apart_ok = apart_ok and gz.size() == 2 and absf((gz[0] as World.Tele).dir.angle_to((gz[1] as World.Tele).dir)) >= PI * 0.5 - 1e-4
+	ok(apart_ok, "in 20 rings the two gaps are always at least 90 degrees apart")
+	w2.teles.clear()
+	w2.eshots.clear()
+	var p2 := w2.sw.pos[w2.sw.index_of(u2)]
+	w2.bosses._begin_attack(s2, "ring", true, false, p2)
+	var gaps: Array = []
+	for z in w2.teles:
+		if z.tag == Bosses.RING_TAG: gaps.append(z)
+	var gap_ok := gaps.size() == 2
+	for z in gaps:
+		var g := z as World.Tele
+		gap_ok = gap_ok and g.shape == 2 and absf(g.arm - 0.8) < 1e-6 and g.pos.distance_to(p2) < 0.01 and not g.hostile
+	var early := 0
+	for k in 47:
+		w2.bosses.step(DT)
+		early = maxi(early, w2.eshots.size())
+	for k in 3: w2.bosses.step(DT)
+	ok(gap_ok and early == 0 and w2.eshots.size() == Bosses.RING_N - 2 * Bosses.RING_GAP and Bosses.RING_N == 24 and Bosses.RING_GAP == 3,
+		"the ring: two gap lines from the boss 0.8 s before, then 18 shots (%d gaps, %d early, %d shots)" % [gaps.size(), early, w2.eshots.size()])
+	var half_gap := Bosses.RING_GAP * PI / Bosses.RING_N           # half a gap's width: RING_GAP slots of TAU / RING_N
+	var vspd := 170.0 * float(Content.STAGES[2].spd)
+	var in_gap := 0
+	var spd_ok := w2.eshots.size() > 0
+	for q in w2.eshots:
+		spd_ok = spd_ok and absf(q.vel.length() - vspd * 0.5) < 0.01 and q.pos.distance_to(p2) < 0.01
+		for z in gaps:
+			if absf(q.vel.angle_to((z as World.Tele).dir)) < half_gap - 1e-4: in_gap += 1
+	ok(w2.eshots.size() > 0 and in_gap == 0, "no shot heads inside a gap (%d of %d)" % [in_gap, w2.eshots.size()])
+	ok(spd_ok, "the ring's shots fly at half the volley's speed (%.1f)" % (vspd * 0.5))
+
+	# ---- Act IV: the beam, only once turned
+	var w3 := _turn_world(3, 1270)
+	var u3: int = w3.bosses.stage_uids[0]
+	var s3: Dictionary = w3.bosses.bstate[u3]
+	w3.step(DT)
+	s3.beam_cd = 0.0
+	var before := false
+	for d in [100.0, 250.0, 400.0]: before = before or _offered(w3, s3, false, d).has("beam")
+	_boss_life(w3, u3, 0.45)
+	for k in 80: w3.step(DT)
+	s3.beam_cd = 0.0
+	ok(not before and _offered(w3, s3, false, 250.0).has("beam"), "Overclock Prime is offered the beam once turned, never before (%s)" % str(_offered(w3, s3, false, 250.0)))
+	w3.teles.clear()
+	w3.bosses._begin_attack(s3, "beam", true, false, w3.sw.pos[w3.sw.index_of(u3)])
+	var bz: World.Tele = null
+	for z in w3.teles:
+		if z.shape == 2: bz = z
+	ok(bz != null and bz.length == 620.0 and bz.width == 36.0 and absf(bz.spin - 0.9) < 1e-6 and absf(bz.tick - 0.25) < 1e-6 and absf(bz.arm - 1.0) < 1e-6 and absf(bz.life - 3.5) < 1e-6,
+		"its beam: a 1.0 s wind-up, length 620, width 36, spin 0.9, tick 0.25, a 3.5 s channel")
+	ok(bz != null and bz.tag == "Overclock Prime's beam", "it is Overclock Prime's beam, not the guardian's (%s)" % (bz.tag if bz != null else "none"))
+	for k in 70: w3.bosses.step(DT)
+	ok(String(s3.atk) == "beam" and int(s3.s) == Bosses.EXECUTE and absf(float(s3.beam_cd) - 9.0) < 0.2, "then it channels, the beam on a 9 s cooldown (%.2f)" % float(s3.beam_cd))
+
+	# ---- Act V: the double toll, only once turned
+	var w4 := _turn_world(4, 1280)
+	var u4: int = w4.bosses.stage_uids[0]
+	var s4: Dictionary = w4.bosses.bstate[u4]
+	w4.step(DT)
+	w4.teles.clear()
+	w4.bosses._begin_attack(s4, "bell", false, false, w4.sw.pos[w4.sw.index_of(u4)])
+	var one_toll := w4.teles.size() == 1 and w4.teles[0].shape == 0 and w4.teles[0].r == 150.0
+	_boss_life(w4, u4, 0.45)
+	for k in 80: w4.step(DT)
+	w4.teles.clear()
+	w4.bosses._begin_attack(s4, "bell", true, false, w4.sw.pos[w4.sw.index_of(u4)])
+	var disc: World.Tele = null
+	var ring: World.Tele = null
+	for z in w4.teles:
+		if z.shape == 0 and z.r == 150.0: disc = z
+		if z.shape == 1: ring = z
+	ok(one_toll and disc != null and ring != null and ring.r == 260.0 and ring.r2 == 150.0 and absf(ring.arm - (disc.arm + 0.8)) < 1e-6 and ring.pos == disc.pos and ring.hostile,
+		"the Tide Bishop turned tolls twice: the disc (150), then a ring from 150 to 260 armed 0.8 s after it")
+
+	# ---- an atlas boss turns too; the Rift Guardian does not (it keeps its beam on its cooldown)
+	var node := {"id": 0, "x": 0, "y": 0, "tier": 2, "biome": 1, "mods": [], "kind": "map", "done": false, "open": true}
+	var wa := _world({"mode": "atlas", "node": node, "hero": 0, "seed": 1290})
+	wa.terrain.props_on = false
+	wa.stats.set_source("t", [["max_hp", "add", 1e7], ["regen", "add", 1e6]])
+	wa.hp = 1e7
+	wa.weapons.clear()
+	wa.bosses.spawn_stage_boss(false)
+	var uat: int = wa.bosses.stage_uids[0]
+	wa.step(DT)
+	_boss_life(wa, uat, 0.45)
+	for k in 80: wa.step(DT)
+	ok(bool(wa.bosses.bstate[uat].get("turned", false)) and wa.tears.size() == 2, "an atlas boss turns too: the roar, then the rows (%d tears)" % wa.tears.size())
+	var wg := _world({"mode": "rift", "gr": 3, "hero": 0, "seed": 1291})
+	wg.terrain.props_on = false
+	wg.stats.set_source("t", [["max_hp", "add", 1e7], ["regen", "add", 1e6]])
+	wg.hp = 1e7
+	wg.weapons.clear()
+	var gg: Array = []
+	wg.banner.connect(func(t: String, s: String, _c: Color) -> void: gg.append([t, s]))
+	wg.bosses.spawn_guardian()
+	var ug: int = wg.bosses.guardian_uid
+	wg.step(DT)
+	_boss_life(wg, ug, 0.45)
+	for k in 80: wg.step(DT)
+	var sg: Dictionary = wg.bosses.bstate[ug]
+	sg.beam_cd = 0.0
+	ok(not bool(sg.get("turned", false)) and _rages(gg) == 0 and wg.tears.is_empty() and int(sg.s) != Bosses.ROAR and _offered(wg, sg, true, 250.0).has("beam"),
+		"the Rift Guardian never turns: no roar, no rows; its beam stays on its cooldown")
+
+	# ---- the rows' directions: the open view's long edges (those spawn_row stands rows on), whatever the window
+	var wv := _turn_world(1, 1296)
+	var land := wv.bosses.turn_dirs()
+	wv.set_view(PackedVector2Array([Vector2(-315, -560), Vector2(315, -560), Vector2(315, 560), Vector2(-315, 560)]))
+	var port := wv.bosses.turn_dirs()
+	wv.set_view(PackedVector2Array([Vector2(-300, -330), Vector2(300, -330), Vector2(300, 330), Vector2(-300, 330)]))
+	var squarish := wv.bosses.turn_dirs()
+	var sq_open := wv.open_poly
+	wv.open_poly = PackedVector2Array()
+	var none := wv.bosses.turn_dirs()
+	wv.open_poly = sq_open
+	ok(land.size() == 2 and land[0].distance_to(Vector2.UP) < 1e-4 and land[1].distance_to(Vector2.DOWN) < 1e-4, "landscape: up and down (%s)" % str(land))
+	ok(port.size() == 2 and port[0].distance_to(Vector2.RIGHT) < 1e-4 and port[1].distance_to(Vector2.LEFT) < 1e-4, "portrait: right and left (%s)" % str(port))
+	ok(squarish.size() == 2 and squarish[0].distance_to(Vector2.RIGHT) < 1e-4 and squarish[1].distance_to(Vector2.LEFT) < 1e-4
+		and sq_open[1].distance_to(sq_open[0]) > sq_open[2].distance_to(sq_open[1]),
+		"a near-square portrait window, its open view wider than tall: still right and left, the edges rows stand on (%s)" % str(squarish))
+	ok(none == [Vector2.UP, Vector2.DOWN], "no open view yet: the 16:9 default's up and down")
+	var uv: int = wv.bosses.stage_uids[0]
+	wv.step(DT)
+	_boss_life(wv, uv, 0.45)
+	for k in 80: wv.step(DT)
+	var sides: Array = []
+	for tr in wv.tears: sides.append(signf((tr.a + tr.b).x))
+	sides.sort()
+	ok(sides == [-1.0, 1.0], "in that window the two rows stand on opposite edges, left and right (%s)" % str(sides))
 
 func _faces_tests() -> void:
 	print("== 0.13: each threat has a face")

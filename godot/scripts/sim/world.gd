@@ -1925,8 +1925,9 @@ func _firebrand_step(i: int) -> void:
 
 ## A burning line along a charge from a to b: anchored at b, where the charge stopped, pointing back along the path; made only
 ## when b and the end nearer the hero are on screen (R6). It burns a hero in it when it arms and each tick after, and blocks:
-## a hero on the ground is pushed back out of it (_tele_block).
-func _fire_line(a: Vector2, b: Vector2, dmg: float) -> Tele:
+## a hero on the ground is pushed back out of it (_tele_block). It counts in metrics.threats under `note` (a Firebrand's,
+## "line", is what the harness's lines per Firebrand reads; Cindermaw's ember trail counts apart, Bosses._tyrant_execute_step).
+func _fire_line(a: Vector2, b: Vector2, dmg: float, note: String = "line") -> Tele:
 	var ln := a.distance_to(b)
 	if ln < 24.0: return null
 	var near_end := a if a.distance_squared_to(pp) < b.distance_squared_to(pp) else b
@@ -1938,7 +1939,7 @@ func _fire_line(a: Vector2, b: Vector2, dmg: float) -> Tele:
 	z.tk = z.tick                                     # the first burning tick comes a tick after the arming bite
 	z.block = true
 	z.iframes = false                                 # its ticks never shield the hero from other hits (R31)
-	_threat_note("line")
+	_threat_note(note)
 	return z
 
 ## The closing seal (Director._step_seal): a ring centred where the hero stands, harmless while it arms (SEAL_ARM, drawn),
