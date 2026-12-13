@@ -72,6 +72,7 @@ func _ready() -> void:
 		await _edge_2d_tests()
 		_breach_tests()
 		_faces_tests()
+		_bossturn_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -80,6 +81,8 @@ func _ready() -> void:
 		await _edge_2d_tests()
 	elif "breach" in args:
 		_breach_tests()
+	elif "bossturn" in args:
+		_bossturn_tests()
 	elif "faces" in args:
 		_faces_tests()
 	elif "intensity" in args:
@@ -10774,6 +10777,95 @@ func _de00_lab(p: Vector3, q: Vector3) -> float:
 
 func _de00(a: Color, b: Color) -> float:
 	return _de00_lab(_lab(a), _lab(b))
+
+## 0.13 goal 4: a campaign boss takes its life from a table (gentler than the foes' Torment), and the play log records each
+## won act's phone minutes. The atlas, the Rift Guardian and the Herald keep their own life.
+func _bossturn_tests() -> void:
+	print("== 0.13: boss life and the act's length on the phone")
+	var keep: Dictionary = Save.data
+	Save.data = Save.defaults()
+	Save.data.options.sound = false
+	# ---- the tables
+	var hps := [1.0, 1.5, 2.2, 3.0, 4.0]
+	var shares := [1.0, 0.8, 1.1, 0.5, 0.5]
+	var table_ok := Bosses.BOSS_LIFE.size() == 5
+	for a in 5: table_ok = table_ok and absf(float(Bosses.BOSS_LIFE[a]) - 80080.0 * hps[a] * shares[a]) < 0.5
+	ok(table_ok, "BOSS_LIFE is 80,080 x the act's foe life x [1.0, 0.8, 1.1, 0.5, 0.5] (%s)" % str(Bosses.BOSS_LIFE))
+	ok(Bosses.BOSS_TORMENT == [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2], "BOSS_TORMENT runs 1.0 to 2.2 (%s)" % str(Bosses.BOSS_TORMENT))
+	# ---- boss life in play
+	var w := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1101, "torment": 2})
+	w.bosses.spawn_stage_boss(false)
+	var mh: float = w.sw.mhp[w.sw.index_of(w.bosses.stage_uids[0])]
+	ok(absf(mh - 193793.6 * 1.4) < 1.0 and absf(w.boss_max - mh) < 0.01, "a campaign boss in act 3 at Torment II has the table's life x1.4 (%.1f)" % mh)
+	var wt := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1102, "torment": 2})
+	wt.bosses.spawn_stage_boss(true)
+	var twin_ok: bool = wt.bosses.stage_uids.size() == 2
+	for u in wt.bosses.stage_uids: twin_ok = twin_ok and absf(wt.sw.mhp[wt.sw.index_of(u)] - 193793.6 * 1.4 * 0.62) < 1.0
+	ok(twin_ok, "twinned: two bosses, each x0.62 (%d)" % wt.bosses.stage_uids.size())
+	var wh := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1103, "torment": 2})
+	wh.map_mods = ["hardened"]
+	wh.bosses.spawn_stage_boss(false)
+	var hh: float = wh.sw.mhp[wh.sw.index_of(wh.bosses.stage_uids[0])]
+	ok(absf(hh - 193793.6 * 1.4 * 1.4) < 1.0, "hardened: x1.4 (%.1f)" % hh)
+	var wd := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1104, "daily": true, "mods": []})
+	wd.bosses.spawn_stage_boss(false)
+	ok(wd.daily and absf(wd.sw.mhp[wd.sw.index_of(wd.bosses.stage_uids[0])] - 80080.0) < 0.5, "the Daily takes the table's life too")
+	# ---- the atlas, the Guardian and the Herald keep their own life
+	var node := {"id": 0, "x": 0, "y": 0, "tier": 3, "biome": 1, "mods": [], "kind": "map", "done": false, "open": true}
+	var wa := _world({"mode": "atlas", "node": node, "hero": 0, "seed": 1105})
+	wa.t = 480.0
+	wa.bosses.spawn_stage_boss(false)
+	var ah: float = wa.sw.mhp[wa.sw.index_of(wa.bosses.stage_uids[0])]
+	var want_a := 1400.0 * wa.hp_mult() * 2.2
+	ok(absf(ah - want_a) < want_a * 1e-4, "an atlas boss keeps today's expression (%.1f vs %.1f)" % [ah, want_a])
+	var wg := _world({"mode": "rift", "gr": 3, "hero": 0, "seed": 1106})
+	wg.bosses.spawn_guardian()
+	var gh: float = wg.sw.mhp[wg.sw.index_of(wg.bosses.guardian_uid)]
+	ok(absf(gh - 2600.0 * wg.hp_mult()) < 1.0, "the Rift Guardian keeps its life (%.1f)" % gh)
+	var wp := _world({"mode": "pinnacle", "stage": 4, "hero": 0, "seed": 1107})
+	wp.bosses._do_spawn_herald()
+	var ph: float = wp.sw.mhp[wp.sw.index_of(wp.bosses.herald_uid)]
+	ok(absf(ph - 24000.0 * (0.5 + 0.05 * maxf(1.0, float(wp.lvl)))) < 1.0, "the Herald keeps its life (%.1f)" % ph)
+	# ---- a won act records its phone minutes
+	Save.data.playlog = Save.defaults().playlog
+	var ww := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1108})
+	ww.wall0_ms = Time.get_ticks_msec() - 630000
+	ww.t = 480.0
+	ww.end_run(true)
+	var won: Array = Save.data.playlog.won
+	ok(won.size() == 1 and int(won[0][0]) == 3 and absf(float(won[0][1]) - 8.0) < 0.01 and absf(float(won[0][2]) - 10.5) < 0.05,
+		"a won act appends [act, game minutes, phone minutes] (%s)" % str(won))
+	ok(int(Save.data.playlog.abandoned) == 0, "a win is not an abandon")
+	# ---- an abandon
+	var wq := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1109})
+	wq.end_run(false, true)
+	ok(int(Save.data.playlog.abandoned) == 1 and Save.data.playlog.won.size() == 1, "a quiet end adds 1 to abandoned and no won entry")
+	var wl := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1110})
+	wl.end_run(false)
+	ok(int(Save.data.playlog.abandoned) == 1 and Save.data.playlog.won.size() == 1, "a death is neither a win nor an abandon")
+	# ---- the newest 60 are kept
+	Save.data.playlog.won = []
+	for k in 65: Save.data.playlog.won.append([1, float(k), 1.0])
+	var wn := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1111})
+	wn.t = 60.0
+	wn.end_run(true)
+	var wk: Array = Save.data.playlog.won
+	ok(wk.size() == 60 and absf(float(wk[0][1]) - 6.0) < 0.01 and absf(float(wk[59][1]) - 1.0) < 0.01, "the play log keeps the newest 60 won acts (%d)" % wk.size())
+	# ---- an old profile: days that are not strings, no won, no abandoned
+	Save.data.playlog = {"days": [3, "2026-12-10", null], "minutes": 12.5, "runs": {"campaign A1 T0": [3, 2]}, "deaths": {"brute": 1}}
+	Save._normalise_playlog()
+	var pl: Dictionary = Save.data.playlog
+	ok(pl.days == ["2026-12-10"], "days keep only the strings (%s)" % str(pl.days))
+	ok(pl.won == [] and int(pl.abandoned) == 0 and absf(float(pl.minutes) - 12.5) < 0.001, "a play log without won or abandoned gets both (%s)" % str(pl))
+	var wo := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1112})
+	wo.t = 300.0
+	wo.end_run(true)
+	var wz := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1113})
+	wz.end_run(false, true)
+	var rep := Diag.report_text()
+	ok(rep.contains("-- play log --") and rep.contains("won acts (median game / phone minutes):") and rep.contains("A3: 1 won") and rep.contains("abandoned 1"),
+		"the report prints the won acts and the abandons")
+	Save.data = keep
 
 func _faces_tests() -> void:
 	print("== 0.13: each threat has a face")

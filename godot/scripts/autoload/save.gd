@@ -56,7 +56,7 @@ func defaults() -> Dictionary:
 		"trader": {"day": "", "rolls": 0, "stock": []},
 		"tutorial": {"on": true, "done": []}, "camp_seen": false, "modes_seen": false,
 		"new_items": [],                                 # uids of stash finds not yet seen on the Gear page (World.stash_add)
-		"playlog": {"days": [], "minutes": 0.0, "runs": {}, "deaths": {}},   # the closed test's play log (Diag.report_text): days, minutes, runs per mode/act/Torment as [runs, wins], deaths by cause
+		"playlog": {"days": [], "minutes": 0.0, "runs": {}, "deaths": {}, "won": [], "abandoned": 0},   # the closed test's play log (Diag.report_text): days, minutes, runs per mode/act/Torment as [runs, wins], deaths by cause, won acts as [act, game min, phone min] (newest 60), quiet ends
 		"seen_version": "",                              # the last version whose "What's new" this profile saw (WhatsNew)
 	}
 
@@ -195,9 +195,19 @@ func _normalise_playlog() -> void:
 		data.playlog = base
 		return
 	for k in base:
-		if typeof(pl.get(k)) != typeof(base[k]) and not (k == "minutes" and typeof(pl.get(k)) == TYPE_INT):
+		if typeof(pl.get(k)) != typeof(base[k]) and not (k in ["minutes", "abandoned"] and typeof(pl.get(k)) in [TYPE_INT, TYPE_FLOAT]):
 			pl[k] = base[k]
 	pl.minutes = float(pl.minutes)
+	pl.abandoned = int(pl.abandoned) if typeof(pl.abandoned) in [TYPE_INT, TYPE_FLOAT] else 0
+	var days: Array = []
+	for d in pl.days:
+		if typeof(d) == TYPE_STRING: days.append(d)                 # a 0.12.x day that is not a string would break the report
+	pl.days = days
+	var won: Array = []
+	for e in pl.won:
+		if typeof(e) == TYPE_ARRAY and e.size() >= 3 and e.slice(0, 3).all(func(v): return typeof(v) in [TYPE_INT, TYPE_FLOAT]):
+			won.append([int(e[0]), float(e[1]), float(e[2])])
+	pl.won = won.slice(maxi(0, won.size() - 60))
 	for k in pl.runs.keys():
 		var rw = pl.runs[k]
 		if typeof(rw) != TYPE_ARRAY or rw.size() < 2 or typeof(rw[0]) not in [TYPE_INT, TYPE_FLOAT] or typeof(rw[1]) not in [TYPE_INT, TYPE_FLOAT]:

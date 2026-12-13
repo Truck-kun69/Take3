@@ -36,12 +36,25 @@ func arrival_point() -> Vector2:
 	return p
 
 # ---------------------------------------------------------------- stage boss
+## A campaign tyrant's life, per act: 80,080 x the act's foe life (Content.STAGES hp, today's life at arrival) times
+## 1.0, 0.8, 1.1, 0.5 and 0.5 (the 0.13 plan's starting table; Task 13 tunes each within 0.3-1.2 of today's).
+const BOSS_LIFE := [80080.0, 96096.0, 193793.6, 120120.0, 160160.0]
+## The Torment multiplier on it, gentler than the foes' (Content.TORMENT hp runs 1.0 to 10.5).
+const BOSS_TORMENT := [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2]
+
+## One campaign tyrant's life (the Daily included): the table, Torment, a twin's share, the "hardened" mod, foe_hp.
+func boss_life(twin: bool) -> float:
+	return float(BOSS_LIFE[w.stage]) * float(BOSS_TORMENT[w.torment]) * (0.62 if twin else 1.0) \
+			* (1.4 if w.has_mod("hardened") else 1.0) * w.stats.value("foe_hp", 1.0)
+
 func spawn_stage_boss(twin: bool) -> void:
 	w.boss_spawned = true
 	var s: Dictionary = Content.STAGES[w.stage]
 	var n := 2 if twin else 1
 	for k in n:
-		var i := w.sw.add(Content.E.BOSS, arrival_point(), 1400.0 * w.hp_mult() * (0.62 if twin else 1.0) * (2.2 if w.pace < 1.0 else 1.0), 46.0 * w.spd_mult(), 36.0, 16.0, 0.0, Swarm.F_BOSS, 0)
+		# the atlas keeps its own expression (its tiers are not measured); campaign runs take the table
+		var life := 1400.0 * w.hp_mult() * (0.62 if twin else 1.0) * (2.2 if w.pace < 1.0 else 1.0) if w.mode == "atlas" else boss_life(twin)
+		var i := w.sw.add(Content.E.BOSS, arrival_point(), life, 46.0 * w.spd_mult(), 36.0, 16.0, 0.0, Swarm.F_BOSS, 0)
 		if i < 0: continue
 		var u := w.sw.uid[i]
 		stage_uids.append(u)

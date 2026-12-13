@@ -190,7 +190,26 @@ func _playlog_lines() -> PackedStringArray:
 		var parts := PackedStringArray()
 		for k in ks: parts.append("%s %d" % [k, int(deaths[k])])
 		r.append("deaths by cause: " + ", ".join(parts))
+	var won: Array = pl.get("won", [])
+	if not won.is_empty():
+		r.append("won acts (median game / phone minutes):")
+		for a in range(1, Content.STAGES.size() + 1):
+			var g: Array = []
+			var p: Array = []
+			for e in won:
+				if int(e[0]) == a:
+					g.append(float(e[1]))
+					p.append(float(e[2]))
+			if not g.is_empty():
+				r.append("A%d: %d won, %.1f / %.1f min" % [a, g.size(), _median(g), _median(p)])
+	r.append("abandoned %d" % int(pl.get("abandoned", 0)))
 	return r
+
+static func _median(v: Array) -> float:
+	var s := v.duplicate()
+	s.sort()
+	var n := s.size()
+	return float(s[n / 2]) if n % 2 == 1 else (float(s[n / 2 - 1]) + float(s[n / 2])) * 0.5
 
 static func _tail(text: String, n: int) -> PackedStringArray:
 	var lines := text.strip_edges().split("\n")

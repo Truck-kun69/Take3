@@ -280,6 +280,7 @@ var metrics := {"reactions": 0, "react_by": {}, "texts": 0, "peak_foes": 0, "dmg
 func setup(cfg: Dictionary) -> void:
 	var vh := VIEW_R_DEFAULT / sqrt(1.0 + (9.0 / 16.0) * (9.0 / 16.0))      # half extents of the 16:9 rectangle with that half diagonal
 	set_view(PackedVector2Array([Vector2(-vh, -vh * 0.5625), Vector2(vh, -vh * 0.5625), Vector2(vh, vh * 0.5625), Vector2(-vh, vh * 0.5625)]))
+	wall0_ms = Time.get_ticks_msec()
 	mode = cfg.get("mode", "campaign")
 	pace = Content.PACE_REF / Content.STAGE_TIME if (mode == "campaign" or mode == "atlas") else 1.0
 	xp_scale = 3.0 if pace < 1.0 else 1.0
@@ -453,6 +454,7 @@ func _need(l: int) -> float:
 ## PACE_REF-second acts, so campaign and atlas runs read them through rt(): the same curve, stretched.
 ## Rifts and the pinnacle fight keep real time.
 var pace := 1.0
+var wall0_ms := 0                        # Time.get_ticks_msec() at setup: the play log's phone minutes for a won act
 var xp_scale := 1.0
 func rt() -> float:
 	return t * pace
@@ -4013,7 +4015,8 @@ func end_run(win: bool, quiet: bool = false) -> void:
 	ended.emit(win)
 
 ## The closed test's play log (Save.data.playlog, shown by Diag.report_text): today once in days (newest 60), the run's
-## minutes, runs and wins per "<mode> A<act> T<torment>", and the cause of a death (killer, "unknown" when none).
+## minutes, runs and wins per "<mode> A<act> T<torment>", the cause of a death (killer, "unknown" when none), each won act's
+## [act, game minutes, phone minutes] (newest 60) and the runs abandoned (a quiet end).
 func _playlog(d: Dictionary, win: bool, quiet: bool) -> void:
 	var pl: Dictionary = d.get("playlog", {})
 	var today := Time.get_date_string_from_system()
@@ -4026,6 +4029,12 @@ func _playlog(d: Dictionary, win: bool, quiet: bool) -> void:
 	var rw: Array = runs.get(key, [0, 0])
 	runs[key] = [int(rw[0]) + 1, int(rw[1]) + (1 if win else 0)]
 	pl["runs"] = runs
+	if win and (mode == "campaign" or mode == "atlas"):            # an act (the Daily's included): its game minutes and the phone's own
+		var wins: Array = pl.get("won", [])
+		wins.append([stage + 1, snappedf(t / 60.0, 0.01), snappedf((Time.get_ticks_msec() - wall0_ms) / 60000.0, 0.01)])
+		pl["won"] = wins.slice(maxi(0, wins.size() - 60))
+	if quiet and not win:
+		pl["abandoned"] = int(pl.get("abandoned", 0)) + 1
 	if not win and not quiet:
 		var deaths: Dictionary = pl.get("deaths", {})
 		var cause := killer if killer != "" else "unknown"
