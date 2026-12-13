@@ -1102,3 +1102,42 @@ Open for Tasks 12-13 (the boss turn adds pressure; Task 13 places DMG_LATE_K las
 is 2 short of 40, and wave 3's mini-champion still times out about 4 Lockdowns in 10. Lockdown deaths in Acts II-V were mostly projectiles
 and Mortar shells (17 of 22 over the Task 7-state matrices); they cannot be told apart from Mortars being the top killer, so the one-sided
 half supply (front_dir does not turn during a Lockdown) was not changed.
+
+### Goal 2: champion first (the owner's call)
+
+On 2026-12-13 the owner ruled "Champion first": wave 3's mini-champion is the first foe of its wave to step out (k == 0; it was
+the last), its first slam SLAM_GAP s after it steps out. Every other constant is as Task 8 left it. R20 sets MINI_HP: measure at 2.0
+(0.12.1's value), step down to 1.5 and 1.0 while mid Normal-Torment II timeouts stay over 25% of Lockdowns started, keep the highest
+value that meets 25%. Every run is `run_matrix.sh <tag> 4 4` (mid and fresh).
+
+| tag | MINI_HP | timeouts (mid, started) | by wave (mini alive) | Lockdown deaths | wave screen, mid A2-A5 Normal, lock 1 (pooled median) | Berserk | volleys / lines | tears_max mid N / T1 / T2 |
+|---|---|---|---|---|---|---|---|---|
+| g2_m10 (Task 8, mini last) | 1.0 | 45/107 (42%) | | 3/6 | 30 | | | |
+| cf_mx20 | 2.0 | 46/106 (43%) | w1 1, w2 11, w3 34 (31) | 1/7 | 29 | 10.3% | 2.30 / 1.22 | 19 / 16 / 21 |
+| cf_mx15 | 1.5 | 36/105 (34%) | w1 1, w2 9, w3 26 (23) | 2/8 | 28 | 11.0% | 2.34 / 1.21 | 17 / 16 / 21 |
+| cf_mx10 | 1.0 | 36/106 (34%) | w1 2, w2 8, w3 26 (21) | 3/6 | 31 | 11.2% | 2.27 / 1.27 | 18 / 19 / 21 |
+
+Result: stepping out first moved timeouts only a little (Task 8's last-out 1.0 run read 45/107; first-out 1.0 reads 36/106). Even at
+1.0 timeouts stay 34% against the 25% bar, so R20's last clause applies: MINI_HP stays 1.0 (no constant moved) and the by-wave split
+is reported: wave 3 still holds 26 of 36, the mini-champion alive in 21. 1.5 and 1.0 read the same within noise.
+
+Other reads at MINI_HP 1.0 (`cf_a5` = `run_cell.sh cf_a5 4 mid 4 0 32`, `cf_a3` the A3 16, `cf_a1` the A1 16, `cf_f1` = `run_fresh1.sh cf_f1 4 32`):
+
+| measure | band | result | Task 8 | met |
+|---|---|---|---|---|
+| Lockdown timeouts, mid Normal-Torment II | <= 25% of started | 36/106 (34%) | 71/168 (42%) | no |
+| Lockdown deaths / deaths, matrix | | 3/6 | | |
+| Lockdown deaths pooled (cf_mx10 + cf_a5; fewer than 12 deaths: at most 3) | <= 3 | 4/11 (3/6 + 1/5) | 5/13 | no, one over |
+| Wave screen, mid A2-A5 Normal, lock 1, pooled median | >= 25 | 31 | 30 | yes |
+| Mid A5 Normal wins (carried to Task 13, R19) | 16-20 of 32 | 27/32 | 27/32 | reported |
+| Owner's measure, mid A5 Normal | median >= 40, <= 20% under 10 | 39 / 3% (lock 1: 38) | 38 / 3.6% | median 1 short |
+| Mid A3 Normal (carried, R19) | 11-15 of 16 | 16/16 | 16/16 | reported |
+| Mid A1 Normal | >= 14 of 16 | 15/16 | 15/16 | yes |
+| fresh1 | 16-20 of 32 | 22/32 | 19/32 | no, over by 2 (Act I got easier, not harder) |
+| Berserk, share of mid time | 8-20% | 11.2% | 10.5% | yes |
+| Volleys per Mortar / lines per Firebrand | >= 1 / >= 0.5 | 2.27 / 1.27 | 2.31 / 1.22 | yes |
+| Kills a run, cell median | <= 13,200 | at most 10,384 | 10,504 | yes |
+| tears_max by tier, mid (fresh) | flag over 40 | Normal 18, T1 19, T2 21 (fresh 16, 2, 2) | 19, 16, 16 | yes |
+
+Open for Task 13 (with the A5 and A3 bands, R19): wave 3's timeouts are mostly the mini-champion still alive when the Lockdown ends,
+and no MINI_HP in 1.0-2.0 gets them to 25%; fresh1 reads 22/32.
