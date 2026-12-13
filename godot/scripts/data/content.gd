@@ -336,7 +336,7 @@ const TORMENT := [
 ## 0.13 goal 5: the campaign's own, flatter life and damage table (the Daily, the atlas and the pinnacle keep TORMENT's), and the
 ## rule each tier adds (tier n adds index n - 1; the rules stack). Loot, gold and Echoes still read TORMENT.
 const TORMENT_CAMPAIGN := [
-	{"hp": 1.0, "dmg": 1.0}, {"hp": 1.55, "dmg": 1.3}, {"hp": 1.9, "dmg": 1.4}, {"hp": 2.1, "dmg": 1.3},
+	{"hp": 1.0, "dmg": 1.0}, {"hp": 1.35, "dmg": 1.1}, {"hp": 1.7, "dmg": 1.2}, {"hp": 2.1, "dmg": 1.3},
 	{"hp": 2.6, "dmg": 1.4}, {"hp": 3.2, "dmg": 1.5}, {"hp": 3.9, "dmg": 1.6},
 ]
 const TORMENT_RULES := ["Threats come sooner.", "Elites lead some packs.", "A third Lockdown comes.", "Elites burst when they die.", "Seals close in every act.", "Packs charge sooner."]

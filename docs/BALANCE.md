@@ -1230,19 +1230,27 @@ Mid A5, 16 seeds (T0 is g4_b4, 15/16):
 | g5b_a5_t1, g5b_a5_t2 | 1.35 / 1.3 | 1.7 / 1.4 | 9/16 | 10/16 |
 | g5c_a5_t1, g5c_a5_t2 | 1.55 / 1.3 | 1.9 / 1.4 | 9/16 | 8/16 |
 
-Bands: A5 Torment I 6 or 7 of 16, Torment II 4 of 16. Both are unmet with hp and dmg of both tiers at their +0.2 end (9/16 and 8/16, neither within
-one win of an edge, so no 32-seed run). Result: BLOCKED for those two bands. The final values are the +0.2 ends: T1 1.55 / 1.3, T2 1.9 / 1.4.
-The pin in `_rules_tests()` moved with them.
+Bands: A5 Torment I 6 or 7 of 16, Torment II 4 of 16. Both are unmet at all three settings (T1 9/16 each time; T2 10, 10, 8), and the +0.2 ends
+moved neither beyond 16-seed noise. No result was within one win of an edge, so there was no 32-seed run. Result: BLOCKED for those two bands.
 
-Final tier table (A1/A3 T0 g5_a0_t0 and g5_a2_t0, T1-T2 g5c_a0/a2, A5 T0 g4_b4, T3-T6 g5_tiers; no tier rises by more than 1/8):
+The bands are parked with the owner together with the A5 Normal question (R28): Torment I and II scale the same act whose Normal is 15/16 against
+a band of 8-10, and DMG_LATE_K multiplies every tier. Task 18 re-reads both bands after the owner's pick.
+
+The table is back at the starting values (R31): the ends moved no band, and they left the table out of order (T2 dmg 1.4 above T3 dmg 1.3).
+The starting values are measured on all three acts (g5_a0_t1/t2, g5_a2_t1/t2, g5_a5_t1/t2). The pin in `_rules_tests()` is back with them.
+
+Final tier table (T0: g5_a0_t0, g5_a2_t0, g4_b4; T1-T2 the starting-value cells above; T3-T6 g5_tiers). Rechecked on every adjacent pair: no tier
+rises by more than 1/8 (A1 T0 to T1 and A3 T4 to T5 are exactly 1/8; A5 T1 9/16 to T2 10/16 is 1/16; A5 T2 to T3 10/16 to 5/8 is 0).
 
 | act | T0 | T1 | T2 | T3 | T4 | T5 | T6 |
 |---|---|---|---|---|---|---|---|
 | A1 | 7/8 | 8/8 | 8/8 | 8/8 | 8/8 | 8/8 | 8/8 |
 | A3 | 8/8 | 8/8 | 8/8 | 7/8 | 7/8 | 8/8 | 6/8 |
-| A5 | 15/16 | 9/16 | 8/16 | 5/8 | 4/8 | 3/8 | 3/8 |
+| A5 | 15/16 | 9/16 | 10/16 | 5/8 | 4/8 | 3/8 | 3/8 |
 
-Boss fight medians (s): A5 T1 91.3, T2 128.0 (at most 150, met); A3 T1 111.2, T2 89.7; A1 T1 58.0, T2 51.5. A5 T5 is 232.8 s (not constrained).
+Boss fight medians (s), T0 to T6: A1 36.0 / 29.2 / 37.0 / 72.0 / 59.6 / 55.0 / 77.7; A3 72.5 / 103.1 / 84.9 / 153.1 / 143.0 / 136.9 / 176.3;
+A5 82.8 / 109.5 / 127.2 / 140.4 / 141.5 / 232.8 / 125.5. Through Torment II all are at most 127.2 s (met).
 
-`run_matrix.sh g5_mx 4 4`, mid, 20 runs a tier: Lockdown timeouts Normal 3/35, Torment I 11/35 (31%), Torment II 13/35 (37%);
-wave split (w1/w2/w3, mini-champion alive): Normal 0/0/3 (2), Torment I 3/1/7 (6), Torment II 1/5/7 (7). Torment I-II are over 25% with no lever here.
+`run_matrix.sh g5_mx2 4 4` at the starting values (g5_mx was measured at the +0.2 ends), mid, 20 runs a tier: Lockdown timeouts / started
+Normal 3/35, Torment I 10/35 (29%), Torment II 5/34 (15%); wave split w1/w2/w3 (mini-champion alive) Normal 0/0/3 (2), T I 0/2/8 (5), T II 0/1/4 (4).
+Pooled (mid, Normal-Torment II): timeouts 18/104, Lockdown deaths 2/7. Torment I is over 25% and has no lever here (TIME and MINI_HP are closed).
