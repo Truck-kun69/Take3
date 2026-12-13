@@ -73,6 +73,7 @@ func _ready() -> void:
 		_breach_tests()
 		_faces_tests()
 		_bossturn_tests()
+		_rules_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -83,6 +84,8 @@ func _ready() -> void:
 		_breach_tests()
 	elif "bossturn" in args:
 		_bossturn_tests()
+	elif "rules" in args:
+		_rules_tests()
 	elif "faces" in args:
 		_faces_tests()
 	elif "intensity" in args:
@@ -385,7 +388,7 @@ func _meta_tests() -> void:
 	Save.data.passives = keep
 	var t0 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 3, "torment": 0})
 	var t3 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 3, "torment": 3})
-	ok(is_equal_approx(t3.hp_mult() / t0.hp_mult(), float(Content.TORMENT[3].hp)), "torment scales foe life")
+	ok(is_equal_approx(t3.hp_mult() / t0.hp_mult(), float(Content.TORMENT_CAMPAIGN[3].hp)), "torment scales foe life (the campaign table)")
 	ok(t3.stats.value("item_quantity", 1.0) > t0.stats.value("item_quantity", 1.0), "torment raises loot")
 	var tr := _world({"mode": "rift", "hero": 0, "seed": 3, "gr": 4, "torment": 3})
 	ok(tr.torment == 0, "rifts ignore torment (they scale by level)")
@@ -10780,6 +10783,138 @@ func _de00(a: Color, b: Color) -> float:
 
 ## 0.13 goal 4: a campaign boss takes its life from a table (gentler than the foes' Torment), and the play log records each
 ## won act's phone minutes. The atlas, the Rift Guardian and the Herald keep their own life.
+func _rules_tests() -> void:
+	print("== 0.13: Torment flattens for the campaign and each tier adds a rule")
+	var keep: Dictionary = Save.data
+	Save.data = Save.defaults()
+	Save.data.options.sound = false
+	# ---- the tables
+	var hp_want := [1.0, 1.35, 1.7, 2.1, 2.6, 3.2, 3.9]
+	var dmg_want := [1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6]
+	var tc_ok: bool = Content.TORMENT_CAMPAIGN.size() == 7
+	for n in mini(7, Content.TORMENT_CAMPAIGN.size()):
+		tc_ok = tc_ok and absf(float(Content.TORMENT_CAMPAIGN[n].hp) - hp_want[n]) < 1e-6 and absf(float(Content.TORMENT_CAMPAIGN[n].dmg) - dmg_want[n]) < 1e-6
+	ok(tc_ok, "TORMENT_CAMPAIGN holds the flatter hp and dmg values")
+	var th := [1.0, 1.6, 2.4, 3.6, 5.2, 7.4, 10.5]
+	var td := [1.0, 1.25, 1.5, 1.8, 2.15, 2.55, 3.0]
+	var t_ok := true
+	for n in 7: t_ok = t_ok and absf(float(Content.TORMENT[n].hp) - th[n]) < 1e-6 and absf(float(Content.TORMENT[n].dmg) - td[n]) < 1e-6
+	ok(t_ok, "Content.TORMENT is unchanged")
+	ok(Content.TORMENT_RULES == ["Threats come sooner.", "Elites lead some packs.", "A third Lockdown comes.", "Elites burst when they die.", "Seals close in every act.", "Packs charge sooner."], "TORMENT_RULES holds the six sentences")
+	# ---- which table applies
+	var c0 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1401, "torment": 0})
+	var c3 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1401, "torment": 3})
+	ok(absf(c3.hp_mult() / c0.hp_mult() - 2.1) < 1e-4, "a campaign T3 hp_mult is 2.1 x T0 (%.4f)" % (c3.hp_mult() / c0.hp_mult()))
+	ok(absf(c3.dmg_mult() / c0.dmg_mult() - 1.3) < 1e-4, "a campaign T3 dmg_mult is 1.3 x T0")
+	ok(absf(c3.torment_hp() - 2.1) < 1e-6 and absf(c3.torment_dmg() - 1.3) < 1e-6, "torment_hp and torment_dmg read the campaign table")
+	var node := {"id": 0, "x": 0, "y": 0, "tier": 2, "biome": 1, "mods": [], "kind": "map", "done": false, "open": true}
+	var a0 := _world({"mode": "atlas", "node": node, "hero": 0, "seed": 1402, "torment": 0})
+	var a3 := _world({"mode": "atlas", "node": node, "hero": 0, "seed": 1402, "torment": 3})
+	ok(absf(a3.hp_mult() / a0.hp_mult() - 3.6) < 1e-4, "an atlas T3 hp_mult is 3.6 x T0")
+	var d3 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1403, "daily": true, "mods": [], "torment": 3})
+	ok(absf(d3.torment_hp() - 3.6) < 1e-6 and absf(d3.torment_dmg() - 1.8) < 1e-6, "a Daily reads Content.TORMENT")
+	# ---- rule()
+	var any0 := false
+	for n in range(1, 7): any0 = any0 or c0.rule(n)
+	ok(not any0, "at T0 no rule applies")
+	ok(c3.rule(1) and c3.rule(2) and c3.rule(3) and not c3.rule(4), "in a campaign T3 rules 1-3 are true and rule 4 is false")
+	var anyx := false
+	for n in range(1, 7): anyx = anyx or d3.rule(n) or a3.rule(n)
+	ok(not anyx, "a Daily or an atlas run applies no rule")
+	# ---- rule I
+	var ca := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1404, "torment": 0})
+	var ca1 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1404, "torment": 1})
+	var c1 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1404, "torment": 1})
+	var c00 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1404, "torment": 0})
+	ok(ca.threat_t() == 320.0 and c00.threat_t() == 300.0 and ca1.threat_t() == 230.0 and c1.threat_t() == 210.0, "rule I: threats come at 210 s, 230 s in Act I (%.0f %.0f %.0f %.0f)" % [ca.threat_t(), c00.threat_t(), ca1.threat_t(), c1.threat_t()])
+	# ---- rule II
+	var toasts: Array = []
+	var w2 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1405, "torment": 2})
+	w2.toast.connect(func(t, _c): toasts.append(t))
+	w2.t = 100.0
+	for n in 40: w2.spawn_pack(3, Vector2.RIGHT)
+	ok(int(w2.metrics.get("elite_packs", 0)) == 10, "rule II: 40 packs at T2 give 10 elite-led ones (%d)" % int(w2.metrics.get("elite_packs", 0)))
+	ok(toasts.count("Elites lead some packs.") == 1, "two or more elite-led packs give one toast (%d)" % toasts.count("Elites lead some packs."))
+	ok(int(w2.metrics.get("rules", {}).get(2, 0)) >= 1, "metrics.rules counts rule II")
+	var w2b := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1405, "torment": 1})
+	w2b.t = 100.0
+	for n in 40: w2b.spawn_pack(3, Vector2.RIGHT)
+	ok(int(w2b.metrics.get("elite_packs", 0)) == 0, "at T1 no pack is elite-led")
+	var w2c := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1405, "torment": 2})
+	w2c.t = 100.0
+	for n in 40: w2c.spawn_row(1, Vector2.RIGHT)
+	ok(int(w2c.metrics.get("elite_packs", 0)) == 0, "a row of one is not a pack")
+	# ---- rule III
+	var l3 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1406, "torment": 3})
+	var l3a := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1406, "torment": 3})
+	var l2 := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1406, "torment": 2})
+	var l2a := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1406, "torment": 2})
+	ok(l3.lockdown_times() == [180.0, 270.0, 390.0] and l3a.lockdown_times() == [270.0, 390.0], "rule III: T3 lockdown times (%s %s)" % [str(l3.lockdown_times()), str(l3a.lockdown_times())])
+	ok(l2.lockdown_times() == [270.0, 390.0] and l2a.lockdown_times() == [390.0], "at T2 the Lockdown times stay")
+	var la := _world({"mode": "atlas", "node": node, "hero": 0, "seed": 1406, "torment": 3})
+	ok(la.lockdown_times() == [270.0, 390.0], "an atlas run keeps its Lockdown times")
+	# ---- rule IV
+	for tm in [4, 3]:
+		var w4 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1407, "torment": tm})
+		w4.t = 100.0
+		var tl: Array = []
+		w4.toast.connect(func(t, _c): tl.append(t))
+		var i := w4.spawn_foe(Content.E.BRUTE, w4.pp + Vector2(400, 0), 1)
+		w4.sw.affix[i] = 0
+		w4.sw.hp[i] = 0.0
+		var before := w4.teles.size()
+		w4._on_kill(i)
+		var vt := 0
+		for z in w4.teles: if z.tag == "volatile" and absf(z.r - 60.0) < 0.01 and absf(z.arm_max - 0.7) < 0.01: vt += 1
+		if tm == 4: ok(vt == 1 and tl.has("Elites burst when they die."), "rule IV: a plain elite bursts at T4 (%d)" % vt)
+		else: ok(vt == 0 and w4.teles.size() == before, "at T3 a plain elite does not burst")
+	# ---- rule V
+	var w5 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1408, "torment": 5})
+	var w4a := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1408, "torment": 4})
+	w5.t = 230.0
+	w4a.t = 230.0
+	ok(w5.threat_open("seal") and not w4a.threat_open("seal"), "rule V: the seal is open in Act I at T5 and not at T4")
+	w5.t = 100.0
+	ok(not w5.threat_open("seal"), "the seal stays shut before threat_t")
+	ok(Director.SEAL_EVERY_RULE == Vector2(30, 40) and Director.SEAL_EVERY == Vector2(45.0, 60.0), "SEAL_EVERY_RULE is 30 to 40 s")
+	w5.t = 240.0
+	w5.director.seal_t = -1.0
+	w5.director._step_seal()
+	var gap: float = w5.director.seal_t - 240.0
+	ok(w5.director.seal_t > 0.0, "the Director plans a seal at T5 in Act I")
+	w5.t = w5.director.seal_t + 0.01
+	w5.director._step_seal()
+	gap = w5.director.seal_t - w5.t
+	ok(gap >= 30.0 - 0.02 and gap <= 40.0 + 0.02, "the seal gap at T5 is in [30, 40] (%.1f)" % gap)
+	# ---- rule VI
+	var w6 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1409, "torment": 6})
+	var w65 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1409, "torment": 5})
+	ok(w6.hold_s() == 1.5 and w6.charge_k() == 1.8, "rule VI: T6 holds 1.5 s and charges x1.8")
+	ok(w65.hold_s() == World.HOLD and w65.charge_k() == World.CHARGE_K, "at T5 the hold and the charge are the constants")
+	# ---- the teaching
+	var w3 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1410, "torment": 3})
+	var st: Array = []
+	w3.toast.connect(func(t, _c): st.append(t))
+	w3.step(1.0 / 60.0)
+	var starts: Array = st.filter(func(x): return String(x).begins_with("Torment III: "))
+	ok(starts.size() == 1 and String(starts[0]).contains("Threats come sooner.") and String(starts[0]).contains("Elites lead some packs.") and String(starts[0]).contains("A third Lockdown comes."), "the start toast at T3 holds all three rules (%s)" % str(starts))
+	var w0t := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1410, "torment": 0})
+	var s0: Array = []
+	w0t.toast.connect(func(t, _c): s0.append(t))
+	w0t.step(1.0 / 60.0)
+	ok(s0.filter(func(x): return String(x).begins_with("Torment")).is_empty(), "Normal has no start toast")
+	ok(Screens.torment_sub(2).contains("Elites lead some packs.") and Screens.torment_sub(2).contains("+30% loot"), "the T2 tile sub-line names the rule (%s)" % Screens.torment_sub(2))
+	ok(Screens.opened_text("Torment III") == "Torment III (Modes): A third Lockdown comes." and Screens.opened_text("Act II") == "Act II", "an opened Torment entry names its rule (%s)" % Screens.opened_text("Torment III"))
+	ok(CampPages.HOW_TO.any(func(e): return e[0] == "Torment rules" and e[1] == "Each Torment tier adds one rule. The rules stack."), "How to play has the Torment rules row")
+	# ---- Normal
+	var nm := _world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 1411, "torment": 0})
+	nm.t = 150.0
+	var s: Dictionary = Content.STAGES[3]
+	var want_h := float(s.hp) * (1.0 + nm.rt() / 110.0) * float(Content.TORMENT[0].hp) * nm.stats.value("foe_hp", 1.0)
+	if nm.pace < 1.0: want_h = float(s.hp) * (1.0 + nm.rt() / 110.0) * (1.0 + World.HP_LATE_K * pow(clampf(nm.t / Content.STAGE_TIME, 0.0, 1.0), World.HP_LATE_P)) * nm.stats.value("foe_hp", 1.0)
+	ok(absf(nm.hp_mult() - want_h) < want_h * 1e-5, "at T0 hp_mult is 0.12.2's expression")
+	Save.data = keep
+
 func _bossturn_tests() -> void:
 	print("== 0.13: boss life and the act's length on the phone")
 	var keep: Dictionary = Save.data

@@ -39,6 +39,7 @@ var gate_t := 55.0                 # next Rift Gate (bank-or-push)
 var seal_t := -1.0                 # the next closing seal may come at this run time (World.add_seal; < 0: not set yet)
 const SEAL_FIRST := Vector2(20.0, 40.0)   # the first comes this long after threat_t (R30)
 const SEAL_EVERY := Vector2(45.0, 60.0)
+const SEAL_EVERY_RULE := Vector2(30.0, 40.0)      # Torment V (World.rule(5))
 
 func _whisper_gap() -> float:
 	return w.rng.randf_range(70.0, 95.0) * Moon.whisper_mult(w.sky_date)
@@ -144,7 +145,8 @@ func _step_seal() -> void:
 	if seal_t < 0.0: seal_t = w.threat_t() + w.rng.randf_range(SEAL_FIRST.x, SEAL_FIRST.y)
 	if w.t < seal_t or phase == Phase.PEAK or w.spawner_paused():
 		return
-	seal_t = w.t + w.rng.randf_range(SEAL_EVERY.x, SEAL_EVERY.y)
+	var gap := SEAL_EVERY_RULE if w.rule(5) else SEAL_EVERY
+	seal_t = w.t + w.rng.randf_range(gap.x, gap.y)
 	w.add_seal()
 
 func _phase(p: int) -> void:

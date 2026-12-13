@@ -583,6 +583,7 @@ const HOW_TO := [
 	["Executions and Fury", "An elite or champion under a fifth of its life is staggered: walk into it to execute it. Every kill and execution fills the Fury meter. When it reads READY, the next execution starts Berserk: more damage, more speed and a little leech for 10 seconds."],
 	["Lockdowns", "Now and then the rift seals a ring around you. Break its three waves before the ring fades and it opens on a chest. The ring's wall stings and pushes you back."],
 	["Rift tears", "Foes gather in rift tears at the edge. They charge when the tear closes."],
+	["Torment rules", "Each Torment tier adds one rule. The rules stack."],
 	["Ultimate", "ULT charges as you fight. When its ring glows, tap it (R)."],
 	["The dark", "The light fades as a run goes on and kills relight it. In the dark you are Engulfed: foes hit harder and drop richer loot."],
 	["Rift Gates", "Kills fill your hoard. Step into a Rift Gate to bank it: gold, Echoes and rare items. Walk past one and the hoard grows, but if you fall first it is lost."],

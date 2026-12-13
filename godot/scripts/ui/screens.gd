@@ -456,7 +456,7 @@ func show_endgame() -> void:
 	var tdec := _step_btn("\u2212", func(): Save.data.torment = maxi(0, int(Save.data.torment) - 1); Save.mark_dirty(); show_endgame(), th)
 	tdec.disabled = tm <= 0
 	var T: Dictionary = Content.TORMENT[tm]
-	var tsub := ("+%d%% loot  \u00b7  foes x%.1f life" % [int(float(T.loot) * 100), float(T.hp)]) if tm > 0 else ("Win a run to unlock Torment I" if tmax == 0 else "Foes and loot as intended")
+	var tsub := torment_sub(tm) if tm > 0 else ("Win a run to unlock Torment I" if tmax == 0 else "Foes and loot as intended")
 	var tt := UIKit.tile(String(T.name), tsub, func():         # the tile steps the tier (its tap did nothing; + and - only)
 		Save.data.torment = (int(Save.data.torment) + 1) if int(Save.data.torment) < int(Save.data.torment_max) else 0
 		Save.mark_dirty()
@@ -1801,6 +1801,16 @@ func show_whisper(w: World) -> void:
 ## Time, Slain and Level, and one line for the rest. The review found twelve equal tiles in the run's order: held
 ## sideways on an S22 the rewards and Brask's only tip sat below the fold, and a win offered Play again (the same act)
 ## with no way on: a campaign win with the next act open now leads with "Next: Act <N>".
+static func torment_sub(tm: int) -> String:
+	var T: Dictionary = Content.TORMENT[tm]
+	return "+%d%% loot  \u00b7  %s" % [int(float(T.loot) * 100), Content.TORMENT_RULES[tm - 1]]
+
+static func opened_text(o: String) -> String:
+	if not o.begins_with("Torment"): return o
+	for n in range(1, Content.TORMENT.size()):
+		if String(Content.TORMENT[n].name) == o: return "%s (Modes): %s" % [o, Content.TORMENT_RULES[n - 1]]
+	return o + " (Modes)"
+
 func show_end(w: World) -> void:
 	var v := _open(820)
 	var won: bool = w.won
@@ -1819,7 +1829,7 @@ func show_end(w: World) -> void:
 	# Act I (Act II, the Daily Rift, the Atlas, Greater Rifts, Torment I) was not named at all
 	var opened: Array = w.new_unlocks.map(func(x): return String(Content.WEAPONS[x].name))
 	if not opened.is_empty(): opened[opened.size() - 1] = String(opened[opened.size() - 1]) + " (at level-ups)"
-	for o in w.opened: opened.append(String(o) + (" (Modes)" if String(o).begins_with("Torment") else ""))
+	for o in w.opened: opened.append(opened_text(String(o)))
 	if not opened.is_empty():
 		var ul := UIKit.label("Unlocked: " + ", ".join(opened), 18, UIKit.GOLD, true, "display")
 		ul.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -114,6 +114,7 @@ func start(w: World) -> bool:
 	if active or w.over or w.boss_spawned or (w.mode != "campaign" and w.mode != "atlas"):
 		return false
 	active = true
+	if _next == 0 and w.rule(3): w._rule_note(3)      # Torment III: the added Lockdown is the first
 	center = w.pp if w.terrain == null or w.terrain.passable(w.pp) else w.terrain.nearest_passable(w.pp)
 	r = ring_r(w.view_poly)
 	wave = 0

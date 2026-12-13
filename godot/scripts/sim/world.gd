@@ -274,7 +274,9 @@ var _label_t := {}
 var _crit_stop := -9.0
 var metrics := {"reactions": 0, "react_by": {}, "texts": 0, "peak_foes": 0, "dmg_taken": 0.0, "perfect": 0, "events": {}, "dmg_dealt": 0.0,
 	"react_dropped": 0, "cascade_max": 0, "items": 0, "deaths_by": "", "high_ground": 0, "terrain": {"freeze": 0, "shock": 0, "steam": 0},
-	"threats": {}, "executions": 0, "berserks": 0, "berserk_s": 0.0, "row_foes": 0}
+	"threats": {}, "executions": 0, "berserks": 0, "berserk_s": 0.0, "row_foes": 0, "rules": {}, "elite_packs": 0}
+var _pack_count := 0              # packs spawned (spawn_pack, and spawn_row of two or more): Torment II leads every fourth with an elite
+var _start_toast := false
 
 # ================================================================= setup
 func setup(cfg: Dictionary) -> void:
@@ -468,6 +470,25 @@ func rt() -> float:
 const HP_LATE_K := 10.0
 const HP_LATE_P := 3.5
 
+## 0.13 goal 5: a campaign run that is not a Daily reads Content.TORMENT_CAMPAIGN; every other run reads Content.TORMENT.
+func torment_hp() -> float:
+	if mode == "campaign" and not daily: return float(Content.TORMENT_CAMPAIGN[torment].hp)
+	return float(Content.TORMENT[torment].hp)
+
+func torment_dmg() -> float:
+	if mode == "campaign" and not daily: return float(Content.TORMENT_CAMPAIGN[torment].dmg)
+	return float(Content.TORMENT[torment].dmg)
+
+## Torment rule n (1-6, Content.TORMENT_RULES[n - 1]) applies: a campaign run, not the Daily, at tier n or above.
+func rule(n: int) -> bool:
+	return mode == "campaign" and not daily and torment >= n
+
+## The first time rule n acts in a run its sentence is a toast; metrics.rules counts every time.
+func _rule_note(n: int) -> void:
+	var m: Dictionary = metrics.rules
+	m[n] = int(m.get(n, 0)) + 1
+	if int(m[n]) == 1: toast.emit(Content.TORMENT_RULES[n - 1], Content.WARN)
+
 func hp_mult() -> float:
 	var s: Dictionary = Content.STAGES[stage]
 	var m := float(s.hp) * (1.0 + rt() / 110.0)
@@ -477,7 +498,7 @@ func hp_mult() -> float:
 	if mode == "rift": m = 1.5 * float(s.hp) * Content.gr_hp_mult(gr_level) * (1.0 + t / 240.0)
 	if pace < 1.0: m *= 1.0 + HP_LATE_K * pow(clampf(t / Content.STAGE_TIME, 0.0, 1.0), HP_LATE_P)     # long acts: builds grow further, so do foes
 	if has_mod("hardened"): m *= 1.4
-	return m * float(Content.TORMENT[torment].hp) * stats.value("foe_hp", 1.0)
+	return m * torment_hp() * stats.value("foe_hp", 1.0)
 
 func dmg_mult() -> float:
 	var s: Dictionary = Content.STAGES[stage]
@@ -485,7 +506,7 @@ func dmg_mult() -> float:
 	if mode == "atlas": m = (1.0 + 0.12 * (int(node.tier) - 1)) * (1.0 + rt() / 300.0)
 	if mode == "rift": m *= Content.gr_dmg_mult(gr_level)
 	if has_mod("lethal"): m *= 1.3
-	return m * dmg_late() * float(Content.TORMENT[torment].dmg) * stats.value("foe_dmg", 1.0) * (1.0 + 0.3 * engulfed())
+	return m * dmg_late() * torment_dmg() * stats.value("foe_dmg", 1.0) * (1.0 + 0.3 * engulfed())
 
 ## R52 (Task 8): foe damage's late clock term in a campaign act from Act II on:
 ## x(1 + DMG_LATE_K x act / 4 x ((t - DMG_LATE_T) / (STAGE_TIME - DMG_LATE_T))^DMG_LATE_P), exactly 1 before DMG_LATE_T
@@ -510,6 +531,9 @@ var step_us := 0.0               # smoothed cost of step() (diagnostics: CPU sim
 func step(dt: float) -> void:
 	if over:
 		return
+	if not _start_toast:
+		_start_toast = true
+		if rule(1): toast.emit("%s: %s" % [Content.TORMENT[torment].name, " ".join(Content.TORMENT_RULES.slice(0, torment))], Content.WARN)
 	var _t0 := Time.get_ticks_usec()
 	_snapshot()
 	if profile:
@@ -1069,17 +1093,32 @@ func spawn_pack(size: int, dir: Vector2) -> int:
 	var d := dir.normalized()
 	if d == Vector2.ZERO: d = Vector2.RIGHT
 	var made := 0
+	var lead := _pack_leader(size)
 	for k in size:
 		if sw.n >= foe_cap() or sw.full(): break
-		if _pack_offscreen(d) >= 0: made += 1
+		if _pack_offscreen(d, -1, 1 if lead else -1) >= 0:
+			made += 1
+			if lead:
+				lead = false
+				_elite_pack_note()
 	return made
+
+## Counts a pack (a spawn_pack call, or a spawn_row of two or more); true when Torment II has this one lead with an elite.
+func _pack_leader(size: int) -> bool:
+	if size < 2: return false
+	_pack_count += 1
+	return rule(2) and _pack_count % 4 == 0
+
+func _elite_pack_note() -> void:
+	metrics.elite_packs += 1
+	_rule_note(2)
 
 ## One pack member around the point just past the screen edge along d (within +-60 units): of kind k, or of a _pick_type()
 ## drawn after the point, as spawn_pack always drew it. Its index, or -1 when the point stays on screen or the swarm is full.
-func _pack_offscreen(d: Vector2, k: int = -1) -> int:
+func _pack_offscreen(d: Vector2, k: int = -1, elite: int = -1) -> int:
 	var p := _pack_point(d)
 	if on_screen(p): return -1
-	return _supply_foe(k if k >= 0 else _pick_type(), p)
+	return _supply_foe(k if k >= 0 else _pick_type(), p, elite)
 
 ## A pack member's spot just past the screen edge along d, jittered within +-60 units (it may still be on screen: a lake).
 func _pack_point(d: Vector2) -> Vector2:
@@ -1112,6 +1151,7 @@ func spawn_row(size: int, dir: Vector2, hold: float = -1.0, capped: bool = true)
 		kinds.append(_pick_type())
 		r = maxf(r, float(Content.ENEMIES[kinds[k]].r))
 	var slots := row_slots(m, r, d)
+	var lead := _pack_leader(size)                          # Torment II: the first member is an elite
 	var next := 0                                           # the next free slot
 	var stood := PackedVector2Array()                       # the slots taken
 	var uids := PackedInt32Array()
@@ -1120,15 +1160,21 @@ func spawn_row(size: int, dir: Vector2, hold: float = -1.0, capped: bool = true)
 		if (capped and sw.n >= foe_cap()) or sw.full(): break
 		var n0 := sw.n
 		if next < slots.size():
-			var i := _supply_foe(kinds[k], pp + slots[next])
+			var i := _supply_foe(kinds[k], pp + slots[next], 1 if lead else -1)
 			if i < 0: continue
+			if lead:
+				lead = false
+				_elite_pack_note()
 			sw.set_pos(i, pp + slots[next])
 			sw.shroud(i, slots[next])
 			stood.append(slots[next])
 			uids.append(sw.uid[i])
 			next += 1
-		elif _pack_offscreen(d, kinds[k]) < 0:
+		elif _pack_offscreen(d, kinds[k], 1 if lead else -1) < 0:
 			continue
+		elif lead:
+			lead = false
+			_elite_pack_note()
 		made += 1
 		if sw.n > n0 + 1:                                   # spawn_foe added a mirrored-season twin, at index n0 + 1
 			var tw := n0 + 1
@@ -1331,6 +1377,9 @@ func lockdown_times() -> Array[float]:
 	if mode == "campaign" or mode == "atlas":
 		if stage > 0: times.append(270.0)
 		times.append(390.0)
+		if rule(3):                                 # Torment III: a third Lockdown, before the others
+			times.append(180.0 if stage > 0 else 270.0)
+			times.sort()
 	return times
 
 ## The normal supply unless spawner_paused(); while a Lockdown runs in Acts II-V, its rate path alone at LOCK_SUPPLY (0.13 goal 2);
@@ -1567,11 +1616,11 @@ const CHARGE_T := 2.0
 
 ## How long a row stands shrouded before it lifts.
 func hold_s() -> float:
-	return HOLD
+	return 1.5 if rule(6) else HOLD
 
 ## The lift's charge speed, x a member's own (_step hands it to the swarm each tick).
 func charge_k() -> float:
-	return CHARGE_K
+	return 1.8 if rule(6) else CHARGE_K
 
 ## The first walkable point (passable, and clear of solid props for a body of radius body_r) from p toward `toward`, half a
 ## cell at a time; `toward` itself (or the passable point nearest it) if there is none. Lockdown._inner's walk.
@@ -1604,6 +1653,7 @@ func lift_foe(i: int) -> void:
 		sw.set_ai(i, 1, 0.0)
 	else:
 		sw.lift(i, CHARGE_T)
+	if rule(6): _rule_note(6)
 
 # ================================================================= threats (an act's last third)
 ## From threat_t() on the run clock, the act's open threats (Content.THREATS, by act) give foes of the existing kinds a role
@@ -1621,6 +1671,8 @@ func lift_foe(i: int) -> void:
 ## life a second (12%).
 const THREAT_T := 300.0
 const THREAT_T_ACT1 := 320.0
+const THREAT_T_RULE := 210.0          # Torment I (rule 1): the threats come sooner
+const THREAT_T_RULE_ACT1 := 230.0
 const WARD_R := 120.0
 const WARD_PULSE := 0.5
 const WARD_HOLD := 0.6
@@ -1688,11 +1740,13 @@ var _fire_wound := {}               # Firebrand uid -> true while it winds up (a
 var _cue_at := {}                   # cue name -> t of its last play (CUE_GAP)
 
 func threat_t() -> float:
+	if rule(1): return THREAT_T_RULE_ACT1 if stage == 0 else THREAT_T_RULE
 	return THREAT_T_ACT1 if stage == 0 else THREAT_T
 
 func threat_open(id: String) -> bool:
 	if t < threat_t() or not Content.THREATS.has(id): return false
 	if mode == "pinnacle" and (id == "warden" or id == "seal"): return false
+	if id == "seal" and rule(5): return true            # Torment V: seals close in every act
 	return stage >= int(Content.THREATS[id].act)
 
 func threats_open() -> Array[String]:
@@ -1704,8 +1758,8 @@ func threats_open() -> Array[String]:
 ## A foe of the normal supply (the trickle, the rate path's singles and its packs, the alive floor, a Lockdown's waves);
 ## from PACK_T (not in the pinnacle, which keeps 0.11.8's supply) it carries SUPPLY_XP of its experience, and from
 ## threat_t it may take a role.
-func _supply_foe(k: int, at: Vector2 = Vector2.INF) -> int:
-	var i := spawn_foe(k, at)
+func _supply_foe(k: int, at: Vector2 = Vector2.INF, elite: int = -1) -> int:
+	var i := spawn_foe(k, at, elite)
 	if i >= 0 and t >= PACK_T and mode != "pinnacle": sw.xp[i] *= SUPPLY_XP
 	if i >= 0 and t >= threat_t(): _assign_role(i)
 	return i
@@ -1974,6 +2028,8 @@ func _threat_note(id: String) -> void:
 	var m: Dictionary = metrics.threats
 	m[id] = int(m.get(id, 0)) + 1
 	if int(m[id]) == 1 and THREAT_NOTE.has(id): toast.emit(THREAT_NOTE[id], Content.WARN)
+	if rule(1) and t < (THREAT_T_ACT1 if stage == 0 else THREAT_T): _rule_note(1)
+	if id == "seal" and rule(5) and stage <= 2: _rule_note(5)
 
 # ================================================================= foes
 var _shots_req: Array = []
@@ -3620,6 +3676,9 @@ func _on_kill(i: int) -> void:
 		if rng.randf() < 0.05: add_pick(at, "flask", 0.0, Content.UTIL_FLASKS[rng.randi_range(0, 3)])
 		if (sw.affix[i] & Content.Aff.VOLATILE) != 0 or has_mod("volatile"):
 			add_tele(0, at, 60.0, 0.7, 0.0, 9.0 * sw.dmg[i] / 6.0, true, false, -1, Color(1, 0.55, 0.2, 0.6), "volatile")
+		elif rule(4):                               # Torment IV: every elite bursts
+			add_tele(0, at, 60.0, 0.7, 0.0, 9.0 * sw.dmg[i] / 6.0, true, false, -1, Color(1, 0.55, 0.2, 0.6), "volatile")
+			_rule_note(4)
 		if season == "ethereal": _ethereal(k, at)
 		if season == "avarice":
 			add_tele(0, at, 50.0, 0.8, 0.0, 6.0, true, false, -1, Color(1, 0.85, 0.2, 0.6), "avarice")
