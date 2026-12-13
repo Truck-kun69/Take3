@@ -3,7 +3,7 @@ extends RefCounted
 ## A Lockdown (spec C): twice an act between the second Rift Champion and the boss (World.lockdown_times(): Act I once,
 ## at 6:30), campaign (the Daily Rift too) and atlas only, the rift seals a ring around the hero, drawn as shard crystals
 ## (WorldView3D) over a harmless ring telegraph tagged TAG. Inside it come three waves: a pack, a pack with a Warden
-## (World.make_warden, R7), a pack with a mini-champion (an elite brute, life x MINI_HP, that slams in Acts II-V). 0.13 goal 2: a wave
+## (World.make_warden, R7), a pack with a mini-champion (an elite brute, life x MINI_HP, that slams in Acts II-V, and steps out first). 0.13 goal 2: a wave
 ## streams in from breaches (_next_wave, _stream). The next wave comes when the last one's stream has ended and its foes
 ## (tagged FOE_TAG in Swarm.tag) are dead. Crossing the ring puts the hero back inside on walkable ground and
 ## stings. Clearing the third wave breaks the seal: a chest (one item, RARE, or in Acts III-V LEGENDARY one time in four),
@@ -24,11 +24,11 @@ const STING := 0.04                 # of max life, unscaled, at most once a STIN
 const STING_GAP := 0.5
 const STING_SRC := "the Lockdown's seal"
 ## Each wave's pack; wave 2 adds a Warden, wave 3 a mini-champion. Task 8: three times Task 5's 18/22/26 (the bot cleared each
-## in about 5 s, so the sealed arena was the emptiest stretch of the act's last third), and the mini-champion at x2 instead of x6
+## in about 5 s, so the sealed arena was the emptiest stretch of the act's last third), and the mini-champion's life x MINI_HP instead of x6
 ## (with x6 it had up to 65k life in Act V, about two thirds of the Tyrant: wave 3 was one foe chewed for 15-60 s, and 13 of 24
 ## Act V Lockdowns timed out with nothing else on screen).
 const WAVES := [54, 66, 78]
-const MINI_HP := 1.0
+const MINI_HP := 1.0               # R15 cut it 2.0 -> 1.0 (Task 8's timeouts); Task 8b's R20 re-measures it with the champion first
 const LEGENDARY_CHANCE := 0.25      # Acts III-V: the chest's item is LEGENDARY this often, else RARE
 const POSTPONE := 10.0              # due while a champion lives, a seal closes, or the Whisperer or a Rift Gate is open
 const LATEST := Content.STAGE_TIME - TIME     # R35: the last start time, so a timeout ends before the boss comes
@@ -338,7 +338,7 @@ func _stream(w: World, dt: float) -> void:
 ## The wave's k-th foe steps out of breach k % n: on the circle at r - SPAWN_IN within BREACH_LEN / 2 of arc of the breach's
 ## bearing, walked in to walkable ground (_inner; the breach point itself if that ends farther off), through the normal supply
 ## so the act's mix and its roles apply; limited by the swarm's capacity only, never by World.foe_cap() (an empty wave would
-## clear at once). Wave 2's Warden is the foe at total / 2; wave 3's mini-champion comes last, its first slam SLAM_GAP s on
+## clear at once). Wave 2's Warden is the foe at total / 2; wave 3's mini-champion comes FIRST (k == 0: the owner's call, 2026-12-13, Task 8b; it was last), its first slam SLAM_GAP s on
 ## (Acts II-V only, R11).
 func _step_out(w: World, k: int) -> void:
 	var bp := breaches[k % breaches.size()] if not breaches.is_empty() else center
@@ -350,7 +350,7 @@ func _step_out(w: World, k: int) -> void:
 	if wave == 2 and k == floori(_total / 2.0):          # the Warden: one of the wave's brutes, made one (R7)
 		i = w._supply_foe(Content.E.BRUTE, p)
 		if i >= 0 and (w.sw.flags[i] & Swarm.F_WARDEN) == 0: w.make_warden(i)
-	elif wave == 3 and k == _total - 1:                  # the mini-champion: spawn_foe's elite path, life x MINI_HP
+	elif wave == 3 and k == 0:                           # the mini-champion, first out: spawn_foe's elite path, life x MINI_HP
 		i = w.spawn_foe(Content.E.BRUTE, p, 1, 0, MINI_HP)
 		if i >= 0: _mini_uid = w.sw.uid[i]
 		if i >= 0 and w.stage >= 1:                      # R11: no slam in Act I

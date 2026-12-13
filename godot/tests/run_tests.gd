@@ -6420,7 +6420,7 @@ func _fury_tests() -> void:
 		_stream_out(wl)
 		_kill_wave(wl)
 		wl.lockdown.step(wl, DT)
-	_stream_out(wl)                                                  # wave 3 streams out: its mini-champion comes last
+	_stream_out(wl)                                                  # wave 3 streams out: its mini-champion comes first
 	var mini_u := -1
 	for i in _tagged(wl):
 		if wl.sw.kind[i] == Content.E.BRUTE and wl.sw.mhp[i] > float(Content.ENEMIES[Content.E.BRUTE].hp) * wl.hp_mult() * World.ELITE_LIFE * Lockdown.MINI_HP * 0.99: mini_u = wl.sw.uid[i]
@@ -6436,7 +6436,7 @@ func _fury_tests() -> void:
 	wl._reap()
 	wl.lockdown.step(wl, DT)
 	ok(wave3 and wl.sw.index_of(mini_u) < 0 and int(wl.metrics.get("executions", 0)) == 1 and not wl.lockdown.active and wl.lockdown.cleared == 1,
-		"wave 3's mini-champion (an elite), the last foe of the wave, executed at 15%: the Lockdown is broken")
+		"wave 3's mini-champion (an elite), the first foe of the wave, executed at 15%: the Lockdown is broken")
 
 	# ---- review focus 1: a run ending in Berserk (death, win, quit) leaves no buff and no Fury; Fury 60 goes to 0 too
 	for how in ["death", "win", "quit"]:
@@ -10253,7 +10253,7 @@ func _first_lift(w: World) -> float:
 
 ## Task 7 (0.13 goal 2): a Lockdown's waves stream from breaches. A wave opens BREACHES[act] breaches on the ring at r - 30, at
 ## least BREACH_SEP apart, each a fixed rift tear BREACH_LEN long from the wave's start (R9). After WARN_T its foes step out in
-## turn over STREAM_T, within BREACH_LEN / 2 of their breach. Wave 2's Warden comes halfway, wave 3's mini-champion last, and
+## turn over STREAM_T, within BREACH_LEN / 2 of their breach. Wave 2's Warden comes halfway, wave 3's mini-champion first (the owner's call, Task 8b), and
 ## it slams (R10: the telegraph carries the brute's base damage x SLAM_K, scaled once at the bite). A full swarm holds the
 ## stream (review focus 4). The next wave waits for the stream's end. In Acts II-V the rate path runs at LOCK_SUPPLY while a
 ## wave runs, its packs as rows; nothing else of the spawner comes. make_warden reads ELITE_LIFE.
@@ -10368,7 +10368,7 @@ func _breach_tests() -> void:
 		and w_t - (1.0 + 33.0 * 10.0 / 67.0) <= DT + 1.0e-6,
 		"wave 2: %d foes, the Warden spawn number %s (33), a brute, at %.3f s (1.0 + 4.93)" % [s2.size(), str(wardens), w_t])
 
-	# ---- wave 3: 79 foes, the last the elite mini-champion: a brute with life x ELITE_LIFE x MINI_HP
+	# ---- wave 3: 79 foes, the FIRST the elite mini-champion: a brute with life x ELITE_LIFE x MINI_HP
 	_kill_wave(ws)
 	ws.t += DT
 	LS.step(ws, DT)
@@ -10379,14 +10379,14 @@ func _breach_tests() -> void:
 		_breach_run(ws, 1, t3, seen3)
 		guard += 1
 	var s3 := _seen_list(seen3)
-	var last: Dictionary = s3[-1] if not s3.is_empty() else {}
-	var want_hp: float = float(Content.ENEMIES[Content.E.BRUTE].hp) * float(last.get("hpm", 0.0)) * World.ELITE_LIFE * Lockdown.MINI_HP
+	var first: Dictionary = s3[0] if not s3.is_empty() else {}
+	var want_hp: float = float(Content.ENEMIES[Content.E.BRUTE].hp) * float(first.get("hpm", 0.0)) * World.ELITE_LIFE * Lockdown.MINI_HP
 	var elites := 0
 	for e in s3:
 		if (int(e.flags) & Swarm.F_ELITE) != 0 and absf(float(e.mhp) - want_hp) < want_hp * 1.0e-3: elites += 1
-	ok(LS.wave == 3 and s3.size() == 79 and int(last.get("kind", -1)) == Content.E.BRUTE and (int(last.get("flags", 0)) & Swarm.F_ELITE) != 0
-		and absf(float(last.get("mhp", 0.0)) - want_hp) < want_hp * 1.0e-3 and elites == 1,
-		"wave 3: %d foes, the last the elite mini-champion, life %.0f (x5 x MINI_HP = %.0f), the only one" % [s3.size(), float(last.get("mhp", 0.0)), want_hp])
+	ok(LS.wave == 3 and s3.size() == 79 and int(first.get("kind", -1)) == Content.E.BRUTE and (int(first.get("flags", 0)) & Swarm.F_ELITE) != 0
+		and absf(float(first.get("mhp", 0.0)) - want_hp) < want_hp * 1.0e-3 and elites == 1 and float(first.get("t", -1.0)) <= 1.0 + DT + 1.0e-6,
+		"wave 3: %d foes, the FIRST (at %.3f s) the elite mini-champion, life %.0f (x5 x MINI_HP = %.0f), the only one" % [s3.size(), float(first.get("t", -1.0)), float(first.get("mhp", 0.0)), want_hp])
 
 	# ---- the slam: over 24 s alive the mini-champion makes 3-4 "slam" telegraphs, each r 110, arm 1.0, damage 24 (2 x the brute's
 	# base 12, unscaled: R10); one bite on a hero with no armour takes 2 x 12 x dmg_mult()
@@ -10396,7 +10396,7 @@ func _breach_tests() -> void:
 	for i in _tagged(ws):
 		if ws.sw.uid[i] != mini_u: ws.hit(i, 1.0e12, 0, Vector2.RIGHT, 0.0, 0)
 	ws._reap()
-	var slam_from := t3 + float(last.get("t", 0.0))
+	var slam_from := ws.t                                      # it has slammed since it stepped out first; count the next 24 s
 	var mini_p := ws.sw.pos[ws.sw.index_of(mini_u)] if mini_u >= 0 else Vector2.INF
 	var teles0 := ws.teles.size()
 	while ws.t < slam_from + 24.0 - 1.0e-6 and LS.active:
@@ -10430,7 +10430,7 @@ func _breach_tests() -> void:
 	ok(armour == 0.0 and absf(lost - want_bite) <= want_bite * 1.0e-4,
 		"a slam's bite on a hero with no armour takes %.2f: 2 x 12 x dmg_mult() = %.2f (scaled once, as a brute's hit)" % [lost, want_bite])
 
-	# ---- R11: no slam in Act I (its Lockdown gains nothing): wave 3's mini-champion still comes last, alive 24 s it makes no "slam"
+	# ---- R11: no slam in Act I (its Lockdown gains nothing): wave 3's mini-champion still comes first, alive 24 s it makes no "slam"
 	var w1s := _lock_world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1421}, 390.0)
 	w1s.weapons.clear()
 	w1s.lockdown.start(w1s)
@@ -10439,8 +10439,8 @@ func _breach_tests() -> void:
 		_kill_wave(w1s)
 		w1s.lockdown.step(w1s, DT)
 	var s1s := {}
-	_breach_run(w1s, 661, w1s.t, s1s)                              # wave 3's stream, its mini-champion last
-	var last1: Dictionary = _seen_list(s1s)[-1] if not s1s.is_empty() else {}
+	_breach_run(w1s, 661, w1s.t, s1s)                              # wave 3's stream, its mini-champion first
+	var first1: Dictionary = _seen_list(s1s)[0] if not s1s.is_empty() else {}
 	var mini1 := -1
 	for i in _tagged(w1s):
 		if (w1s.sw.flags[i] & Swarm.F_ELITE) != 0 and w1s.sw.kind[i] == Content.E.BRUTE: mini1 = w1s.sw.uid[i]
@@ -10453,9 +10453,9 @@ func _breach_tests() -> void:
 		w1s.t += DT
 		w1s.lockdown.step(w1s, DT)
 	var slams1 := w1s.teles.slice(teles1).filter(func(z): return z.tag == Lockdown.SLAM_TAG).size()
-	ok(w1s.lockdown.wave == 3 and s1s.size() == 79 and (int(last1.get("flags", 0)) & Swarm.F_ELITE) != 0 and int(last1.get("kind", -1)) == Content.E.BRUTE
+	ok(w1s.lockdown.wave == 3 and s1s.size() == 79 and (int(first1.get("flags", 0)) & Swarm.F_ELITE) != 0 and int(first1.get("kind", -1)) == Content.E.BRUTE
 		and mini1 >= 0 and w1s.sw.index_of(mini1) >= 0 and w1s.lockdown.active and slams1 == 0,
-		"R11: an Act I wave 3 (%d foes) still ends with the elite mini-champion; alive 24 s it makes %d \"slam\" telegraphs (0)" % [s1s.size(), slams1])
+		"R11: an Act I wave 3 (%d foes) still opens with the elite mini-champion; alive 24 s it makes %d \"slam\" telegraphs (0)" % [s1s.size(), slams1])
 
 	# ---- the next wave waits: each foe killed as it comes, wave stays 1 until the stream ends (11 s), then wave 2 opens
 	var wn := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1412}, 330.0)
@@ -10525,11 +10525,7 @@ func _breach_tests() -> void:
 	LQ.step(wq, DT)
 	var tq3 := wq.t
 	var seenq3 := {}
-	guard = 0
-	while LQ._sent < LQ._total - 1 and guard < 1200:
-		_breach_run(wq, 1, tq3, seenq3)
-		guard += 1
-	var before_mini := seenq3.size()
+	var before_mini := seenq3.size()                          # the mini-champion is the first due: the swarm is full before it
 	var fillers3 := []
 	while not wq.sw.full(): fillers3.append(wq.sw.uid[wq.spawn_foe(Content.E.GRUNT, wq.pp + Vector2(3000.0, wq.sw.n), 0)])
 	_breach_run(wq, 120, tq3, seenq3)
@@ -10540,10 +10536,10 @@ func _breach_tests() -> void:
 		_breach_run(wq, 1, tq3, seenq3)
 		guard += 1
 	var sq3 := _seen_list(seenq3)
-	var mq: Dictionary = sq3[-1] if not sq3.is_empty() else {}
-	ok(before_mini == 78 and mini_held == 0 and sq3.size() == 79 and int(mq.get("kind", -1)) == Content.E.BRUTE and (int(mq.get("flags", 0)) & Swarm.F_ELITE) != 0
+	var mq: Dictionary = sq3[0] if not sq3.is_empty() else {}
+	ok(before_mini == 0 and mini_held == 0 and sq3.size() == 79 and int(mq.get("kind", -1)) == Content.E.BRUTE and (int(mq.get("flags", 0)) & Swarm.F_ELITE) != 0
 		and float(mq.get("mhp", 0.0)) > float(Content.ENEMIES[Content.E.BRUTE].hp) * float(mq.get("hpm", 1.0)) * World.ELITE_LIFE * Lockdown.MINI_HP * 0.99,
-		"wave 3 held by a full swarm with %d out: the mini-champion waits (%d come in 2 s), then comes last (%d foes)" % [before_mini, mini_held, sq3.size()])
+		"wave 3 held by a full swarm with %d out: the mini-champion waits (%d come in 2 s), then comes first (%d foes)" % [before_mini, mini_held, sq3.size()])
 
 	# ---- the seal fading mid-stream: the breaches close (their tears lift now and go TEAR_CLOSE later), no more foes come
 	var wt := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1419}, 330.0)
