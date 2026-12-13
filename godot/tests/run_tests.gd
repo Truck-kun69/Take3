@@ -10787,10 +10787,10 @@ func _bossturn_tests() -> void:
 	Save.data.options.sound = false
 	# ---- the tables
 	var hps := [1.0, 1.5, 2.2, 3.0, 4.0]
-	var shares := [1.0, 0.8, 1.1, 0.5, 0.5]
+	var shares := [1.0, 1.2, 1.1, 0.7, 0.8]
 	var table_ok := Bosses.BOSS_LIFE.size() == 5
 	for a in 5: table_ok = table_ok and absf(float(Bosses.BOSS_LIFE[a]) - 80080.0 * hps[a] * shares[a]) < 0.5
-	ok(table_ok, "BOSS_LIFE is 80,080 x the act's foe life x [1.0, 0.8, 1.1, 0.5, 0.5] (%s)" % str(Bosses.BOSS_LIFE))
+	ok(table_ok, "BOSS_LIFE is 80,080 x the act's foe life x [1.0, 1.2, 1.1, 0.7, 0.8] (%s)" % str(Bosses.BOSS_LIFE))
 	ok(Bosses.BOSS_TORMENT == [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2], "BOSS_TORMENT runs 1.0 to 2.2 (%s)" % str(Bosses.BOSS_TORMENT))
 	# ---- boss life in play
 	var w := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1101, "torment": 2})

@@ -1141,3 +1141,75 @@ Other reads at MINI_HP 1.0 (`cf_a5` = `run_cell.sh cf_a5 4 mid 4 0 32`, `cf_a3` 
 
 Open for Task 13 (with the A5 and A3 bands, R19): wave 3's timeouts are mostly the mini-champion still alive when the Lockdown ends,
 and no MINI_HP in 1.0-2.0 gets them to 25%; fresh1 reads 22/32.
+
+### Goal 4: measured and tuned (Task 13)
+
+Constants moved: `Bosses.BOSS_LIFE` only. `World.DMG_LATE_K` stays 3.0, CHARGE_T 2.0 and HOLD 3.0 (both already at their ceilings).
+A factor is the share of 80,080 x the act's foe life (Content.STAGES hp 1.0, 1.5, 2.2, 3.0, 4.0), as Task 11 set it. The plan started at
+1.0, 0.8, 1.1, 0.5, 0.5. The final shares are 1.0, 1.2, 1.1, 0.7, 0.8, all within 0.3-1.2.
+
+| act | share before | share after | BOSS_LIFE before | BOSS_LIFE after |
+|---|---|---|---|---|
+| I | 1.0 | 1.0 | 80,080 | 80,080 |
+| II | 0.8 | 1.2 | 96,096 | 144,144 |
+| III | 1.1 | 1.1 | 193,793.6 | 193,793.6 |
+| IV | 0.5 | 0.7 | 120,120 | 168,168 |
+| V | 0.5 | 0.8 | 160,160 | 256,256 |
+
+Cells are `run_cell.sh <tag> 4 mid <act index> <torment> 16`; the tag's N is the act index, so g4_a1 is Act II.
+
+#### Boss fight length, mid Normal, 16 seeds (report.py median, seconds)
+
+| act | start (g4_aN) | try 1 (g4_bN) | final | wins at the final life |
+|---|---|---|---|---|
+| I | 32.5 (g4_a0, no change) | | 32.5 (g4_a0) | 15/16 |
+| II | 48.0 (share 0.8) | 56.5 (1.1) | 63.9 (g4_c1, 1.2) | 16/16 |
+| III | 80.0 (g4_a2, 1.1) | not re-run | 80.0 | 16/16 |
+| IV | 51.1 (0.5) | 79.0 (0.7, g4_b3) | 79.0 | 15/16 |
+| V | 45.5 (0.5) | 82.8 (0.8, g4_b4) | 82.8 (83.7 on the 32-seed cell g4_f32) | 15/16 (29/32) |
+
+Acts II-V now sit at 63.9, 80.0, 79.0 and 82.8 s, inside 60-90. Act II needs the 1.2 ceiling to clear 60 and the margin is small
+(63.9). Fight length is not linear in life (II: 0.8 to 1.2 is x1.5 life for x1.33 time), so each act took two tries.
+A4 went up, not below 0.5, so the A4 row read the brief asks for before a cut under 0.5 did not apply. At the start A4's fight was 51 s,
+not the 162 s the plan quoted: Task 12's turn and the earlier tasks already shortened it.
+
+#### Late damage
+
+`DMG_LATE_K` stays 3.0, no cut. The cut can only make the game easier, and mid A5 Normal reads above 65% at 3.0 with the life placed
+(15/16 at 16 seeds, 29/32 = 91% at 32 seeds, band 16-20/32). A3 also already reads 16/16, so under R27c no cut was allowed in any case.
+CHARGE_T and HOLD are at their ceilings. The spec gap is reported to the owner: A5 Normal is about 25 points too easy, and no lever
+left in this task's range closes it. Life at 1.2 (fight 90+ s) would cost the 60-90 s band.
+
+#### Torment II, mid, 16 seeds, boss fight median (s)
+
+| act | before (g4_t2_aN) | at the final life (g4_t2f_aN) | wins after |
+|---|---|---|---|
+| I | 49.5 | 49.5 | 16/16 |
+| II | 68.3 | 95.7 | 16/16 |
+| III | 121.0 | 121.0 | 16/16 |
+| IV | 60.9 | 97.0 | 14/16 |
+| V | 73.1 | 104.8 | 6/16 |
+
+All at most 150 s. (Torment II A5 wins 6/16 belong to the Torment table, Tasks 14-15.)
+
+#### Must not break (final constants)
+
+| measure | band | result | met |
+|---|---|---|---|
+| fresh1 (g4_f1b, 32 seeds) | 16-20 of 32 | 23/32 | no, over by 3; Act I has no lever here, not tuned |
+| fresh1 boss fight median | 65-89 s, >= 45 | 71.5 s (16 seeds: 70.2) | yes |
+| mid A1 Normal (g4_a0) | >= 14 of 16 | 15/16 (boss fight 32.5 s) | yes |
+| boss fight median, Acts II-V | >= 45 s | 63.9 / 80.0 / 79.0 / 82.8 | yes |
+| mid A5 Normal | 16-20 of 32 | 29/32 | no, over (see Late damage) |
+| mid A3 Normal | 15/16 at most before a cut | 16/16 | reported, no cut made |
+| Torment II boss median | <= 150 s | at most 121.0 | yes |
+
+fresh1's Act I boss fight split (g4_f1b, 32 runs): 24 reached the boss, 23 won and 1 died to the Stage Tyrant; 8 died before it. Act I
+life and its summon did not change in this task, so the 23/32 is Task 8b's reading, not new difficulty.
+
+#### R27f reads at the final constants (read only)
+
+`run_matrix.sh g4_mx 4 4` plus the 32-seed A5 cell (g4_f32):
+- Lockdown deaths pooled, mid Normal-Torment II: 4 of 8 deaths. Fewer than 12 deaths, so the bar is at most 3: not met, one over.
+- Lockdown timeouts: Normal 19/97, Torment I 17/35, Torment II 16/36 (pooled 52/168 = 31%; the matrix alone 36/106 = 34%).
+- Owner's measure, mid A5 Normal (g4_f32): median foes on screen 39 from 240 s to the boss, 3% of samples under 10, 38 inside a Lockdown.

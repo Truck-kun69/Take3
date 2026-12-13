@@ -37,8 +37,8 @@ func arrival_point() -> Vector2:
 
 # ---------------------------------------------------------------- stage boss
 ## A campaign tyrant's life, per act: 80,080 x the act's foe life (Content.STAGES hp, today's life at arrival) times
-## 1.0, 0.8, 1.1, 0.5 and 0.5 (the 0.13 plan's starting table; Task 13 tunes each within 0.3-1.2 of today's).
-const BOSS_LIFE := [80080.0, 96096.0, 193793.6, 120120.0, 160160.0]
+## 1.0, 1.2, 1.1, 0.7 and 0.8 (Task 13 tuned the plan's 1.0, 0.8, 1.1, 0.5, 0.5; each stays within 0.3-1.2 of today's).
+const BOSS_LIFE := [80080.0, 144144.0, 193793.6, 168168.0, 256256.0]
 ## The Torment multiplier on it, gentler than the foes' (Content.TORMENT hp runs 1.0 to 10.5).
 const BOSS_TORMENT := [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2]
 
