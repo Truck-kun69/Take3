@@ -4015,8 +4015,8 @@ func end_run(win: bool, quiet: bool = false) -> void:
 	ended.emit(win)
 
 ## The closed test's play log (Save.data.playlog, shown by Diag.report_text): today once in days (newest 60), the run's
-## minutes, runs and wins per "<mode> A<act> T<torment>", the cause of a death (killer, "unknown" when none), each won act's
-## [act, game minutes, phone minutes] (newest 60) and the runs abandoned (a quiet end).
+## minutes, runs and wins per "<mode> A<act> T<torment>", the cause of a death (killer, "unknown" when none), each won campaign act's
+## (the Daily's included, never an atlas map) [act, game minutes, phone minutes] (newest 60) and the runs abandoned (a quiet end).
 func _playlog(d: Dictionary, win: bool, quiet: bool) -> void:
 	var pl: Dictionary = d.get("playlog", {})
 	var today := Time.get_date_string_from_system()
@@ -4029,7 +4029,7 @@ func _playlog(d: Dictionary, win: bool, quiet: bool) -> void:
 	var rw: Array = runs.get(key, [0, 0])
 	runs[key] = [int(rw[0]) + 1, int(rw[1]) + (1 if win else 0)]
 	pl["runs"] = runs
-	if win and (mode == "campaign" or mode == "atlas"):            # an act (the Daily's included): its game minutes and the phone's own
+	if win and mode == "campaign":            # a campaign act (the Daily's included; atlas wins are not logged): its game minutes and the phone's own
 		var wins: Array = pl.get("won", [])
 		wins.append([stage + 1, snappedf(t / 60.0, 0.01), snappedf((Time.get_ticks_msec() - wall0_ms) / 60000.0, 0.01)])
 		pl["won"] = wins.slice(maxi(0, wins.size() - 60))

@@ -10843,6 +10843,11 @@ func _bossturn_tests() -> void:
 	var wl := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1110})
 	wl.end_run(false)
 	ok(int(Save.data.playlog.abandoned) == 1 and Save.data.playlog.won.size() == 1, "a death is neither a win nor an abandon")
+	# ---- an atlas win is not a campaign act: no won entry (R24)
+	var wat := _world({"mode": "atlas", "node": {"id": 0, "x": 0, "y": 0, "tier": 1, "biome": 1, "mods": [], "kind": "map", "done": false, "open": true}, "hero": 0, "seed": 1114})
+	wat.t = 300.0
+	wat.end_run(true)
+	ok(Save.data.playlog.won.size() == 1, "an atlas win adds no won entry (%s)" % str(Save.data.playlog.won))
 	# ---- the newest 60 are kept
 	Save.data.playlog.won = []
 	for k in 65: Save.data.playlog.won.append([1, float(k), 1.0])
