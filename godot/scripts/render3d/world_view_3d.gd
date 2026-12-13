@@ -1137,8 +1137,9 @@ func _foes() -> void:
 		vis[nv] = i
 		nv += 1
 		fnk[k] += 1
-		if (f & (Swarm.F_WARDEN | Swarm.F_MORTAR | Swarm.F_FIREBRAND)) != 0 and dpl < 520.0:     # a threat role: the telegraphs' warning colour
-			_aura(p, sw.rad[i] * (3.0 if (f & Swarm.F_WARDEN) != 0 else 2.2), Content.WARN)
+		if (f & World.ROLE_FLAGS) != 0 and dpl < 520.0:     # a threat role: its own colour (World.ROLE_COL); every Hunter wears the Hunter's
+			var role := "warden" if (f & Swarm.F_WARDEN) != 0 else ("mortar" if (f & Swarm.F_MORTAR) != 0 else ("firebrand" if (f & Swarm.F_FIREBRAND) != 0 else "hunter"))
+			_aura(p, sw.rad[i] * (3.0 if role == "warden" else 2.2), World.ROLE_COL[role])
 		elif (f & Swarm.F_ELITE) != 0 and dpl < 520.0:
 			var naff := 0
 			var af := sw.affix[i]

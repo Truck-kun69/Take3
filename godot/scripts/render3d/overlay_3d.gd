@@ -81,6 +81,7 @@ func _draw() -> void:
 	var vs := get_viewport_rect().size
 	var on := Rect2(Vector2(-60, -60), vs + Vector2(120, 120))
 	if not w.role_uids.is_empty(): _wards(w)
+	_icons(w, on)
 	if not _stag.is_empty() and not w.over: _staggered(w)
 	# loot labels (PoE style). Only magic+ items and rare drops get plates, to keep the screen clean.
 	for e in _loot:
@@ -136,15 +137,19 @@ func _draw() -> void:
 		_text(sp5, txt, col, int(size * pop), 6 if e.tier == 1 else 5, f_name if e.tier == 3 else font)
 
 ## The Wardens' wards: a ring at the ward's reach around each Warden and a link to each foe it shields, in the
-## telegraphs' warning colour. Steady (no pulse), so it reads the same with reduced flashing.
+## telegraphs' warning colour. Steady (no pulse), so it reads the same with reduced flashing. WARD_W wide (4 dp, over a
+## dark under-stroke 3 wider): the 2.5 and 1.5 unit lines were 1.6 and 1.0 dp.
 const WARD_SEG := 48
 const WARD_REACH := World.WARD_R + 900.0       # a Warden drawn farther than this from the hero gets no ring
 const WARD_LINK_R := World.WARD_R + 40.0       # a warded foe drawn within this of a Warden is linked to it
+const WARD_W := 4.0 * UIKit.UNITS_PER_DP
+const UNDER := Color(0.02, 0.02, 0.04)
 var _ring := PackedVector2Array()
 func _wards(w: World) -> void:
 	var sw := w.sw
 	var col := Color(Content.WARN, 0.85)
 	var link := Color(Content.WARN, 0.6)
+	var under := Color(UNDER, 0.6)
 	_ring.resize(WARD_SEG + 1)
 	var ws := wardens_drawn(w)
 	var ln := ward_links(w, ws)
@@ -155,14 +160,82 @@ func _wards(w: World) -> void:
 		for s in WARD_SEG + 1:
 			var a := TAU * s / WARD_SEG
 			_ring[s] = view.to_screen(c + Vector2(cos(a), sin(a)) * World.WARD_R, 3.0)
-		draw_polyline(_ring, col, 2.5, true)
+		draw_polyline(_ring, under, WARD_W + 3.0, true)
+		draw_polyline(_ring, col, WARD_W, true)
 		var cs := view.to_screen(c, sw.rad[wi] * 1.6)
 		while k < ln.size() and ln[k] == wi:
 			var j := ln[k + 1]
 			var qs := view.to_screen(view.lerp_pos(sw.prev[j], sw.pos[j]), sw.rad[j] * 1.2)
-			draw_line(cs, qs, link, 1.5, true)
-			draw_circle(qs, 3.0, link)
+			draw_line(cs, qs, under, WARD_W + 3.0, true)
+			draw_line(cs, qs, link, WARD_W, true)
+			draw_circle(qs, WARD_W + 1.5, under)
+			draw_circle(qs, WARD_W * 0.5 + 1.5, link)
 			k += 2
+
+## ---- the threat roles' icons: a glyph over each role foe, in its colour (World.ROLE_COL), drawn in code
+const ICON_DP := 26.0
+static func icon_px() -> float:
+	return ICON_DP * UIKit.UNITS_PER_DP
+
+## A shrouded foe (standing in a row's tear, inactive) wears its icon at half strength.
+static func icon_alpha(flags: int) -> float:
+	return 0.5 if (flags & Swarm.F_SHROUD) != 0 else 1.0
+
+## The role whose icon foe i wears: "warden", "mortar", "firebrand", "hunter" (the first living member of each pack only), else "".
+static func icon_role(w: World, i: int) -> String:
+	if i < 0 or i >= w.sw.n: return ""
+	var f := w.sw.flags[i]
+	if (f & Swarm.F_WARDEN) != 0: return "warden"
+	if (f & Swarm.F_MORTAR) != 0: return "mortar"
+	if (f & Swarm.F_FIREBRAND) != 0: return "firebrand"
+	if (f & Swarm.F_HUNTER) != 0 and w.hunter_leads().has(i): return "hunter"
+	return ""
+
+## The glyph for a role, in unit coordinates (y down), as [outline points, closed polygon?, fill?] strokes. The shape names the
+## role, so the colour-blind option changes nothing: a shield, a target ring with a falling shell (a ring of points and a
+## shell), a flame, a double chevron.
+static func glyph_strokes(role: String) -> Array:
+	match role:
+		"warden":
+			return [[PackedVector2Array([Vector2(-0.65, -0.6), Vector2(0, -0.82), Vector2(0.65, -0.6), Vector2(0.6, 0.1), Vector2(0, 0.85), Vector2(-0.6, 0.1)]), true, true]]
+		"mortar":
+			var ring := PackedVector2Array()
+			for s in 17: ring.append(Vector2(cos(TAU * s / 16.0), sin(TAU * s / 16.0)) * 0.5 + Vector2(0, 0.35))
+			return [[ring, false, false], [PackedVector2Array([Vector2(0, -0.95), Vector2(0, -0.2)]), false, false],
+				[PackedVector2Array([Vector2(-0.22, -0.4), Vector2(0, -0.1), Vector2(0.22, -0.4)]), false, false]]
+		"firebrand":
+			return [[PackedVector2Array([Vector2(0, -0.95), Vector2(0.5, 0.1), Vector2(0.45, 0.6), Vector2(0, 0.9), Vector2(-0.45, 0.6), Vector2(-0.5, 0.1)]), true, true]]
+	return [[PackedVector2Array([Vector2(-0.7, -0.05), Vector2(0, -0.6), Vector2(0.7, -0.05)]), false, false],
+		[PackedVector2Array([Vector2(-0.7, 0.55), Vector2(0, 0), Vector2(0.7, 0.55)]), false, false]]
+
+## Draws a role's glyph, radius r, centred on c, over ci's current transform: a dark under-stroke, then the colour.
+static func draw_glyph(ci: CanvasItem, role: String, c: Vector2, r: float, col: Color) -> void:
+	var lw := maxf(2.0, r * 0.22)
+	for st in glyph_strokes(role):
+		var pts := PackedVector2Array()
+		for p in st[0]: pts.append(c + p * r)
+		if st[1]: pts.append(pts[0])
+		ci.draw_polyline(pts, Color(UNDER, 0.9 * col.a), lw + 3.0, true)
+		if st[2]: ci.draw_colored_polygon(pts.slice(0, pts.size() - 1), Color(col, col.a * 0.55))
+		ci.draw_polyline(pts, col, lw, true)
+
+func _icons(w: World, on: Rect2) -> void:
+	var sw := w.sw
+	var half := icon_px() * 0.5
+	var leads := w.hunter_leads()
+	var todo := PackedInt32Array()
+	for u in w.role_uids:
+		var i := sw.index_of(u)
+		if i >= 0 and i < sw.n and sw.uid[i] == u and sw.hp[i] > 0.0: todo.append(i)
+	todo.append_array(leads)
+	for i in todo:
+		var role := icon_role(w, i)
+		if role == "": continue
+		var sp := view.to_screen(view.lerp_pos(sw.prev[i], sw.pos[i]), sw.rad[i] * 2.6 + 8.0) + Vector2(0, -half - (24.0 if (sw.flags[i] & Swarm.F_ELITE) != 0 else 4.0))     # an elite's affix tags sit there
+		if not on.has_point(sp): continue
+		var a := icon_alpha(sw.flags[i])
+		draw_circle(sp, half, Color(UNDER, 0.7 * a))
+		draw_glyph(self, role, sp, half * 0.72, Color(World.ROLE_COL[role], a))
 
 ## The Wardens whose wards are drawn this frame, as swarm indices in World.role_uids order: alive, a Warden, drawn within
 ## WARD_REACH of the hero.

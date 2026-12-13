@@ -260,6 +260,12 @@ static func berserk_edge_alpha(berserk: bool, life_frac: float, calm := false) -
 	if not berserk: return 0.0
 	return (EDGE_ALPHA_CALM if calm else EDGE_ALPHA) * low_life_edge(life_frac)
 
+## The edge's alpha moves toward its target by at most EDGE_ALPHA in EDGE_SMOOTH seconds, so a drop (the low-life rule coming in
+## all at once) takes 0.2 s and not one frame. At rest it is the target, berserk_edge_alpha.
+const EDGE_SMOOTH := 0.2
+static func smooth_edge(cur: float, target: float, dt: float) -> float:
+	return move_toward(cur, target, dt / EDGE_SMOOTH * EDGE_ALPHA)
+
 ## The edge's alpha `rem` seconds before a Berserk of `dur` seconds ends at life fraction `life_frac`: berserk_edge_alpha,
 ## faded in over its first 0.2 s and out over its last second.
 static func berserk_alpha(rem: float, dur: float, calm: bool, life_frac := 1.0) -> float:
@@ -271,14 +277,17 @@ func edge_alpha() -> float:
 	if w == null or w.over or not w.berserk(): return 0.0
 	return berserk_alpha(w.buffs.remaining("berserk"), float(Content.BUFFS.berserk.dur), bool(Save.opt("reduce_flash")), w.hp / w.max_hp)
 
-func _berserk_edge() -> void:
-	var a := edge_alpha()
+var _edge_cur := 0.0
+func _berserk_edge(dt: float) -> void:
+	_edge_cur = smooth_edge(_edge_cur, edge_alpha(), dt)
+	var a := _edge_cur
 	berserk_edge.visible = a > 0.0
 	if a > 0.0: (berserk_edge.material_override as ShaderMaterial).set_shader_parameter("alpha", a)
 
 func bind(world: World) -> void:
 	w = world
 	berserk_edge.visible = false
+	_edge_cur = 0.0
 	_shards.clear()
 	d_n = 0
 	s_n = 0
@@ -331,7 +340,7 @@ func step(dt: float) -> void:
 	if prof: t = _pp("decals", t)
 	_event_props(dt)
 	if prof: t = _pp("event_props", t)
-	_berserk_edge()
+	_berserk_edge(dt)
 	var k := _lights.size() - 1
 	while k >= 0:
 		_lights[k][4] -= dt
@@ -910,7 +919,6 @@ func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner
 ## depth-tested, the pack hid 43-79% of it in 7 frozen fights; on top 89-97% shows and 0-2% of the hero is repainted.
 ## The pool stays under the bodies (on top it washed the hero's colour over the foes beside it).
 const HERO_RING_R := 34.0
-const SEAL_POST_R := 13.0               # the closing seal's gap-end posts
 func _decals() -> void:
 	_decal_used = 0
 	if not w.over and w.hp > 0.0:
@@ -946,7 +954,7 @@ func _decals() -> void:
 						_decal(z.pos, gb, 1, c, prog, z.r2 / z.r, false, 0.6, z.hostile, z.gap_ang * 0.5, calm)
 					for sgn in [-1.0, 1.0]:                    # a post on each side of the way out (decals lie at zone_y per vertex)
 						var pd: Vector2 = z.gap_dir.rotated(sgn * z.gap_ang * 0.5)
-						_decal(z.pos + pd * (z.r + z.r2) * 0.5, Basis().scaled(Vector3(SEAL_POST_R, 1, SEAL_POST_R)), 0, Color(World.SEAL_COL, 0.95), 1.0, 0.0, false, 0.6, true)
+						_decal(z.pos + pd * (z.r + z.r2) * 0.5, Basis().scaled(Vector3(World.SEAL_POST_R, 1, World.SEAL_POST_R)), 0, Color(World.SEAL_COL, 0.95), 1.0, 0.0, false, 0.6, true, 0.0, calm)
 				else:
 					_circle(z.pos, z.r, 1, c, prog, z.r2 / z.r, false, z.hostile)
 			2:

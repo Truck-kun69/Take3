@@ -1661,6 +1661,11 @@ const MORTAR_TAG := "a Mortar's shell"
 const FIRE_TAG := "a Firebrand's flames"
 const SEAL_TAG := "the closing seal"
 const SEAL_COL := Color(0.62, 0.36, 1.0)  # the seal's own violet, apart from the Lockdown ring's and the Mortar's warning red (Content.WARN)
+const SEAL_POST_R := 13.0                 # the seal's gap-end posts (FX3D and WorldView draw them)
+## Each threat role's own colour, apart from each other (dE00 >= 15) and from the seal, the ward ring (Content.WARN), the
+## elite auras and the stagger mark (>= 10): the aura and the icon take it (Overlay3D, WorldView3D).
+const ROLE_COL := {"warden": Color("2fd6c8"), "mortar": Color("ff5fc8"), "firebrand": Color("ff7a1a"), "hunter": Color("9be03a")}
+const HUNTER_ALERT_T := 3.0               # how long after a pack comes the HUD points at it while it is off screen
 const SEAL_JITTER := deg_to_rad(15.0)     # how far the gap may turn off the view's long axis
 const ROLE_FLAGS := Swarm.F_WARDEN | Swarm.F_MORTAR | Swarm.F_HUNTER | Swarm.F_FIREBRAND
 const ROLE_NEVER := Swarm.BOSSES | Swarm.F_ALLY
@@ -1670,6 +1675,8 @@ var role_uids: Array[int] = []      # Wardens, Mortars and Firebrands (their rol
 var _ward_t := 0.0
 var _warden_next := 0.0
 var _hunter_next := 0.0
+var _hunter_packs: Array = []       # each pack's member uids, in the order they came (the first living one wears the icon)
+var _hunter_came := -1.0e9          # t when the newest pack came
 var _mortar_new := {}               # Mortar uid -> true until it has been on screen (its first volley waits for that)
 var _fire_from := {}                # Firebrand uid -> where its charge began
 
@@ -1780,14 +1787,45 @@ func spawn_hunters() -> int:
 	var apex := edge_point(md, 40.0)
 	var goal := pp + md * HUNTER_AHEAD
 	var made := 0
+	var pack := []
 	for k in HUNTER_N:
 		var rank := float((k + 1) / 2)
 		var off := (md * cos(HUNTER_HALF) + side * (sin(HUNTER_HALF) * (1.0 if k % 2 == 1 else -1.0))) * (HUNTER_SPACE * rank)
 		var p := _fit_point(apex + off)
 		if on_screen(p) or sw.full(): continue
 		var i := spawn_foe(Content.E.RUNNER, p, 0)
-		if i >= 0 and make_hunter(i, goal + off): made += 1
+		if i >= 0 and make_hunter(i, goal + off):
+			made += 1
+			pack.append(sw.uid[i])
+	if made > 0:
+		for k in range(_hunter_packs.size() - 1, -1, -1):
+			if _pack_lead(_hunter_packs[k]) < 0: _hunter_packs.remove_at(k)
+		_hunter_packs.append(pack)
+		_hunter_came = t
 	return made
+
+## The swarm index of a pack's first living member, -1 when none lives.
+func _pack_lead(pack: Array) -> int:
+	for u in pack:
+		var i := _role_index(u)
+		if i >= 0: return i
+	return -1
+
+## The swarm index of each living Hunter pack's first living member: the one that wears the pack's icon.
+func hunter_leads() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for pack in _hunter_packs:
+		var i := _pack_lead(pack)
+		if i >= 0: out.append(i)
+	return out
+
+## Where the newest pack's lead is while it is off screen and at most HUNTER_ALERT_T have passed since the pack came
+## (the HUD's arrow points there); Vector2.INF otherwise.
+func hunter_alert() -> Vector2:
+	if _hunter_packs.is_empty() or t - _hunter_came > HUNTER_ALERT_T: return Vector2.INF
+	var i := _pack_lead(_hunter_packs[_hunter_packs.size() - 1])
+	if i < 0 or on_screen(sw.pos[i]): return Vector2.INF
+	return sw.pos[i]
 
 ## Each tick, after the foes move: a Hunter pack when one is due, then the roles act: the Wardens' ward pulse, Mortar
 ## volleys, Firebrand lines. Roles act whenever they exist (a Lockdown's Warden too); new roles and packs wait for threat_t,

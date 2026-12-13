@@ -475,7 +475,35 @@ func _draw() -> void:
 		var inner := PackedVector2Array([at + dir * 11.0, at + n * 7.0 - dir * 3.0, at + dir * 1.0, at - n * 7.0 - dir * 3.0])
 		draw_colored_polygon(inner, col)
 		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color("c99a50"), 1.5)
+	_hunter_arrow(vs)
 	_lantern()
+
+## The Hunter arrow: while a pack has just come and is off screen (World.hunter_alert), a pulsing double chevron on the screen
+## edge toward it, ARROW_DP wide, in the Hunter's colour. It sits in a rect inset from the edges (ARROW_TOP below the top
+## row, where the banners and the tear band are, and clear of the bottom thumb band), so it never lies on the top band.
+const ARROW_DP := 48.0
+const ARROW_TOP := 210.0
+const ARROW_BOTTOM := 190.0
+const ARROW_SIDE := 56.0
+const ARROW_HZ := 2.0
+func _hunter_arrow(vs: Vector2) -> void:
+	var tgt := w.hunter_alert()
+	if tgt == Vector2.INF: return
+	var sp: Vector2 = project.call(tgt)
+	var size := ARROW_DP * UIKit.UNITS_PER_DP
+	var rect := Rect2(Vector2(ARROW_SIDE + size * 0.5, ARROW_TOP + size * 0.5), vs - Vector2(2.0 * ARROW_SIDE + size, ARROW_TOP + ARROW_BOTTOM + size))
+	var c := vs * 0.5
+	var d := sp - c
+	if d.length() < 1.0: d = Vector2.RIGHT
+	var k := minf(absf((rect.size.x * 0.5) / d.x) if d.x != 0.0 else INF, absf((rect.size.y * 0.5) / d.y) if d.y != 0.0 else INF)
+	var at := c + d * minf(k, 1.0e6)
+	at = at.clamp(rect.position, rect.end)
+	var a := 0.9 if bool(Save.opt("reduce_flash")) else 0.75 + 0.25 * cos(TAU * ARROW_HZ * Time.get_ticks_msec() / 1000.0)
+	draw_set_transform(at, d.angle() + PI * 0.5)
+	var col := Color(World.ROLE_COL.hunter, a)
+	draw_circle(Vector2.ZERO, size * 0.5, Color(Overlay3D.UNDER, 0.7 * a))
+	Overlay3D.draw_glyph(self, "hunter", Vector2.ZERO, size * 0.36, col)
+	draw_set_transform(Vector2.ZERO, 0.0)
 
 ## Small HUD text (hoard, prophecy, Engulfed): UIKit.MIN_TEXT (it was 16, 10.3 sp on an S22) with a dark outline so
 ## it reads over effects.
@@ -698,6 +726,12 @@ class FuryBar extends Control:
 		var on := state != ""
 		if on != visible: visible = on
 		if on: queue_redraw()
+	## READY's brightness pulse: 0 in every other state, and 0 to PULSE_MAX at PULSE_HZ when ready (steady with reduce flashing).
+	const PULSE_HZ := 1.5
+	const PULSE_MAX := 0.35
+	static func pulse(st: String, t: float, reduce: bool) -> float:
+		if st != "ready" or reduce: return 0.0
+		return PULSE_MAX * (0.5 - 0.5 * cos(TAU * PULSE_HZ * t))
 	## The words on the meter now.
 	func label() -> String:
 		if w == null: return "FURY"
@@ -708,7 +742,7 @@ class FuryBar extends Control:
 		var bz := w.berserk()
 		var frac := w.fury / 100.0
 		if bz: frac = w.buffs.remaining("berserk") / float(Content.BUFFS.berserk.dur)
-		var fill := col.lightened(0.2) if bz else col
+		var fill := col.lightened(0.2) if bz else col.lerp(Color.WHITE, pulse(state, Time.get_ticks_msec() / 1000.0, bool(Save.opt("reduce_flash"))))
 		var r := Rect2(Vector2.ZERO, size)
 		draw_rect(r, Color(0.03, 0.02, 0.02, 0.82))
 		draw_rect(Rect2(Vector2(3, 3), Vector2((size.x - 6) * clampf(frac, 0.0, 1.0), size.y - 6)), fill)

@@ -190,6 +190,8 @@ static func section(txt: String) -> Label:
 ## 2.64 px a dp), 43 dp upright; 62 measured 39.8 dp. At 48 (30.8 dp) 178 of the 291 buttons the UI and Camp tours
 ## showed were under 40 dp.
 const MIN_TOUCH := 63
+## Canvas units in one dp on a Galaxy S22 held sideways (1.688 px a unit, 2.64 px a dp): sizes given in dp scale by it.
+const UNITS_PER_DP := 2.64 / 1.688
 static func button(txt: String, cb: Callable, min_h: int = 56) -> Button:
 	var b := Button.new()
 	b.text = txt

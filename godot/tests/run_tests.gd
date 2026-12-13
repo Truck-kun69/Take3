@@ -71,6 +71,7 @@ func _ready() -> void:
 		await _edge_view_tests()
 		await _edge_2d_tests()
 		_breach_tests()
+		_faces_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -79,6 +80,8 @@ func _ready() -> void:
 		await _edge_2d_tests()
 	elif "breach" in args:
 		_breach_tests()
+	elif "faces" in args:
+		_faces_tests()
 	elif "intensity" in args:
 		_intensity_tests()
 		await _classic_view_tests()
@@ -6511,6 +6514,7 @@ func _fury_main_tests() -> void:
 	var a_on := fx.edge_alpha()
 	sv.data.options.reduce_flash = true
 	for f in 2: await get_tree().process_frame
+	await get_tree().create_timer(0.5).timeout          # the drawn edge moves to its new alpha over FX3D.EDGE_SMOOTH (0.2 s)
 	var a_calm := fx.edge_alpha()
 	var p_calm := float(em.get_shader_parameter("alpha")) if em != null else -1.0
 	sv.data.options.reduce_flash = false
@@ -10704,3 +10708,165 @@ func _breach_tests() -> void:
 	cc.free()
 	ok(n_breach == 2 and not tip_breach and tip_row, "the coach's tear tip: not at a Lockdown's %d breach tears in Act I (%s); at a row's tear (%s)" % [n_breach, str(tip_breach),
 		str(tip_row)])
+
+
+## ---- 0.13 goal 3: each threat has a face (Task 9)
+## sRGB (D65) to CIELab.
+func _lab(c: Color) -> Vector3:
+	var lin := PackedFloat64Array()
+	for v in [c.r, c.g, c.b]:
+		lin.append(v / 12.92 if v <= 0.04045 else pow((v + 0.055) / 1.055, 2.4))
+	var x := (0.4124564 * lin[0] + 0.3575761 * lin[1] + 0.1804375 * lin[2]) / 0.95047
+	var y := 0.2126729 * lin[0] + 0.7151522 * lin[1] + 0.0721750 * lin[2]
+	var z := (0.0193339 * lin[0] + 0.1191920 * lin[1] + 0.9503041 * lin[2]) / 1.08883
+	var f := func(t: float) -> float: return pow(t, 1.0 / 3.0) if t > 216.0 / 24389.0 else (24389.0 / 27.0 * t + 16.0) / 116.0
+	var fx: float = f.call(x)
+	var fy: float = f.call(y)
+	var fz: float = f.call(z)
+	return Vector3(116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz))
+
+## CIEDE2000 between two Lab colours (Sharma, Wu and Dalal 2005).
+func _de00_lab(p: Vector3, q: Vector3) -> float:
+	var c1 := Vector2(p.y, p.z).length()
+	var c2 := Vector2(q.y, q.z).length()
+	var cb := (c1 + c2) * 0.5
+	var g := 0.5 * (1.0 - sqrt(pow(cb, 7.0) / (pow(cb, 7.0) + pow(25.0, 7.0))))
+	var a1 := (1.0 + g) * p.y
+	var a2 := (1.0 + g) * q.y
+	var cp1 := Vector2(a1, p.z).length()
+	var cp2 := Vector2(a2, q.z).length()
+	var h1 := fposmod(rad_to_deg(atan2(p.z, a1)), 360.0) if cp1 > 0.0 else 0.0
+	var h2 := fposmod(rad_to_deg(atan2(q.z, a2)), 360.0) if cp2 > 0.0 else 0.0
+	var dl := q.x - p.x
+	var dc := cp2 - cp1
+	var dh := 0.0
+	if cp1 * cp2 != 0.0:
+		dh = h2 - h1
+		if dh > 180.0: dh -= 360.0
+		elif dh < -180.0: dh += 360.0
+	var dH := 2.0 * sqrt(cp1 * cp2) * sin(deg_to_rad(dh * 0.5))
+	var lb := (p.x + q.x) * 0.5
+	var cpb := (cp1 + cp2) * 0.5
+	var hb := h1 + h2
+	if cp1 * cp2 != 0.0:
+		if absf(h1 - h2) <= 180.0: hb = (h1 + h2) * 0.5
+		elif h1 + h2 < 360.0: hb = (h1 + h2 + 360.0) * 0.5
+		else: hb = (h1 + h2 - 360.0) * 0.5
+	var T := 1.0 - 0.17 * cos(deg_to_rad(hb - 30.0)) + 0.24 * cos(deg_to_rad(2.0 * hb)) + 0.32 * cos(deg_to_rad(3.0 * hb + 6.0)) - 0.2 * cos(deg_to_rad(4.0 * hb - 63.0))
+	var dth := 30.0 * exp(-pow((hb - 275.0) / 25.0, 2.0))
+	var rc := 2.0 * sqrt(pow(cpb, 7.0) / (pow(cpb, 7.0) + pow(25.0, 7.0)))
+	var sl := 1.0 + 0.015 * pow(lb - 50.0, 2.0) / sqrt(20.0 + pow(lb - 50.0, 2.0))
+	var sc := 1.0 + 0.045 * cpb
+	var sh := 1.0 + 0.015 * cpb * T
+	var rt := -sin(deg_to_rad(2.0 * dth)) * rc
+	return sqrt(pow(dl / sl, 2.0) + pow(dc / sc, 2.0) + pow(dH / sh, 2.0) + rt * (dc / sc) * (dH / sh))
+
+func _de00(a: Color, b: Color) -> float:
+	return _de00_lab(_lab(a), _lab(b))
+
+func _faces_tests() -> void:
+	print("== 0.13: each threat has a face")
+	const DT := 1.0 / 60.0
+	# ---- the colour measure itself, against Sharma's published pairs and the review's figure for the seal
+	var s1 := _de00_lab(Vector3(50.0, 2.6772, -79.7751), Vector3(50.0, 0.0, -82.7485))
+	var s2 := _de00_lab(Vector3(50.0, 0.0, 0.0), Vector3(50.0, -1.0, 2.0))
+	var s3 := _de00(World.SEAL_COL, Color("b890ff"))
+	ok(absf(s1 - 2.0425) < 0.001 and absf(s2 - 2.3669) < 0.001 and absf(s3 - 13.4) < 0.1,
+		"dE00: Sharma pairs 2.0425 (%.4f) and 2.3669 (%.4f); the seal against the Stormwright's violet 13.4 (%.2f)" % [s1, s2, s3])
+
+	# ---- role colours: far from each other and from every colour they could be taken for
+	var roles := ["warden", "mortar", "firebrand", "hunter"]
+	var others := {"seal": World.SEAL_COL, "ward ring": Content.WARN, "gold elite": Color("ffb02e"), "blue elite": Color("4f86ff"), "stagger": Content.STAGGER}
+	var pair_min := INF
+	var other_min := INF
+	var other_at := ""
+	for a in roles.size():
+		ok(World.ROLE_COL.has(roles[a]), "ROLE_COL has %s" % roles[a])
+		var ca: Color = World.ROLE_COL.get(roles[a], Color.BLACK)
+		for b in range(a + 1, roles.size()):
+			pair_min = minf(pair_min, _de00(ca, World.ROLE_COL.get(roles[b], Color.BLACK)))
+		for k in others:
+			var d := _de00(ca, others[k])
+			if d < other_min:
+				other_min = d
+				other_at = "%s/%s" % [roles[a], k]
+	ok(World.ROLE_COL.size() == 4 and pair_min >= 15.0, "the four role colours are at least 15 dE00 apart (%.1f)" % pair_min)
+	ok(other_min >= 10.0, "each role colour is at least 10 dE00 from the seal, the ward ring, the elite auras and the stagger mark (%.1f at %s)" % [other_min, other_at])
+	var sd1 := _de00(World.SEAL_COL, Content.col(String(Content.HEROES[3].col)))
+	var sd2 := _de00(World.SEAL_COL, Color(Content.EVENTS.breach.col))
+	ok(sd1 >= 10.0 and sd2 >= 10.0, "the seal's violet is at least 10 dE00 from the Stormwright (%.1f) and the breach (%.1f)" % [sd1, sd2])
+
+	# ---- sizes
+	ok(Overlay3D.icon_px() >= 24.0 * UIKit.UNITS_PER_DP and absf(Overlay3D.icon_px() - 26.0 * UIKit.UNITS_PER_DP) < 1e-4 and Overlay3D.WARD_W >= 6.25
+		and absf(UIKit.UNITS_PER_DP - 2.64 / 1.688) < 1e-6 and Hud.ARROW_DP == 48.0,
+		"icons %.1f units (24 dp is 37.5), ward lines %.2f units (6.25), the arrow %.0f dp" % [Overlay3D.icon_px(), Overlay3D.WARD_W, Hud.ARROW_DP])
+	ok(World.SEAL_POST_R == 13.0, "the seal posts' radius is World.SEAL_POST_R, 13")
+
+	# ---- icons: a pack of 9 has one lead, the next member takes over; a shrouded Mortar's icon is half as strong
+	var wh := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 55})
+	wh.terrain = null
+	wh.pp = Vector2.ZERO
+	wh.vel = Vector2(150, 0)
+	wh.t = 310.0
+	wh.grid.build(wh.sw)
+	ok(wh.hunter_alert() == Vector2.INF and wh.hunter_leads().is_empty(), "no Hunter alert and no lead before a pack")
+	wh.t = 321.0
+	wh._step_threats(DT)
+	var lead_n := 0
+	var lead_i := -1
+	var hunters: Array[int] = []
+	for i in wh.sw.n:
+		if (wh.sw.flags[i] & Swarm.F_HUNTER) != 0: hunters.append(i)
+		if Overlay3D.icon_role(wh, i) == "hunter":
+			lead_n += 1
+			lead_i = i
+	ok(hunters.size() == 9 and lead_n == 1 and wh.hunter_leads().size() == 1 and wh.hunter_leads()[0] == lead_i, "a pack of 9 shows one Hunter icon (%d of %d)" % [lead_n, hunters.size()])
+	var alert := wh.hunter_alert()
+	ok(alert != Vector2.INF and alert == wh.sw.pos[lead_i] and not wh.on_screen(alert), "right after the pack comes the alert is the lead's position, off screen")
+	var lead_uid := wh.sw.uid[lead_i]
+	wh.sw.hp[lead_i] = 0.0
+	var next_i := wh.hunter_leads()[0] if wh.hunter_leads().size() == 1 else -1
+	ok(next_i >= 0 and wh.sw.uid[next_i] != lead_uid and Overlay3D.icon_role(wh, next_i) == "hunter" and Overlay3D.icon_role(wh, lead_i) == "",
+		"when the lead dies the next member wears the icon")
+	var keep := wh.sw.pos[next_i]
+	wh.sw.pos[next_i] = wh.pp
+	ok(wh.hunter_alert() == Vector2.INF, "no alert once the lead is on screen")
+	wh.sw.pos[next_i] = keep
+	ok(wh.hunter_alert() != Vector2.INF, "the alert is back when it is off screen again")
+	wh.t += 3.1
+	ok(wh.hunter_alert() == Vector2.INF, "no alert 3 s after the pack came")
+
+	var wm := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 57})
+	wm.terrain = null
+	wm.pp = Vector2.ZERO
+	var mi := wm.spawn_foe(Content.E.SPITTER, Vector2(100, 0), 0)
+	ok(mi >= 0 and wm.make_mortar(mi), "a Mortar to look at")
+	ok(Overlay3D.icon_role(wm, mi) == "mortar" and Overlay3D.icon_alpha(wm.sw.flags[mi]) == 1.0, "a Mortar wears the Mortar icon at full strength")
+	wm.sw.set_flags(mi, wm.sw.flags[mi] | Swarm.F_SHROUD)
+	ok(Overlay3D.icon_alpha(wm.sw.flags[mi]) == 0.5, "a shrouded Mortar's icon is at half strength")
+	var plain := wm.spawn_foe(Content.E.RUNNER, Vector2(-100, 0), 0)
+	ok(Overlay3D.icon_role(wm, plain) == "", "a plain foe wears no icon")
+
+	# ---- the Berserk edge: smoothed over 0.2 s, to the 0.12.1 rule at rest
+	var cur := FX3D.EDGE_ALPHA
+	for k in 12: cur = FX3D.smooth_edge(cur, 0.0, DT)
+	var half := FX3D.EDGE_ALPHA
+	for k in 6: half = FX3D.smooth_edge(half, 0.0, DT)
+	ok(FX3D.EDGE_SMOOTH == 0.2 and cur < 1e-4 and half > 0.1, "the edge's full drop takes 0.2 s (%.5f), not 0.1 s (%.3f)" % [cur, half])
+	var steady_ok := true
+	for life in [1.0, 0.2]:
+		for calm in [false, true]:
+			var e := 0.0
+			for k in 60: e = FX3D.smooth_edge(e, FX3D.berserk_edge_alpha(true, life, calm), DT)
+			if absf(e - FX3D.berserk_edge_alpha(true, life, calm)) > 1e-6: steady_ok = false
+	ok(steady_ok, "the smoothed edge settles on the 0.12.1 rule (life, calm)")
+
+	# ---- the Fury READY pulse
+	var pk := 0.0
+	var pz := true
+	for k in 100:
+		var tt := k * 0.01
+		pk = maxf(pk, Hud.FuryBar.pulse("ready", tt, false))
+		if Hud.FuryBar.pulse("fury", tt, false) != 0.0 or Hud.FuryBar.pulse("berserk", tt, false) != 0.0 or Hud.FuryBar.pulse("ready", tt, true) != 0.0: pz = false
+	ok(pz and pk > 0.3 and pk <= 0.35 + 1e-6 and absf(Hud.FuryBar.pulse("ready", 0.13, false) - Hud.FuryBar.pulse("ready", 0.13 + 1.0 / 1.5, false)) < 1e-6,
+		"the Fury pulse: only when READY (peak %.3f), 1.5 Hz, none with reduce flashing" % pk)
