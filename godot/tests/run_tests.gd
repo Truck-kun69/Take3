@@ -6475,6 +6475,12 @@ func _fury_tests() -> void:
 ## Review focus 1 in the app (main.tscn, headless): the Fury meter under the ultimate, the Berserk edge in the 3D view
 ## (after the world, under the telegraphs' top layer and the enemy shots), the stagger mark; a death, a new run and
 ## leaving to the title in Berserk leave no meter, edge or mark behind.
+## Steps the world n fixed ticks, as main's clock would: a test that needs a tick must not count on the frames' wall-clock
+## length (headless frames are about 6 ms, so 2-3 frames hold 0 to 2 ticks).
+func _fury_ticks(w: World, n: int) -> void:
+	for k in n:
+		if not w.over: w.step(FixedStep.STEP)
+
 func _fury_main_tests() -> void:
 	print("== mid-game intensity: Fury in the app")
 	var sv: Node = get_node("/root/Save")
@@ -6514,7 +6520,10 @@ func _fury_main_tests() -> void:
 	var a_on := fx.edge_alpha()
 	sv.data.options.reduce_flash = true
 	for f in 2: await get_tree().process_frame
-	await get_tree().create_timer(0.5).timeout          # the drawn edge moves to its new alpha over FX3D.EDGE_SMOOTH (0.2 s)
+	# the drawn edge moves to its new alpha over FX3D.EDGE_SMOOTH (0.2 s): wait for it by frames, not by the clock
+	for f in 600:
+		if absf(fx._edge_cur - fx.edge_alpha()) < 1e-6: break
+		await get_tree().process_frame
 	var a_calm := fx.edge_alpha()
 	var p_calm := float(em.get_shader_parameter("alpha")) if em != null else -1.0
 	sv.data.options.reduce_flash = false
@@ -6525,13 +6534,14 @@ func _fury_main_tests() -> void:
 	var eu := w.sw.uid[ei]
 	w.sw.hp[ei] = w.sw.mhp[ei] * 0.1
 	w.sw.set_freeze(ei, 30.0)
+	_fury_ticks(w, 2)                                    # the stagger flag is set by a foe step: step one, do not hope a frame brings it
 	for f in 3: await get_tree().process_frame
 	ov._rebuild_plates()
 	ok(w.sw.index_of(eu) >= 0 and (w.sw.flags[w.sw.index_of(eu)] & Swarm.F_STAGGER) != 0 and ov._stag.has(eu), "a staggered elite in view: the overlay marks it")
 	# death in Berserk: main shows its end screen 0.8 s later, the HUD stays up under it
 	w.stats.set_source("t", [])
 	w.hurt_player(1.0e9, "test", false)
-	await get_tree().create_timer(1.0).timeout
+	await get_tree().create_timer(1.0).timeout          # main's own 0.8 s end-screen timer must fire before the next run starts; the world is over, so nothing steps meanwhile
 	ov._rebuild_plates()
 	ok(mn.state == "end" and w.over and not w.berserk() and w.fury == 0.0 and not hud.fury_bar.visible and not fx.berserk_edge.visible and ov._stag.is_empty(),
 		"a death in Berserk: no buff, Fury 0, no meter, no edge, no stagger mark")
@@ -6541,6 +6551,7 @@ func _fury_main_tests() -> void:
 	ok(w2.fury == 0.0 and not w2.berserk() and not mn.hud.fury_bar.visible and not mn.view3d.fx.berserk_edge.visible, "the next run starts with no meter and no edge")
 	w2.stats.set_source("t", [["invuln", "add", 1.0]])
 	_go_berserk(w2)
+	_fury_ticks(w2, 2)                                   # the edge's target is above 0 only once the buff has ticked
 	for f in 2: await get_tree().process_frame
 	var on2: bool = mn.view3d.fx.berserk_edge.visible and mn.hud.fury_bar.visible
 	mn._leave_run()
