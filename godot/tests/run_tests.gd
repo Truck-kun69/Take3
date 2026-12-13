@@ -10906,6 +10906,69 @@ func _rules_tests() -> void:
 	ok(Screens.torment_sub(2).contains("Elites lead some packs.") and Screens.torment_sub(2).contains("+30% loot"), "the T2 tile sub-line names the rule (%s)" % Screens.torment_sub(2))
 	ok(Screens.opened_text("Torment III") == "Torment III (Modes): A third Lockdown comes." and Screens.opened_text("Act II") == "Act II", "an opened Torment entry names its rule (%s)" % Screens.opened_text("Torment III"))
 	ok(CampPages.HOW_TO.any(func(e): return e[0] == "Torment rules" and e[1] == "Each Torment tier adds one rule. The rules stack."), "How to play has the Torment rules row")
+	# ---- the notes of rules I, III, V and VI: once per run, counted every time, and not at their boundaries
+	var nt := func(w: World, sentence: String, bag: Array) -> void: w.toast.connect(func(t, _c): if t == sentence: bag.append(t))
+	var rn := func(w: World, n: int) -> int: return int(w.metrics.rules.get(n, 0))
+	# rule I: a threat note before the tier-0 threat time
+	var b1: Array = []
+	var n1 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1420, "torment": 1})
+	nt.call(n1, "Threats come sooner.", b1)
+	n1.t = 250.0
+	for q in 2: n1.make_warden(n1.spawn_foe(Content.E.BRUTE, n1.pp + Vector2(400, 0), 0))
+	ok(rn.call(n1, 1) == 2 and b1.size() == 1, "rule I: two threat notes before 300 s count 2 and toast once (%d, %d)" % [rn.call(n1, 1), b1.size()])
+	var n1b := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1420, "torment": 1})
+	n1b.t = 300.0
+	n1b.make_warden(n1b.spawn_foe(Content.E.BRUTE, n1b.pp + Vector2(400, 0), 0))
+	ok(rn.call(n1b, 1) == 0, "rule I: a threat note at the tier-0 threat time does not note")
+	var n1c := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1420, "torment": 1})
+	n1c.t = 321.0
+	n1c.make_warden(n1c.spawn_foe(Content.E.BRUTE, n1c.pp + Vector2(400, 0), 0))
+	ok(rn.call(n1c, 1) == 0, "rule I: nor in Act I after 320 s")
+	# rule III: the added Lockdown is the first one to start
+	var b3: Array = []
+	var n3 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1421, "torment": 3})
+	nt.call(n3, "A third Lockdown comes.", b3)
+	var s3: bool = n3.lockdown.start(n3)
+	n3.lockdown.stop(n3, false)
+	var s3b: bool = n3.lockdown.start(n3)
+	ok(s3 and s3b and rn.call(n3, 3) == 2 and b3.size() == 1, "rule III: the first Lockdown (_next 0) twice counts 2 and toasts once (%d, %d)" % [rn.call(n3, 3), b3.size()])
+	var n3b := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1421, "torment": 3})
+	n3b.lockdown._next = 1
+	n3b.lockdown.start(n3b)
+	ok(rn.call(n3b, 3) == 0, "rule III: the second Lockdown's start does not note")
+	var n3c := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1421, "torment": 2})
+	n3c.lockdown.start(n3c)
+	ok(rn.call(n3c, 3) == 0, "rule III: nothing at T2")
+	# rule V: a seal in Acts I-III
+	var b5: Array = []
+	var n5 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1422, "torment": 5})
+	nt.call(n5, "Seals close in every act.", b5)
+	n5.t = 250.0
+	n5.add_seal()
+	n5.add_seal()
+	ok(rn.call(n5, 5) == 2 and b5.size() == 1, "rule V: two seals in Act I count 2 and toast once (%d, %d)" % [rn.call(n5, 5), b5.size()])
+	var n5b := _world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 1422, "torment": 5})
+	n5b.t = 250.0
+	n5b.add_seal()
+	ok(rn.call(n5b, 5) == 0, "rule V: a seal in Act IV does not note")
+	var n5c := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1422, "torment": 5})
+	n5c.t = 250.0
+	n5c.add_seal()
+	ok(rn.call(n5c, 5) == 1, "rule V: a seal in Act III notes")
+	# rule VI: a row lifts
+	var b6: Array = []
+	var n6 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1423, "torment": 6})
+	nt.call(n6, "Packs charge sooner.", b6)
+	n6.t = 300.0
+	var made6 := n6.spawn_row(3, Vector2.RIGHT)
+	n6.lift_foe(0)
+	n6.lift_foe(1)
+	ok(made6 >= 2 and rn.call(n6, 6) == 2 and b6.size() == 1, "rule VI: two lifts count 2 and toast once (%d made, %d, %d)" % [made6, rn.call(n6, 6), b6.size()])
+	var n65 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1423, "torment": 5})
+	n65.t = 300.0
+	n65.spawn_row(3, Vector2.RIGHT)
+	n65.lift_foe(0)
+	ok(rn.call(n65, 6) == 0, "rule VI: a lift at T5 does not note")
 	# ---- Normal
 	var nm := _world({"mode": "campaign", "stage": 3, "hero": 0, "seed": 1411, "torment": 0})
 	nm.t = 150.0
