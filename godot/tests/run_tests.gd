@@ -10870,3 +10870,26 @@ func _faces_tests() -> void:
 		if Hud.FuryBar.pulse("fury", tt, false) != 0.0 or Hud.FuryBar.pulse("berserk", tt, false) != 0.0 or Hud.FuryBar.pulse("ready", tt, true) != 0.0: pz = false
 	ok(pz and pk > 0.3 and pk <= 0.35 + 1e-6 and absf(Hud.FuryBar.pulse("ready", 0.13, false) - Hud.FuryBar.pulse("ready", 0.13 + 1.0 / 1.5, false)) < 1e-6,
 		"the Fury pulse: only when READY (peak %.3f), 1.5 Hz, none with reduce flashing" % pk)
+
+	# ---- cues: each threat has its own voice (the boss horn means a boss only)
+	var cues := ["tele_mortar", "tele_firebrand", "tele_hunter", "tele_seal", "lockdown"]
+	for c in cues:
+		ok(Sfx.DEFS.has(c) and Sfx.CRITICAL.has(c), "%s has a layer fallback and is critical" % c)
+		ok(load("res://audio/sfx/%s.wav" % c) is AudioStream, "res://audio/sfx/%s.wav loads as an AudioStream" % c)
+	ok(World.CUE_GAP == {"tele_mortar": 0.4, "tele_firebrand": 0.5}, "CUE_GAP: mortar 0.4 s, Firebrand 0.5 s")
+	var wc := _world({"mode": "campaign", "hero": 0, "seed": 5})
+	wc.t = 10.0
+	var m1 := wc.cue_ok("tele_mortar")
+	wc.t = 10.2
+	var m2 := wc.cue_ok("tele_mortar")
+	wc.t = 10.4
+	var m3 := wc.cue_ok("tele_mortar")
+	ok(m1 and not m2 and m3, "cue_ok(tele_mortar): true, false at +0.2 s, true at +0.4 s (%s %s %s)" % [m1, m2, m3])
+	wc.t = 20.0
+	var f1 := wc.cue_ok("tele_firebrand")
+	wc.t = 20.4
+	var f2 := wc.cue_ok("tele_firebrand")
+	wc.t = 20.5
+	var f3 := wc.cue_ok("tele_firebrand")
+	ok(f1 and not f2 and f3, "cue_ok(tele_firebrand): true, false at +0.4 s, true at +0.5 s (%s %s %s)" % [f1, f2, f3])
+	ok(wc.cue_ok("tele_seal") and wc.cue_ok("tele_seal"), "a cue with no gap is always ok")

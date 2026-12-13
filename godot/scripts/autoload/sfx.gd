@@ -35,7 +35,7 @@ const CLIMB_MAX := 12
 const PAN_VOICES := 3                                           # positional voices per sound
 const MAX_NEW_PER_FRAME := 6
 const CRITICAL := {"boss": true, "ult": true, "level": true, "lose": true, "win": true, "drop_legendary": true, "perfect": true, "event": true, "react": true, "hurt": true,
-	"tele_boss": true, "tele_exile": true, "tele_herald": true, "boss_die": true, "kill_elite": true, "execute": true, "r_combust": true, "r_supercon": true, "r_overload": true, "r_hemoarc": true, "r_septic": true, "r_frostbite": true}
+	"tele_boss": true, "tele_mortar": true, "tele_firebrand": true, "tele_hunter": true, "tele_seal": true, "lockdown": true, "tele_exile": true, "tele_herald": true, "boss_die": true, "kill_elite": true, "execute": true, "r_combust": true, "r_supercon": true, "r_overload": true, "r_hemoarc": true, "r_septic": true, "r_frostbite": true}
 var streams := {}
 var players := {}               # name -> AudioStreamPlayer (stream fixed)
 var ambience: AudioStreamPlayer
@@ -114,6 +114,11 @@ const DEFS := {
 	"pick_currency": [[1568.0, 0.25, 0, 1.0, 0.14, 0.0, 0.0], [2349.0, 0.25, 0, 1.0, 0.1, 0.05, 0.0]],
 	"pick_power": [[260.0, 0.5, 2, 4.0, 0.2, 0.0, 0.3]],
 	"tele_boss": [[1480.0, 0.5, 1, 1.0, 0.16, 0.0, 0.2], [2093.0, 0.5, 1, 1.0, 0.12, 0.0, 0.2], [2400.0, 0.6, 4, 1.0, 0.1, 0.0, 0.3]],
+	"tele_mortar": [[4200.0, 0.8, 0, 0.62, 0.14, 0.0, 0.0]],
+	"tele_firebrand": [[4000.0, 0.04, 4, 1.0, 0.14, 0.0, 0.3], [2600.0, 0.45, 4, 2.0, 0.12, 0.05, 0.2]],
+	"tele_hunter": [[440.0, 0.4, 2, 1.0, 0.1, 0.0, 0.6], [587.0, 0.5, 2, 1.0, 0.1, 0.4, 0.6], [3200.0, 0.8, 4, 1.0, 0.05, 0.0, 0.3]],
+	"tele_seal": [[4500.0, 1.1, 0, 0.67, 0.14, 0.0, 0.0], [3800.0, 1.1, 4, 1.0, 0.08, 0.0, 0.3]],
+	"lockdown": [[120.0, 0.3, 0, 0.5, 0.5, 0.0, 0.0], [2500.0, 0.8, 0, 2.0, 0.12, 0.1, 0.0]],
 	"tele_exile": [[2900.0, 0.05, 0, 1.0, 0.12, 0.0, 0.0], [3300.0, 0.05, 0, 1.0, 0.12, 0.085, 0.0], [3750.0, 0.05, 0, 1.0, 0.12, 0.17, 0.0], [4300.0, 0.3, 0, 0.72, 0.14, 0.255, 0.0]],
 	"tele_herald": [[622.0, 0.7, 2, 1.19, 0.12, 0.0, 0.5], [3500.0, 0.4, 0, 1.0, 0.06, 0.3, 0.0]],
 }

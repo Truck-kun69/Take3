@@ -126,7 +126,7 @@ func start(w: World) -> bool:
 	var z := w.add_tele(1, center, r, RING_ARM, TIME + 1.0, 0.0, false, false, -1, Color(Content.WARN, 0.55), TAG)
 	z.r2 = r - RING_BAND
 	w.banner.emit("Lockdown", "The rift seals you in. Break three waves.", Content.WARN)
-	Sfx.play("tele_boss")
+	Sfx.play("lockdown")
 	_next_wave(w)
 	return true
 

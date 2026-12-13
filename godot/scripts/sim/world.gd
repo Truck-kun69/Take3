@@ -66,6 +66,7 @@ class Tele:
 	var true_dmg := false         # dmg is final: not scaled by the act's foe damage or the hero's armour
 	var slam := 0.0               # ring only: for the last `slam` s of its life the whole disc bites (r2 0: the seal's slam)
 	var iframes := true           # a bite gives the hero its usual i-frames (false: the seal, a Firebrand's flames; R31)
+	var slam_cued := false        # ring only: the slam's cue has played (Sfx only, nothing in the sim reads it)
 
 ## A rift tear (0.13 goal 1): the strip a row stands in at the screen's edge, or (fixed, goal 2) a Lockdown's breach on its ring,
 ## no row in it (Lockdown._next_wave). It opens over TEAR_OPEN from born, stays open until lift (its row lifts then: _step_rows),
@@ -1624,6 +1625,8 @@ const WARD_HOLD := 0.6
 const WARDEN_MAX := 3
 const WARDEN_GAP := 25.0            # at most one new Warden per WARDEN_GAP s
 const MORTAR_MAX := 6
+## Seconds between plays of a cue that a crowd of Mortars or Firebrands would stack into noise (cosmetic, cue_ok).
+const CUE_GAP := {"tele_mortar": 0.4, "tele_firebrand": 0.5}
 const MORTAR_GAP := 3.0             # seconds between a Mortar's volleys (its ai_t)
 const MORTAR_FIRST := 1.0           # a new Mortar's first volley comes this long after it is first on screen
 const ELITE_LIFE := 5.0             # an elite foe's life multiplier (spawn_foe)
@@ -1679,6 +1682,8 @@ var _hunter_packs: Array = []       # each pack's member uids, in the order they
 var _hunter_came := -1.0e9          # t when the newest pack came
 var _mortar_new := {}               # Mortar uid -> true until it has been on screen (its first volley waits for that)
 var _fire_from := {}                # Firebrand uid -> where its charge began
+var _fire_wound := {}               # Firebrand uid -> true while it winds up (ai_s 1): its cue plays once per wind-up
+var _cue_at := {}                   # cue name -> t of its last play (CUE_GAP)
 
 func threat_t() -> float:
 	return THREAT_T_ACT1 if stage == 0 else THREAT_T
@@ -1834,7 +1839,9 @@ func hunter_alert() -> Vector2:
 func _step_threats(dt: float) -> void:
 	if t >= _hunter_next and threat_open("hunter") and not spawner_paused():
 		_hunter_next = t + HUNTER_EVERY
-		if spawn_hunters() > 0: _threat_note("hunter")
+		if spawn_hunters() > 0:
+			_threat_note("hunter")
+			Sfx.play("tele_hunter")
 	if role_uids.is_empty():
 		return
 	_ward_t -= dt
@@ -1849,6 +1856,7 @@ func _step_threats(dt: float) -> void:
 			if j < 0 or j >= sw.n or sw.uid[j] != u:          # gone: forget it (one dying this tick is reaped first)
 				role_uids.remove_at(k)
 				_fire_from.erase(u)
+				_fire_wound.erase(u)
 				_mortar_new.erase(u)
 			k -= 1
 			continue
@@ -1889,10 +1897,24 @@ func _mortar_volley(i: int) -> void:
 		if not on_screen(at): at = pp
 		add_tele(0, at, MORTAR_R, MORTAR_ARM, 0.0, sw.dmg[i] * MORTAR_K, true, false, -1, Color(Content.WARN, 0.55), MORTAR_TAG)
 	_threat_note("volley")
+	if cue_ok("tele_mortar"): Sfx.play_at("tele_mortar", aim)
+
+## True (and the time stamped) when the cue's CUE_GAP has passed since its last play, or when it has no gap.
+func cue_ok(cue: String) -> bool:
+	if not CUE_GAP.has(cue): return true
+	if t - float(_cue_at.get(cue, -1.0e9)) < float(CUE_GAP[cue]): return false
+	_cue_at[cue] = t
+	return true
 
 ## A Firebrand's charge (Swarm.step_move: ai_s 2) runs from where it began to where it ends; then it leaves its line.
 func _firebrand_step(i: int) -> void:
 	var u := sw.uid[i]
+	if sw.ai_s[i] == 1:                                # the wind-up (Swarm.step_move sets it; World only reads it)
+		if not _fire_wound.has(u):
+			_fire_wound[u] = true
+			if on_screen(sw.pos[i]) and cue_ok("tele_firebrand"): Sfx.play_at("tele_firebrand", sw.pos[i])
+	else:
+		_fire_wound.erase(u)
 	if sw.ai_s[i] == 2:
 		if not _fire_from.has(u): _fire_from[u] = sw.pos[i]
 	elif _fire_from.has(u):
@@ -1934,7 +1956,7 @@ func add_seal() -> Tele:
 	z.gap_dir = seal_gap_dir()
 	z.gap_ang = SEAL_GAP
 	_threat_note("seal")
-	Sfx.play("tele_boss")
+	Sfx.play("tele_seal")
 	return z
 
 ## The closing seal's gap direction: a unit vector along the view's long axis (world x in landscape, y in portrait; either sign),
@@ -3237,7 +3259,11 @@ func _step_teles(dt: float) -> void:
 				z.r -= sh
 				z.r2 = maxf(0.0, z.r2 - sh)
 			z.life -= dt
-			if z.slam > 0.0 and z.life <= z.slam: z.r2 = 0.0           # the slam: the whole disc
+			if z.slam > 0.0 and z.life <= z.slam:
+				z.r2 = 0.0                                             # the slam: the whole disc
+				if not z.slam_cued:
+					z.slam_cued = true
+					Sfx.play("tele_seal", 0.7)
 			z.tk -= dt
 			if z.tk <= 0.0:
 				z.tk = z.tick

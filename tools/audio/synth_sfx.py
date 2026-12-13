@@ -272,6 +272,68 @@ def tele_boss():        # a boss winding up: a sharp tritone stab and a rising s
     return wet(stab + scrape * 0.9 + thud, mix=0.15)
 
 
+def tele_mortar():      # a Mortar lobbing a shell: a thin sine falling 4.2 to 2.6 kHz, with a slight vibrato
+    n = N(0.8)
+    t = np.arange(n) / SR
+    f = D.expo(4200, 2600, n) * (1 + 0.012 * np.sin(2 * np.pi * 9.0 * t))
+    s = D.sine(f, n) * D.env(n, 0.004, 0.8, hold=0.25)
+    return wet(s, mix=0.12)
+
+
+def tele_firebrand():   # a Firebrand lighting its charge: a band-passed noise click, then a noise sweep 1.5 to 4 kHz
+    n = N(0.52)
+    click = band_noise(n, 3000, 5000, 41) * D.env(n, 0.0005, 0.04)
+    m = n - N(0.05)
+    sw = D.sweep(D.noise(m, 42), D.expo(1500, 4000, m), "bp", width=0.6, q=3.0)
+    sw = D.filt(sw, "hp", 2300, order=3) * np.linspace(0.2, 1, m) ** 2 * D.env(m, 0.01, 0.4, hold=0.2)
+    y = click * 1.6
+    D.place(y, sw, N(0.05))
+    return wet(y, mix=0.1)
+
+
+def tele_hunter():      # a Hunter pack closing in: a rising two-note saw with a 2.5-4 kHz formant
+    n = N(0.76)
+    t = np.arange(n) / SR
+    f = np.where(t < 0.4, 440.0, 587.33) * (1 + 0.006 * np.sin(2 * np.pi * 6.0 * t))
+    v = D.saw(f, n) + D.saw(f * 1.004, n) * 0.6
+    v = D.filt(v, "bp", 700, 6500)
+    v = D.filt(D.filt(v, "peak", 3200, q=2.5), "peak", 3200, q=2.5)
+    v = D.filt(v, "hp", 1800)
+    gate = np.where(t < 0.4, D.env(n, 0.01, 0.4, hold=0.15), 0.0)
+    gate2 = np.zeros(n)
+    k = N(0.4)
+    gate2[k:] = D.env(n - k, 0.01, 0.55, hold=0.25)
+    return wet(v * (gate + gate2), mix=0.14)
+
+
+def tele_seal():        # a rift seal about to bite: bright inharmonic partials falling 4.5 to 3 kHz over a speeding ratchet
+    n = N(1.08)
+    t = np.arange(n) / SR
+    bend = D.expo(4500, 3000, n) / 4500
+    y = np.zeros(n)
+    for fr, a in [(1.0, 1.0), (1.37, 0.7), (1.93, 0.45), (2.41, 0.3)]:
+        f = 4500 * fr * bend
+        y = y + D.sine(np.minimum(f, 9000), n) * a
+    y = y / 2.4 * D.env(n, 0.005, 1.08, hold=0.8)
+    rate = 6 + 14 * t / 1.08
+    ph = np.cumsum(rate) / SR
+    tick = (ph % 1.0) < 0.2
+    gate = D.filt(tick.astype(float), "lp", 900, order=1)
+    gate = gate / max(gate.max(), 1e-9)
+    clicks = band_noise(n, 2800, 5500, 43) * gate
+    return wet(y * (0.35 + 0.65 * gate) * 0.7 + clicks * 0.5, mix=0.12)
+
+
+def lockdown():         # the ring closing: a 60-120 Hz thump under a 2.5-5 kHz crystal rise
+    n = N(0.88)
+    t = np.arange(n) / SR
+    thump = D.sine(D.expo(120, 60, n), n) * D.env(n, 0.002, 0.28) * 0.9
+    f = D.expo(2500, 5000, n)
+    cr = D.sine(f, n) + D.sine(f * 1.5, n) * 0.5 + D.sine(f * 0.8, n) * 0.4
+    cr = cr * np.clip(t / 0.55, 0, 1) ** 1.5 * D.env(n, 0.02, 0.88, hold=0.6) * 0.5
+    return wet(thump + cr, mix=0.14)
+
+
 def tele_exile():       # a rogue exile winding up: three quick rising ticks (a countdown), then a bright struck ring
     n = N(0.62)
     y = np.zeros(n)
@@ -322,7 +384,8 @@ SOUNDS = {
     "r_hemoarc": (r_hemoarc, -21.0), "r_septic": (r_septic, -21.0), "r_frostbite": (r_frostbite, -21.0),
     "kill_big": (kill_big, -20.0), "kill_elite": (kill_elite, -17.0), "execute": (execute, -16.0), "boss_die": (boss_die, -12.0),
     "pick_currency": (pick_currency, -25.0), "pick_power": (pick_power, -20.0),
-    "tele_boss": (tele_boss, -15.0), "tele_exile": (tele_exile, -16.0), "tele_herald": (tele_herald, -15.0),
+    "tele_boss": (tele_boss, -15.0), "tele_mortar": (tele_mortar, -17.0), "tele_firebrand": (tele_firebrand, -18.0),
+    "tele_hunter": (tele_hunter, -16.0), "tele_seal": (tele_seal, -16.0), "lockdown": (lockdown, -15.0), "tele_exile": (tele_exile, -16.0), "tele_herald": (tele_herald, -15.0),
     "hurt": (None, -18.0),
 }
 
