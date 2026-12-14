@@ -1254,3 +1254,89 @@ A5 82.8 / 109.5 / 127.2 / 140.4 / 141.5 / 232.8 / 125.5. Through Torment II all 
 `run_matrix.sh g5_mx2 4 4` at the starting values (g5_mx was measured at the +0.2 ends), mid, 20 runs a tier: Lockdown timeouts / started
 Normal 3/35, Torment I 10/35 (29%), Torment II 5/34 (15%); wave split w1/w2/w3 (mini-champion alive) Normal 0/0/3 (2), T I 0/2/8 (5), T II 0/1/4 (4).
 Pooled (mid, Normal-Torment II): timeouts 18/104, Lockdown deaths 2/7. Torment I is over 25% and has no lever here (TIME and MINI_HP are closed).
+
+### Release re-measure (Task 18)
+
+Measured on the release tree. Two constants moved in this task, both under R34b (a measure that met in its own task and missed now); see "Rulings" below.
+All boss-fight medians are over won fights only (report.py's). Tags are in `build/balance/` (scratch, not committed):
+
+| tag | command |
+|---|---|
+| r13_mx, r13_mx2 | `run_matrix.sh <tag> 4 4` (mx2 after the two rulings) |
+| r13_f1 | `run_fresh1.sh r13_f1 4 16` |
+| r13_tiers, r13_tiers2 | `run_tiers.sh <tag> 4 8` (tiers2 after the Torment IV ruling) |
+| r13_a5, r13_a5x, r13_a5w | `run_cell.sh r13_a5 4 mid 4 0 16`, `r13_a5x` the same at 32 seeds, `r13_a5w` = `... 16 0` (Warden only) |
+| r13_a5t1, r13_a5t2 | `run_cell.sh <tag> 4 mid 4 1 16`, `... 4 2 16` |
+| r13_n0-r13_n3 | `run_cell.sh r13_n<a> 4 mid <a> 0 16` (Acts I-IV Normal); r13_m1, r13_m3, r13_m3b the same for Acts II and IV at 32 seeds |
+| r13_u0-r13_u4 | `run_cell.sh r13_u<a> 4 mid <a> 2 16` (Torment II, every act; u3b = Act IV after the ruling) |
+| r13_v3-r13_v6 | `run_cell.sh r13_v<t> 4 mid 4 <t> 16` (Act V Torment III-VI at 16 seeds); r13_w4a, r13_w4b are the Torment IV trials |
+
+#### Measures
+
+The 0.12.1 column is the 0.12.1 record where it has one; otherwise the "Baseline (0.12.2 code)" section above (0.12.2 is 0.12.1's gameplay plus the
+rename), marked (0.12.2). "Not met, owner's call pending (R28/R31c/R32d)" marks the measures the owner has not yet ruled on.
+
+| Measure | Target | 0.12.1 / 0.12.2 | 0.13 | Met |
+|---|---|---|---|---|
+| Mid A1 Normal wins | >= 14 of 16 | 15/16 | 16/16 (r13_n0) | yes |
+| Mid A3 Normal wins | about 70% (15/16 allowed) | 14/16 | 16/16 (r13_n2) | no, over; carried (R13/R19/R27c: no cut allowed at 16/16) |
+| Mid A5 Normal wins | 8-10 of 16 (16-20 of 32) | 8/16 (0.12.2) | 13/16 (r13_a5); 24/32 (r13_a5x) | not met, owner's call pending (R28/R31c) |
+| Mid deaths | most after 5:00 | 88% of 8 (0.12.2) | 100% (r13_a5, r13_a5x), 75% of 4 (matrix) | yes |
+| fresh1 wins | 8-10 of 16 | 10/16 | 12/16 (r13_f1) | no, over by 2. Act I got easier, not harder. Its first two minutes are identical: every row's level-up times before 120 s equal g1_f1's (16 of 16) |
+| Kills a run, cell median | <= 13,200 | 7776 (0.12.2) | at most 9098 (matrix), 8701 (single cells) | yes |
+| Berserk, share of mid time | 8-20% | 10.5% (0.12.2) | 10.6% matrix (11.9% r13_a5) | yes |
+| Volleys per Mortar / lines per Firebrand | >= 1 / >= 0.5 | 1.64 / 0.73 (0.12.2) | 1.78 / 1.03 matrix (A5 1.71 / 0.99 r13_a5) | yes |
+| Boss fight, Acts II-V | median >= 45 s | 125.7 (A5, 0.12.2) | at least 53.3 in every cell (see goal 4) | yes |
+| late_bench, sim + view, High / Medium | within +5% of 0.12.2 | | -10.5% / -6.6% (plain); -12.8% / -11.6% (LATE_EDGE=1) | yes |
+| Goals 1, 2: mid A5 Normal on screen, 4:00 to the boss (shrouded included) | median >= 40; <= 20% under 10 | 15; 38% (0.12.2) | 37; 3% (r13_a5, 16); 39; 3% (r13_a5x, 32) | median not met (1 short on 32 seeds; R17 carried), share yes |
+| Goal 1: the same, outside Lockdowns | median >= 40; <= 20% under 10 | 20; 25% (0.12.2) | 41; 2% (16); 44; 2% (32) | yes |
+| Goal 1: unshrouded on screen, same window | reported | 15 (0.12.2) | 19 (16); 21 (32); 22 outside Lockdowns (32) | reported |
+| Goal 2: on screen while a wave runs, mid Acts II-V Normal | median >= 25 | 7 (A5, 0.12.2) | 32 pooled (A2 28, A3 33, A4 31, A5 36; r13_n1-n3, r13_a5) | yes |
+| Goal 2: deaths inside a Lockdown, mid matrix Normal-Torment II | <= 25% (fewer than 12 deaths: at most 3) | 18/22 (82%) | 1/4 (r13_mx2); pooled with r13_a5x 5/12 (42%) | matrix alone yes; pooled no (carried from Tasks 8, 13) |
+| Goal 4: mid Normal boss fight, Acts II-V | median 60-90 s | 95, 62, 162, 155 (the spec's 0.12.1 fights, A2-A5) | A2 55.2 (16; 60.0 on 32), A3 82.2, A4 72.8 (32), A5 67.7 (16; 81.8 on 32) | A2 at the edge: see the ruling; the rest yes |
+| Goal 4: mid Torment II boss fight, every act | median <= 150 s | | A1 39.7, A2 87.2, A3 116.2, A4 93.8, A5 121.4 | yes |
+| Goal 5: mid A5 Torment I wins | 6-7 of 16 | not measured | 11/16 (r13_a5t1) | not met, owner's call pending (R28/R31c) |
+| Goal 5: mid A5 Torment II wins | 4 of 16 | 3/16 (0.12.1) | 11/16 (r13_a5t2) | not met, owner's call pending (R28/R31c) |
+| Goal 5: Torment III-VI, Acts I, III, V | no rise over one run in eight | | A1 and A3 none; A5 on 16 seeds 5, 7, 4, 5 of 16 (none over 2/16); on 8 seeds one flag, T5 1/8 to T6 3/8 | yes on 16 seeds; one 8-seed flag, see the ruling |
+| Goal 6: near-white pixels, late frames | <= 15% | 20-54% before | after r1 5.3-37.8%, after r2 4.1-37.7% | not met, owner's call pending (R32d); see docs/OPTIMIZATION.md |
+| Goal 3: threat icons, colours and sounds | no balance measure | | unit group `faces` | n/a |
+
+Act V on the wins rows: Normal 13/16 and 24/32, Torment I 11/16 and Torment II 11/16 all read above their bands, as at Tasks 13 and 15. Every in-range lever
+is at its end, so these wait for the owner. Mid A5 Normal on 32 seeds (r13_a5x): median foes on screen 39, 3% of samples under 10, 37 inside a Lockdown;
+Lockdown timeouts 18/62.
+
+#### Carried items (R34c)
+
+- R17, the owner's on-screen median for mid A5 Normal from 4:00 to the boss: 37 (r13_a5, 16 seeds; matrix cell 33 on 4 seeds), 39 on 32 seeds
+  (r13_a5x). Earlier tasks read 38-39 against the >= 40 target. Not met, 1 short on 32 seeds. Outside Lockdowns it is 44, so the gap is the
+  Lockdown seconds (37 inside one).
+- Act II's Normal boss fight: 63.9 s at Task 13 (16 seeds, share 1.2); 55.2 s now on the same 16 seeds (r13_n1), 60.0 s on 32 (r13_m1). Same constants:
+  the change is sampling noise (Task 16 stopped drawing the plain damage numbers from 4:00 on, which can shift the unseeded random draws; the won fights
+  range 16 to 139 s in r13_n1). Act II is at its 1.2 ceiling, so there is no lever.
+- Torment I Lockdown timeouts: 29% at Task 15 (10/35); 43% now in the matrix (15/35, r13_mx2; Normal 5/35 = 14%, Torment II 9/34 = 26%); pooled with the A5 cell
+  (matrix Acts I-IV + r13_a5t1) 23/58 = 40%. The bar is 25%, not met. TIME and MINI_HP are closed (Tasks 8, 15). Lockdown timeouts pooled mid Normal-Torment II
+  in the matrix: 29/104 (28%).
+
+#### Rulings (R34b)
+
+Two measures that had met in their own task missed now. Both got one change within the spec's ranges and one re-run.
+
+- **Act IV Normal boss fight.** 79.0 s at Task 13; 53.3 s now (r13_n3, 16 seeds), 56.8 s on 32 (r13_m3). `Bosses.BOSS_LIFE` Act IV share 0.7 to 0.8
+  (168,168 to 192,192; the range is 0.3-1.2): 72.8 s on 32 seeds (r13_m3b), 32/32 wins. Act IV Torment II after it: 93.8 s, 14/16 (r13_u3b), at most 150. The
+  pin in `_boss_tests` now reads 0.8. The shares are 1.0, 1.2, 1.1, 0.8, 0.8.
+- **Act V Torment IV rose over Torment III.** On 16 seeds T3 5/16 and T4 10/16 (r13_v3, r13_v4): a rise of 5/16, over 1/8. `Content.TORMENT_CAMPAIGN[4]` took
+  damage 1.4 to 1.5 (within 0.2, damage first): 11/16 (r13_w4a), no change. Then life 2.6 to 2.8 (within 0.2): 7/16 (r13_w4b). The table stays in order
+  (T4 life 2.8 under T5's 3.2; T4 damage 1.5 equal to T5's, not above). Torment III-VI on 16 seeds, Act V: 5, 7, 4, 5 of 16, no rise over 2/16. The
+  pin in `_rules_tests` now reads hp 2.8 and dmg 1.5 for T4. Acts I and III at T4 stayed 8/8 (r13_tiers2). The 8-seed run still flags A5 T5 1/8 to T6 3/8 (r13_tiers2);
+  T5 is the low point (the 16-seed cells read T5 4/16, T6 5/16), so no constant moved for it.
+
+Act II's boss fight (55.2 s on 16 seeds, 60.0 s on 32) has no ruling: its share is at the 1.2 ceiling and no other constant of this plan sets a fight's length.
+It is reported as at the edge of the band.
+
+#### Rulings from Tasks 6, 8, 13 and 15 (summary)
+
+- Task 6 (goal 1): DMG_LATE_K 2.4, GATHER_IN 52, HOLD 3.0, CHARGE_K 1.2, CHARGE_T 1.75, EDGE_T 240; HOLD 2.5 was checked (R7) and rejected (screen median 39).
+- Task 8 (goal 2): STREAM_T 10, BREACHES [2, 2, 3, 3, 3], WAVES 54/66/78, LOCK_SUPPLY 0.5, MINI_HP 2.0 to 1.0, DMG_LATE_K back to 3.0, CHARGE_T 2.0; the
+  champion steps out first (the owner's call). Lockdown timeouts stayed over 25%, unmet.
+- Task 13 (goal 4): BOSS_LIFE shares 1.0 / 1.2 / 1.1 / 0.7 / 0.8 (0.8 for Act IV from this task); DMG_LATE_K stays 3.0, no cut (A3 already 16/16, R27c).
+- Task 15 (goal 5): TORMENT_CAMPAIGN at its starting values (R31), moved within 0.2 and back, no band moved; Torment I-II unmet and parked.

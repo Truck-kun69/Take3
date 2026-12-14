@@ -474,3 +474,20 @@ a lower Firebrand line alpha; a cap on the hero blast glow.
 late_bench against a9c214e, High, six seeds, three runs a side (`tools/late_compare.py`): median per-seed sim+view delta +1.6%
 (sim -0.3%, view +3.9%); per seed +10.4, +3.9, -4.2, -0.6, +9.8, -22.4. Within noise (at most +5%). Measured before the revert of the
 stack rule, which only removes work.
+
+### Final: late_bench against 0.12.2 (Task 18, release)
+
+Base `0e31078` (0.12.2 game code with LATE_SEED), new = the release tree, `tools/late_compare.py --base <0e31078 checkout> --new <tree> --tier <n>`,
+six seeds (4207, 11, 222, 3333, 44444, 5150), three runs a side, interleaved; the figure is the median per-seed sim + view delta, and within noise
+means at most +5%. Run alone on the machine, after the re-measure.
+
+| Bench | Tier 3 (High) | Tier 2 (Medium) |
+|---|---|---|
+| Plain late_bench (the default supply) | LATECMP tier 3: -10.5% (sim -19.9%, view +2.9%) | LATECMP tier 2: -6.6% (sim -18.0%, view +6.8%) |
+| `--env-new LATE_EDGE=1` (90 shrouded foes on both edges, in tears) | LATECMP tier 3: -12.8% (sim -31.3%, view +13.9%) | LATECMP tier 2: -11.6% (sim -32.6%, view +15.6%) |
+
+Per seed, plain, tier 3: -15.4, -11.6, -10.2, -6.6, -10.8, -6.7 (all seeds under 0). With LATE_EDGE=1, tier 3: -16.3, -15.8, -11.5, -8.1, -14.1, -8.9.
+Both are well inside "within noise (at most +5%)". The view costs more (the tears and threat marks, +3 to +16%), and the sim costs less, since shrouded foes
+neither move nor separate and the late screen holds fewer active foes. The numbers are the same headless build as the Task 6 table, now with every goal in
+(goals 1-6 are all in the tree).
+The real check is still the owner's phone run.

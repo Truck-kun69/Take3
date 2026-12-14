@@ -10877,8 +10877,8 @@ func _rules_tests() -> void:
 	Save.data = Save.defaults()
 	Save.data.options.sound = false
 	# ---- the tables
-	var hp_want := [1.0, 1.35, 1.7, 2.1, 2.6, 3.2, 3.9]
-	var dmg_want := [1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6]
+	var hp_want := [1.0, 1.35, 1.7, 2.1, 2.8, 3.2, 3.9]
+	var dmg_want := [1.0, 1.1, 1.2, 1.3, 1.5, 1.5, 1.6]
 	var tc_ok: bool = Content.TORMENT_CAMPAIGN.size() == 7
 	for n in mini(7, Content.TORMENT_CAMPAIGN.size()):
 		tc_ok = tc_ok and absf(float(Content.TORMENT_CAMPAIGN[n].hp) - hp_want[n]) < 1e-6 and absf(float(Content.TORMENT_CAMPAIGN[n].dmg) - dmg_want[n]) < 1e-6
@@ -11073,10 +11073,10 @@ func _bossturn_tests() -> void:
 	Save.data.options.sound = false
 	# ---- the tables
 	var hps := [1.0, 1.5, 2.2, 3.0, 4.0]
-	var shares := [1.0, 1.2, 1.1, 0.7, 0.8]
+	var shares := [1.0, 1.2, 1.1, 0.8, 0.8]
 	var table_ok := Bosses.BOSS_LIFE.size() == 5
 	for a in 5: table_ok = table_ok and absf(float(Bosses.BOSS_LIFE[a]) - 80080.0 * hps[a] * shares[a]) < 0.5
-	ok(table_ok, "BOSS_LIFE is 80,080 x the act's foe life x [1.0, 1.2, 1.1, 0.7, 0.8] (%s)" % str(Bosses.BOSS_LIFE))
+	ok(table_ok, "BOSS_LIFE is 80,080 x the act's foe life x [1.0, 1.2, 1.1, 0.8, 0.8] (%s)" % str(Bosses.BOSS_LIFE))
 	ok(Bosses.BOSS_TORMENT == [1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.2], "BOSS_TORMENT runs 1.0 to 2.2 (%s)" % str(Bosses.BOSS_TORMENT))
 	# ---- boss life in play
 	var w := _world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1101, "torment": 2})
@@ -11708,6 +11708,7 @@ func _carried13_tests() -> void:
 	ok(mn.state == "pause" and mn.screens.page == "sub" and mn.screens.parent_page == "" and _page_has(mn.screens, "Audio"), "pause route: Back from About shows Options")
 	mn.back()
 	ok(mn.state == "pause" and mn.screens.page == "pause", "pause route: the next Back shows the pause menu")
+	mn._on_act("leave", null)                       # frees the run's world; freeing the scene with it live leaks it at exit
 	mn.free()
 	await get_tree().process_frame
 	await get_tree().process_frame
