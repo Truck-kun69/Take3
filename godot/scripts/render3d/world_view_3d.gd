@@ -408,6 +408,7 @@ func bind(world: World) -> void:
 		fm.set_shader_parameter("glow_col", Content.col(s.acc))
 		fm.set_shader_parameter("status_cols", Content.status_cols(w.colorblind))
 		fm.set_shader_parameter("rim_col", _look.rim)
+		fm.set_shader_parameter("hit_col", hit_col(w.stage))
 		fm.set_shader_parameter("rim_k", float(_look.get("rim_k", RIM_FOE)))     # Act V: its foes drew above the hero
 	prop_mat.set_shader_parameter("glow_col", Content.col(s.acc))
 	prop_mat.set_shader_parameter("tint", Color(0.96, 0.95, 0.93))      # neutral: props keep their own colours
@@ -461,7 +462,7 @@ func bind(world: World) -> void:
 	_hn = 0                       # the old world's height window is stale until the first frame recomposes it
 	_ts_ver = -1
 	_sf_ver = -1
-	_cam_y = ground_y(w.pp)
+	_cam_y = stand_y(w.pp)            # the first snap stands on the ice too (round 6: a hero on Act V's ice began under it)
 	_liquid_kind = lk
 	_foe_unit.resize(Models.FOE_KINDS.size()); _foe_h.resize(Models.FOE_KINDS.size())
 	for k in Models.FOE_KINDS.size():                # act-specific swarm variants (models/foes/<kind>_<stage>)
@@ -952,6 +953,13 @@ func ground_y(p: Vector2) -> float:
 			return lerpf(a, b, fz - iz)
 	if w == null or w.terrain == null or not Quality.on("terrain"): return 0.0
 	return w.terrain.height(p)
+
+## The foe's hit pop tone (foe.gdshader hit_col): the act's accent at 0.7 of its value. The old warm white-pink pop added up to
+## a washed late screen; this one keeps each act's hue (0.13 goal 6).
+static func hit_col(stage: int) -> Color:
+	var c := Content.col(String(Content.STAGES[clampi(stage, 0, Content.STAGES.size() - 1)].acc))
+	c.v *= 0.7
+	return c
 
 ## What a body stands on at p: the ground, or the surface of a frozen liquid over it (ice on water, the obsidian crust on
 ## lava; the void never freezes). Unfrozen shallows keep the wading height, the ground under the liquid. The hero, exiles

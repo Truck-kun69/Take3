@@ -1130,6 +1130,7 @@ func show_options(back: String = "menu") -> void:
 			_toggle(v, "Colour-blind palette & patterns", "colorblind", back)
 			_slider(v, "Screen shake", "shake", 0.0, 1.5, back)
 			_cycle(v, "Damage numbers", "dmg_numbers", ["Off", "Crits & reactions", "All"], back)
+			_toggle(v, "Plain numbers after 4:00", "late_numbers", back)
 			_cycle(v, "Auto-aim", "aim", ["Nearest", "Strongest", "Facing"], back)
 			_cycle(v, "Joystick", "joy_mode", ["Floating", "Fixed"], back)
 			_toggle(v, "Left-handed layout", "left_handed", back)

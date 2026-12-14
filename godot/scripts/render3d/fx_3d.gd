@@ -53,6 +53,7 @@ var bolt_mesh: ImmediateMesh
 var bolt_mat: ShaderMaterial
 var decal_mat: ShaderMaterial
 var decal_top_mat: ShaderMaterial      # hostile zones: decal_top.gdshader, over bodies and props
+var decal_dark_mat: ShaderMaterial     # the hero ring's dark outline: decal_dark.gdshader (blend_sub), just before the ring
 var decals: Array[MeshInstance3D] = []
 var _decal_used := 0
 var _decal_gap := PackedFloat32Array()      # per pool slot: the gap and calm uniforms last set (set only when they change)
@@ -174,6 +175,8 @@ void fragment() {
 	# (mean 21-22 dE00, the silhouette washed pink); drawn after it, 36-58% (mean 11-16). Still under enemy shots (100).
 	# Priority 2: Berserk's edge (EDGE_PRIORITY 1) draws under it.
 	decal_top_mat.render_priority = EDGE_PRIORITY + 1
+	decal_dark_mat = _shader("res://shaders/3d/decal_dark.gdshader")
+	decal_dark_mat.render_priority = EDGE_PRIORITY + 1      # the same layer as the ring, ahead of it by instance order
 	# 9 x 9 quads: the shaders drape every vertex onto the terrain (16-unit height cells), so a telegraph or
 	# a crater bends over a hill instead of cutting through it between its four corners
 	var plane := PlaneMesh.new()
@@ -303,6 +306,7 @@ func step(dt: float) -> void:
 	(beam_mm.material_override as ShaderMaterial).set_shader_parameter("time", time)
 	decal_mat.set_shader_parameter("time", time)
 	decal_top_mat.set_shader_parameter("time", time)
+	decal_dark_mat.set_shader_parameter("time", time)
 	var prof := view != null and view.profile
 	var t := Time.get_ticks_usec()
 	_consume_feed()
@@ -559,7 +563,7 @@ func _projectiles(gn: int) -> int:
 		var v := Vector3(p.vel.x, 0, p.vel.y)
 		var d := v.normalized() if v.length() > 0.01 else Vector3.RIGHT
 		var at := p.pos if p.prev == Vector2.INF else view.lerp_pos(p.prev, p.pos)     # between the last two ticks
-		var pos := Vector3(at.x, view.ground_y(at) + 16.0, at.y)      # trails below are offset from this
+		var pos := Vector3(at.x, view.stand_y(at) + 16.0, at.y)      # trails below are offset from this
 		var b := Basis(d * p.r * 3.4, Vector3.UP * p.r * 1.3, d.cross(Vector3.UP) * p.r * 1.3)
 		_wb(pn * 20, b, pos, p.col, Color(4.0, 0.0, 0.0, 0.0))
 		pn += 1
@@ -622,7 +626,7 @@ func _gems(dt: float) -> void:
 		var big := w.gem_val[i] >= 4.0
 		var s := 9.0 if big else 6.0
 		var b := Basis(Vector3.UP, time * 2.5 + i).scaled(Vector3(s, s * 1.6, s))
-		var p := Vector3(g.x, view.ground_y(g) + 10.0 + sin(time * 4.0 + i) * 2.5, g.y)
+		var p := Vector3(g.x, view.stand_y(g) + 10.0 + sin(time * 4.0 + i) * 2.5, g.y)
 		var c := GEM_BIG if big else gc
 		var o := n * 20
 		_gemb[o] = b.x.x; _gemb[o + 1] = b.y.x; _gemb[o + 2] = b.z.x; _gemb[o + 3] = p.x
@@ -645,7 +649,7 @@ func _blades() -> void:
 		var d := Vector3(tang.x, 0, tang.y)
 		var s := 22.0 if cyc else 15.0
 		var b := Basis(d * s, Vector3.UP * s, d.cross(Vector3.UP) * s)
-		mm.set_instance_transform(k, Transform3D(b, Vector3(bp.x, view.ground_y(bp) + 14.0, bp.y)))
+		mm.set_instance_transform(k, Transform3D(b, Vector3(bp.x, view.stand_y(bp) + 14.0, bp.y)))
 		mm.set_instance_color(k, Color(0.95, 0.85, 0.55))
 		mm.set_instance_custom_data(k, Color(1.5 if cyc else 0.6, 0.0, 0.9, 0.0))
 	mm.visible_instance_count = n
@@ -888,7 +892,7 @@ func _lightning() -> void:
 ## top: a hostile zone, drawn over the bodies and props standing in it (decal_top_mat), not under them.
 ## gap: a ring's gap, half-angle in radians around the basis' x axis (0 none); calm: 1 holds its pulse steady.
 func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, y: float = 0.6, top: bool = false,
-		gap: float = 0.0, calm: float = 0.0) -> void:
+		gap: float = 0.0, calm: float = 0.0, dark: bool = false) -> void:
 	if _decal_used >= DECAL_POOL: return
 	var slot := _decal_used
 	var d := decals[slot]
@@ -896,7 +900,7 @@ func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: flo
 	Diag.first("decal kind %d" % int(kind))
 	d.visible = true
 	d.transform = Transform3D(xform_basis, Vector3(pos.x, y, pos.y))
-	d.material_override = decal_top_mat if top else decal_mat
+	d.material_override = decal_dark_mat if dark else (decal_top_mat if top else decal_mat)
 	if _headless: return                 # the dummy renderer keeps no materials: setting their instance uniforms only logs errors
 	d.set_instance_shader_parameter("col", col)
 	d.set_instance_shader_parameter("kind", kind)
@@ -910,8 +914,8 @@ func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: flo
 		_decal_calm[slot] = calm
 		d.set_instance_shader_parameter("calm", calm)
 
-func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, top: bool = false) -> void:
-	_decal(pos, Basis().scaled(Vector3(r, 1, r)), kind, col, prog, inner, hatch, 0.6, top)
+func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, top: bool = false, dark: bool = false) -> void:
+	_decal(pos, Basis().scaled(Vector3(r, 1, r)), kind, col, prog, inner, hatch, 0.6, top, 0.0, 0.0, dark)
 
 ## The hero's ring: in a pack of sixty foes (tests/combat_shot.tscn, Act I) the hero could not be told from the swarm,
 ## and the x-ray silhouette only shows where props hide them. A ring in the hero's colour and a faint pool under it.
@@ -919,6 +923,11 @@ func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner
 ## depth-tested, the pack hid 43-79% of it in 7 frozen fights; on top 89-97% shows and 0-2% of the hero is repainted.
 ## The pool stays under the bodies (on top it washed the hero's colour over the foes beside it).
 const HERO_RING_R := 34.0
+const TELE_STACK := 1.5                    # the strength the hostile discs share between them (one is drawn at full strength)
+const TELE_STACK_MIN := 0.3
+## The alpha factor of each of n hostile telegraph discs: 1 for one disc, then TELE_STACK / n, at least TELE_STACK_MIN.
+static func tele_stack_k(n: int) -> float:
+	return 1.0 if n <= 1 else maxf(TELE_STACK_MIN, TELE_STACK / float(n))
 func _decals() -> void:
 	_decal_used = 0
 	if not w.over and w.hp > 0.0:
@@ -928,14 +937,25 @@ func _decals() -> void:
 		# the breach ring's (4.4); the soft pool under it keeps the hero's own colour
 		var rc := hc.lerp(Color.WHITE, 0.5)
 		if w.inv_t > 0.0 and w.roll_t <= 0.0: rc = hc.lerp(Color.WHITE, 0.85)    # i-frames: the ring near-white, the hero stays drawn
+		# a dark, low-alpha band just outside and inside the bright one, drawn first: on pale ice (0.13 goal 6) the light ring alone
+		# lost the hero's place. It subtracts (decal_dark_mat): the decals add, and a dark colour added nothing
+		_circle(w.pp, HERO_RING_R * 1.12, 1, Color(0.5, 0.5, 0.5, 0.4), 1.0, 0.72 / 1.12, false, true, true)
 		_circle(w.pp, HERO_RING_R, 1, Color(rc.r, rc.g, rc.b, 0.85), 1.0, 0.8, false, true)
 	if w.arena_r > 0.0:
 		_circle(Vector2.ZERO, w.arena_r + 20.0, 1, Color(0.75, 0.5, 1.0, 0.8), 1.0, w.arena_r / (w.arena_r + 20.0))
 	var calm := 1.0 if bool(Save.opt("reduce_flash")) else 0.0
+	# the hostile discs add (blend_add): four Mortar circles on the hero, or a Lockdown's volleys, summed to near-white over the
+	# centre of the screen (0.13 goal 6: 18% of the centre in a four-Mortar still, 20-33% in Act V frames). Past one,
+	# each is dimmed so that their sum stops growing; the edge ring and the hatching stay readable
+	var disc_n := 0
+	for z in w.teles:
+		if z.shape == 0 and z.hostile and z.col.a > 0.01: disc_n += 1
+	var disc_k := tele_stack_k(disc_n)
 	for z in w.teles:
 		if z.col.a <= 0.01: continue
 		var prog := 1.0 - clampf(z.arm / z.arm_max, 0.0, 1.0) if z.arm > 0.0 else 1.0
 		var c := Color(z.col.r, z.col.g, z.col.b, minf(1.0, z.col.a + 0.3))
+		if z.shape == 0 and z.hostile: c.a *= disc_k
 		match z.shape:
 			0:
 				# hatched for everyone, not only in the colour-blind mode: a hostile zone and your own ground can share a

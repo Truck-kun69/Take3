@@ -199,7 +199,7 @@ func puff(p: Vector3, v: Vector3, c: Color, life: float, size: float, glow: floa
 
 func _footsteps() -> void:
 	var s := signf(sin(w.walk_ph))
-	var gy := view.ground_y(w.pp)
+	var gy := view.stand_y(w.pp)
 	if w.mv > 0.3 and s != _last_step_sign and w.roll_t <= 0.0:
 		var side := Vector2(-w.face.y, w.face.x) * 5.0 * s
 		var dust := (WorldView3D.STAGE_LOOK[w.stage].fog as Color).lightened(0.35)

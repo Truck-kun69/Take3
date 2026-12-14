@@ -25,7 +25,7 @@ void fragment() {
 	float shore = smoothstep(0.0, 18.0, depth);
 	vec2 st = tstate(p);
 	float kind = terrain_l.y;
-	vec3 col; float a; float rough = 0.08; vec3 em = vec3(0.0); float metal = 0.0;
+	vec3 col; float a; float spec = 0.6; float rough = 0.08; vec3 em = vec3(0.0); float metal = 0.0;
 	// ripples: two scrolling noise layers perturb the normal
 	// (shared noise texture: three lookups cover the ripples, glint and foam that were five value noises)
 	vec4 w1 = texture(g_noise, p / 110.0 + vec2(time * 0.083, time * 0.048));
@@ -44,17 +44,22 @@ void fragment() {
 		col += vec3(0.13, 0.18, 0.22) * (0.25 + fres) + vec3(0.6, 0.7, 0.75) * glint * 0.5;   // (Act V pass: 0.22/0.35 read as ice)
 		float foam = smoothstep(4.0, 0.0, depth) * smoothstep(0.42, 0.66, w3.a);
 		col += vec3(0.55, 0.6, 0.6) * foam * 0.8;
-		if (st.r > 0.01) {                       // ice sheet: pale, cracked, opaque, rough
+		if (st.r > 0.01) {                       // ice sheet: darker, soft-edged, cracked, opaque, rough
+			// 0.13 goal 6: the ice read near-white on High (L* 80+ over a third of the screen round the hero). Darker blue-grey
+			// (aim L* 55-60 once lit), less frost, fainter crack glow, and a ragged soft edge: a two-octave world-space noise
+			// warps where the sheet ends, over a feather of about 13 units (the state texture ramps over one 16-unit cell)
 			float crack = smoothstep(0.035, 0.0, abs(vn(p / 18.0) - 0.5)) + smoothstep(0.03, 0.0, abs(vn(p / 7.0 + 3.0) - 0.5)) * 0.5;
-			float k = smoothstep(0.05, 0.6, st.r);
-			vec3 ice = mix(vec3(0.36, 0.52, 0.62), vec3(0.62, 0.78, 0.86), vn(p / 40.0)) * (1.0 - crack * 0.5);
-			ice = mix(ice, vec3(0.75, 0.88, 0.95), smoothstep(0.55, 0.85, vn(p / 13.0)) * 0.35);   // frosted patches
+			float warp = (vn(p / 34.0) * 0.65 + vn(p / 13.0) * 0.35 - 0.5) * 0.5;
+			float k = smoothstep(0.05, 0.85, st.r + warp) * smoothstep(0.0, 0.08, st.r);
+			vec3 ice = mix(vec3(0.24, 0.34, 0.42), vec3(0.40, 0.52, 0.60), vn(p / 40.0)) * 0.55 * (1.0 - crack * 0.5);   // x0.55: lit in Act V's sun the plain values measured L* 76
+			ice = mix(ice, vec3(0.75, 0.88, 0.95), smoothstep(0.55, 0.85, vn(p / 13.0)) * 0.15);   // frosted patches
 			col = mix(col, ice, k);
 			a = mix(a, 0.95, k);
 			float st_r = k;
 			rough = mix(rough, 0.3, st_r);
+			spec = mix(spec, 0.25, st_r);
 			n = mix(n, vec3(0.0, 1.0, 0.0), st_r);
-			em += vec3(0.3, 0.55, 0.7) * crack * st_r * 0.5;
+			em += vec3(0.3, 0.55, 0.7) * crack * st_r * 0.125;
 		}
 		if (st.g > 0.01) {                       // electrified: bright crackling filaments
 			float arc = smoothstep(0.05, 0.0, abs(vn(p / 9.0 + time * 6.0) - 0.5)) + smoothstep(0.04, 0.0, abs(vn(p / 4.0 - time * 9.0) - 0.5)) * 0.6;
@@ -87,7 +92,7 @@ void fragment() {
 	ALPHA = a * clamp(depth + 1.0, 0.0, 1.0);
 	ROUGHNESS = rough;
 	METALLIC = metal;
-	SPECULAR = 0.6;
+	SPECULAR = spec;
 	EMISSION = em;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }

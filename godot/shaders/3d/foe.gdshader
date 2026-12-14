@@ -17,6 +17,7 @@ uniform vec3 glow_col : source_color = vec3(0.5, 0.85, 1.0);
 uniform vec3 status_cols[7] : source_color;
 // the act's Fresnel rim (WorldView3D STAGE_LOOK.rim): moonlight, neutral, frost-cyan, neutral, teal
 uniform vec3 rim_col : source_color = vec3(0.0);
+uniform vec3 hit_col : source_color = vec3(0.6, 0.45, 0.35);   // the hit pop's tone (WorldView3D.hit_col, per act)
 uniform float rim_k = 0.0;
 // noise scale in model units (WorldView3D.bind, per kind): 2.2 for the 2-unit procedural meshes; the textured ones are
 // modelled 26-42 units tall, where 2.2 tiled g_noise ~20x per foe, its mips averaged to 0.5 and the ember crust's
@@ -105,8 +106,8 @@ void vertex() {
 		// so the skin noise stays on the body; feet at y 0, so the body squats onto them
 		if (INSTANCE_CUSTOM.z < 6.5) {
 			float hf = INSTANCE_CUSTOM.y;
-			VERTEX.xz *= 1.0 + hf * 1.5;
-			VERTEX.y *= 1.0 - hf * 1.2;
+			VERTEX.xz *= 1.0 + hf * 0.75;      // half of 0.12's squash (1.5 and 1.2): it filled the screen with foe-coloured blobs late
+			VERTEX.y *= 1.0 - hf * 0.6;
 		}
 	} else if (INSTANCE_CUSTOM.z < 6.5) {                           // corpses (7) are not animated
 		float ph = INSTANCE_CUSTOM.x;
@@ -134,9 +135,9 @@ void vertex() {
 			v.y += abs(sin(ph)) * 0.09;
 			v.x += v.y * 0.07;
 		}
-		v.xz *= 1.0 + flash * 2.6;
-		v.y *= 1.0 - flash * 2.2;
-		v.x -= flash * 3.0;
+		v.xz *= 1.0 + flash * 1.3;         // half of 0.12's squash (2.6, 2.2 and 3.0)
+		v.y *= 1.0 - flash * 1.1;
+		v.x -= flash * 1.5;
 		VERTEX = v;
 	}
 	if (INSTANCE_CUSTOM.z > 6.5) {
@@ -240,7 +241,9 @@ void fragment() {
 	// 0.55: the pack a Warden or an Emberwitch hits non-stop (20-38 of 65-70 foes mid-pop in a frozen fight) sat at
 	// L* 82-87, C* 11-20 round the hero (38-62 / 29-59 without the pop), the hero 11.6 dE00 from it; at 0.25 L* 67,
 	// C* 20, 16.8 dE00, and 97% / 72% of a struck foe's pixels still change at the peak / four frames on (98 / 85)
-	em += vec3(0.95, 0.72, 0.6) * fl * fl * 0.25;
+	// 0.13: the act's accent at 0.7 of its value (WorldView3D.hit_col), at 0.6 of the strength: 0.25 -> 0.15. The warm white pop
+	// added up to a washed screen when dozens of foes were hit at once late in Act V
+	em += hit_col * fl * fl * 0.15;
 	if (corpse) {
 		// crumble from the edges, glowing at the burn line, then gone
 		base *= 0.4 * (1.0 - 0.6 * v_custom.y);

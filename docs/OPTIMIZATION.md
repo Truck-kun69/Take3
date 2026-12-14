@@ -436,3 +436,36 @@ Singles landing as rows add a tear a single. `LATE_EDGE_ROW=<n>` (late_bench hea
 | `LATE_EDGE_ROW=5`, the real count (85 foes, about 18 tears; `tears` 0.84 ms) | LATECMP tier 3: -4.0% (sim -12.3%, view +13.1%) | LATECMP tier 2: +0.4% (sim -10.0%, view +18.4%) |
 
 Rows of one are about 2.5 times the real tear count and are over; the real count is within +5%, so the strips are not changed.
+
+### Goal 6: the late screen is not washed white (Task 16)
+
+Captures: `godot/tests/timeline_shot.tscn` (Act V, Emberwitch, seed 4207, mid profile at Normal, the bot playing, 2340x1080, High,
+xvfb Mobile) and `late_bench.tscn -- 3 <png>`; the figure is the share of pixels with CIE L* >= 80 within 400 px of (1170, 540)
+(`tools/art/near_white.py`; it reproduces review6's table on review6's frames). Before = a9c214e, after = this commit. The run is not
+repeatable frame for frame (the bot's pace differs run to run: the 8:02 boss frame measured 38.6% in one before run and 20.4% in another).
+
+| Frame | Before | After |
+|---|---|---|
+| 4:40 | 25.8 | 10.2 |
+| 5:20 | 19.8 | 21.2 |
+| 6:00 | 24.2 | 17.0 |
+| 6:40 | 54.2 | 21.7 |
+| 7:10 | 46.6 | 18.5 |
+| 7:50 | 50.4 | 16.2 |
+| boss arrives | 38.6 | 18.1 |
+| boss half life | 37.4 | 7.0 |
+| late_bench High | 26.7 | 18.9 |
+
+What changed: the ice (water.gdshader) is darker, soft-edged and less specular (median L* of the ice pixels 82-98 before, 55-59 after),
+hit pops take the act's accent (`WorldView3D.hit_col`) at 0.15, the squash is halved, the hero ring has a dark outline (a subtracting
+decal, `decal_dark.gdshader`), the full-screen flash takes the hero's colour at most 0.35 opaque, hostile telegraph discs share their
+strength when stacked (`FX3D.tele_stack_k`), and plain damage numbers stay hidden from 4:00 unless Options > "Plain numbers after
+4:00" is on. The brief's ice albedo (0.24-0.42 to 0.40-0.60) measured L* 76 lit in Act V's sun (water probe, ice only); it is scaled by
+0.55 here (L* 58) and the ice's specular drops from 0.6 to 0.25. 
+
+Seven of the nine frames are still over 15%. What is left is not ice, hit pops or text: the additive effects stacked round the
+hero (Mortar and Firebrand fills and lines, the hero's own blast, boss rings). A four-Mortar still read 18.6% before the stacked-disc
+rule and 11.1% after.
+
+late_bench against a9c214e, High, six seeds, three runs a side (`tools/late_compare.py`): median per-seed sim+view delta +1.6%
+(sim -0.3%, view +3.9%); per seed +10.4, +3.9, -4.2, -0.6, +9.8, -22.4. Within noise (at most +5%).

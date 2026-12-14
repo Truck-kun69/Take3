@@ -74,6 +74,7 @@ func _ready() -> void:
 		_faces_tests()
 		_bossturn_tests()
 		_rules_tests()
+		_white_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -86,6 +87,8 @@ func _ready() -> void:
 		_bossturn_tests()
 	elif "rules" in args:
 		_rules_tests()
+	elif "white" in args:
+		_white_tests()
 	elif "faces" in args:
 		_faces_tests()
 	elif "intensity" in args:
@@ -8418,13 +8421,15 @@ func _look_vfx_tests() -> void:
 	fx._decals()
 	var top := 0
 	var under := 0
+	var dark := 0
 	for d in fx.decals:
 		if not d.visible: continue
-		if d.material_override == fx.decal_top_mat: top += 1
+		if d.material_override == fx.decal_dark_mat: dark += 1
+		elif d.material_override == fx.decal_top_mat: top += 1
 		elif d.material_override == fx.decal_mat: under += 1
-	ok(top == 3 and under >= 1 and fx.decals[1].material_override == fx.decal_top_mat and fx.decals[0].material_override == fx.decal_mat
+	ok(top == 3 and dark == 1 and under >= 1 and fx.decals[2].material_override == fx.decal_top_mat and fx.decals[1].material_override == fx.decal_dark_mat and fx.decals[0].material_override == fx.decal_mat
 		and (fx.decal_top_mat.shader.code.contains("depth_test_disabled")) and not fx.decal_mat.shader.code.contains("depth_test_disabled"),
-		"hostile telegraphs and the hero's ring drawn over the bodies standing in them (%d), the hero's pool under them (%d)" % [top, under])
+		"hostile telegraphs and the hero's ring drawn over the bodies standing in them (%d), its dark outline (%d, subtracting) just before it, the hero's pool under them (%d)" % [top, dark, under])
 	ok(fx.decal_top_mat.shader.code.contains("stencil_mode read, compare_not_equal, %d;" % HeroRig.XRAY_REF),
 		"the top layer skips the hero (stencil %d): a slam on the hero repainted 84-97%% of its pixels" % HeroRig.XRAY_REF)
 	ok(fx.decal_top_mat.render_priority > 0 and fx.decal_top_mat.render_priority < (fx.esh_mm.material_override as ShaderMaterial).render_priority,
@@ -8433,7 +8438,7 @@ func _look_vfx_tests() -> void:
 	var vat_at := fsh.find("if (has_vat) {")
 	var proc_at := fsh.find("} else if (INSTANCE_CUSTOM.z < 6.5)")
 	var sq := fsh.find("VERTEX.xz *= 1.0 + hf")
-	ok(vat_at >= 0 and sq > vat_at and sq < proc_at and fsh.contains("fl * fl * 0.25;"), "animated foes squash on a hit; the hit pop eases in squares")
+	ok(vat_at >= 0 and sq > vat_at and sq < proc_at and fsh.contains("fl * fl * 0.15;"), "animated foes squash on a hit; the hit pop eases in squares")
 	var shown := 0
 	w.inv_t = 0.5
 	w.roll_t = 0.0
@@ -10783,6 +10788,89 @@ func _de00(a: Color, b: Color) -> float:
 
 ## 0.13 goal 4: a campaign boss takes its life from a table (gentler than the foes' Torment), and the play log records each
 ## won act's phone minutes. The atlas, the Rift Guardian and the Herald keep their own life.
+## 0.13 goal 6: the late screen is not washed white. Act-tinted hit pops, a hero-coloured HUD flash, and the heights that
+## stand on ice (M1, the camera's first snap) as 0.12.1's stand_y tests build them.
+func _white_tests() -> void:
+	print("== white: hit_col, flash_color, standing on ice")
+	for st in Content.STAGES.size():
+		var acc := Content.col(String(Content.STAGES[st].acc))
+		var hc := WorldView3D.hit_col(st)
+		ok(absf(hc.v - acc.v * 0.7) <= 0.01 and absf(hc.s - acc.s) <= 0.01 and (acc.s < 0.05 or absf(hc.h - acc.h) <= 0.01),
+			"hit_col of stage %d is the accent at 0.7 of its value, same hue (%s from %s)" % [st, str(hc), str(acc)])
+	for h in Content.HEROES.size():
+		var hcol := Content.col(String(Content.HEROES[h].col))
+		var worst := 0.0
+		var worst_calm := 0.0
+		var rgb_ok := true
+		for k in 101:
+			var fl := k * 0.1
+			var c := Hud.flash_color(h, fl, false)
+			var cr := Hud.flash_color(h, fl, true)
+			rgb_ok = rgb_ok and absf(c.r - hcol.r) < 0.004 and absf(c.g - hcol.g) < 0.004 and absf(c.b - hcol.b) < 0.004
+			worst = maxf(worst, c.a)
+			worst_calm = maxf(worst_calm, cr.a)
+		ok(rgb_ok, "the flash of hero %d is that hero's colour" % h)
+		ok(worst <= 0.35 + 0.0001 and worst > 0.3, "its alpha stops at 0.35 for fl in 0..10 (%.3f)" % worst)
+		ok(worst_calm <= 0.105 + 0.0001, "and at 0.105 with reduce flashing (%.3f)" % worst_calm)
+	ok(Hud.flash_color(0, 0.0, false).a == 0.0, "no flash, no alpha")
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4207})
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w.weapons.clear()
+	var T := w.terrain
+	var deep := Vector2.INF
+	var best := 1 << 30
+	for cy in range(-60, 61):
+		for cx in range(-60, 61):
+			var p := (Vector2(cx, cy) + Vector2(0.5, 0.5)) * Terrain.CELL
+			if T.cell_type(cx, cy) == Terrain.DEEP and T.height(p) < T.level - 1.0 and cx * cx + cy * cy < best:
+				best = cx * cx + cy * cy
+				deep = p
+	ok(deep != Vector2.INF, "Act V has a deep cell near the start")
+	if deep == Vector2.INF: return
+	T.freeze(deep, 40.0, 30.0)
+	w.pp = deep
+	w.prev_pp = deep
+	var v := WorldView3D.new()
+	add_child(v)
+	v.bind(w)
+	ok(T.is_frozen(deep) and absf(v._cam_y - v.stand_y(w.pp)) < 0.001 and absf(v._cam_y - T.level) < 0.001,
+		"the camera's first snap is stand_y: the ice surface, not the lake bed (%.2f, level %.2f)" % [v._cam_y, T.level])
+	v._process(1.0 / 60.0)
+	w.add_gem(deep, 1.0)
+	w.add_gem(deep + Vector2(6, 0), 5.0)
+	v.fx._gems(1.0 / 60.0)
+	var gm := v.fx.gem_mm.multimesh
+	ok(gm.visible_instance_count >= 2, "gems are drawn (%d)" % gm.visible_instance_count)
+	var low := 1e9
+	for i in gm.visible_instance_count: low = minf(low, gm.get_instance_transform(i).origin.y)
+	ok(low >= T.level, "a gem on a frozen deep cell is drawn at the ice or higher (%.2f, level %.2f)" % [low, T.level])
+	v.queue_free()
+	# Step 7's fallback: plain (tier 0) numbers stay hidden from 4:00 unless the option is on; crits and reaction names show
+	var keep_opts: Dictionary = Save.data.options.duplicate()
+	Save.data.options.erase("late_numbers")
+	Save.data.options["dmg_numbers"] = 2
+	ok(Save.opt("late_numbers") == false and Save.DEFAULT_OPTIONS.has("late_numbers"), "late_numbers defaults to off (a saved profile without it too)")
+	var wt := _world({"mode": "campaign", "stage": 4, "hero": 0, "seed": 4207})
+	wt.texts.clear()
+	wt.t = 100.0
+	wt._text(Vector2.ZERO, 5.0, Color.WHITE, 0, -1)
+	ok(wt.texts.size() == 1, "a plain number shows before 4:00")
+	wt.texts.clear()
+	wt.t = 241.0
+	wt._text(Vector2.ZERO, 5.0, Color.WHITE, 0, -1)
+	wt._text(Vector2.ZERO, 5.0, Color.WHITE, 4, -1)
+	ok(wt.texts.size() == 1 and int(wt.texts[0].tier) == 4, "from 4:00 a plain number is hidden (a damage-over-time tick still shows)")
+	wt._text(Vector2.ZERO, 50.0, Color.WHITE, 1, -1)
+	ok(wt.texts.size() == 2, "and a crit shows")
+	Save.set_opt("late_numbers", true)
+	wt.texts.clear()
+	wt._text(Vector2.ZERO, 5.0, Color.WHITE, 0, -1)
+	ok(wt.texts.size() == 1, "turned on, the plain number shows after 4:00 again")
+	Save.data.options = keep_opts
+	# the hostile discs share their strength: one at full, four at 1.5 / 4 each, never below the floor
+	ok(FX3D.tele_stack_k(0) == 1.0 and FX3D.tele_stack_k(1) == 1.0 and absf(FX3D.tele_stack_k(4) - 0.375) < 0.001 and FX3D.tele_stack_k(40) == FX3D.TELE_STACK_MIN,
+		"the stacked-disc factor: 1 for one, 1.5/n for n, floor %.2f" % FX3D.TELE_STACK_MIN)
+
 func _rules_tests() -> void:
 	print("== 0.13: Torment flattens for the campaign and each tier adds a rule")
 	var keep: Dictionary = Save.data

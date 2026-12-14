@@ -3791,9 +3791,12 @@ func _burst(at: Vector2, col: Color, n: int, spd: float) -> void:
 ## past ~12 the numbers overlap into an unreadable cloud that hides the hero and the telegraphs.
 const MAX_TEXTS := 12
 const REACT_LABEL_NEAR := 160.0
+const LATE_NUMBERS_T := 240.0                # from 4:00 the plain numbers stay hidden unless Options > Plain damage numbers late is on
 func _text(at: Vector2, v: float, col: Color, tier: int, u: int, label: String = "") -> void:
 	var opt := int(Save.opt("dmg_numbers"))
 	if opt == 0 or (opt == 1 and tier != 1 and tier != 3):
+		return
+	if tier == 0 and t >= LATE_NUMBERS_T and not bool(Save.opt("late_numbers")):
 		return
 	if u >= 0 and _agg.has(u):                   # merge hits on one foe within 0.12s into one number
 		var e: Dictionary = _agg[u]

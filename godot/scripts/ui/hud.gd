@@ -50,6 +50,12 @@ const LOW_PULSE_SCALE := 0.07        # its scale swing at the lowest life
 var _cache := {}
 
 ## How low life is: 0 at or above LOW_LIFE, rising to 1 at no life. Drives the vignette and the life globe's pulse.
+## The full-screen flash (a hit, a level, an ult): the hero's own colour, at most 0.35 opaque (0.105 with Reduce flashing).
+## It was white up to 0.6 and washed the late screen (0.13 goal 6).
+static func flash_color(hero: int, fl: float, reduce: bool) -> Color:
+	var c := Content.col(String(Content.HEROES[clampi(hero, 0, Content.HEROES.size() - 1)].col))
+	return Color(c.r, c.g, c.b, clampf(fl * 1.6, 0.0, 0.35) * (0.3 if reduce else 1.0))
+
 static func low_life_amount(life_frac: float) -> float:
 	return clampf((LOW_LIFE - life_frac) / LOW_LIFE, 0.0, 1.0)
 
@@ -424,8 +430,7 @@ func _process(dt: float) -> void:
 		fps_lbl.text = "%d fps  %.1f ms  %d foes  sim %.1f  view %.1f\n%d draws  %dk tris  %s  3D %d%%" % [Engine.get_frames_per_second(), _frame_ms, w.sw.n, w.step_us / 1000.0, Diag.view_us / 1000.0,
 			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1000.0),
 			"GPU crowd" if w.crowd != null and w.crowd.ready else "CPU crowd", int(get_viewport().scaling_3d_scale * 100.0)]
-	var fl := w.flash * (0.3 if Save.opt("reduce_flash") else 1.0)
-	flash_rect.color = Color(1, 1, 1, clampf(fl * 1.6, 0, 0.6))
+	flash_rect.color = flash_color(w.hero, w.flash, bool(Save.opt("reduce_flash")))
 	var low := low_life_amount(w.hp / w.max_hp) * (0.7 + 0.3 * sin(Time.get_ticks_msec() * 0.008))
 	(vignette.material as ShaderMaterial).set_shader_parameter("k", low)
 	# the custom-drawn layer (off-screen markers, lantern, hoard and prophecy lines) redraws at 20 Hz:

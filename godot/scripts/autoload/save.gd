@@ -13,6 +13,7 @@ var _t := 0.0
 
 const DEFAULT_OPTIONS := {
 	"sound": true, "volume": 0.8, "voice_volume": 1.0, "shake": 1.0, "dmg_numbers": 2,   # 0 off, 1 crits/reactions only, 2 all
+	"late_numbers": false,                         # 0.13 goal 6: plain damage numbers (tier 0) from 4:00 on; off by default, they washed the late screen
 	"colorblind": false, "reduce_flash": false, "haptics": true, "aim": 0,   # 0 nearest, 1 strongest, 2 facing
 	"joy_mode": 0, "left_handed": false, "auto_equip": true, "loot_filter": 0,   # 0 all, 1 hide normal, 2 rare+
 	"show_fps": false, "quality": 1, "gfx": 0, "gpu_crowd": 0, "ambient": true, "sfx_safe": false, "frame_cap": 0, "gfx_off": [], "ui_scale": 1.0, "force_touch_ui": false, "renderer": 0, "render_scale": 0,
