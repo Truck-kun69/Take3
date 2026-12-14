@@ -173,10 +173,10 @@ void fragment() {
 	# after the hero's x-ray pass (priority 0), whose stencil write is what the layer skips: at equal priority the order
 	# went by depth, and a slam repainted 96-98% of the x-ray silhouette of a Warden in the Act V pack or behind its boss
 	# (mean 21-22 dE00, the silhouette washed pink); drawn after it, 36-58% (mean 11-16). Still under enemy shots (100).
-	# Priority 2: Berserk's edge (EDGE_PRIORITY 1) draws under it.
-	decal_top_mat.render_priority = EDGE_PRIORITY + 1
+	# Priority 3: Berserk's edge (EDGE_PRIORITY 1) and the hero ring's dark outline (2) draw under it.
+	decal_top_mat.render_priority = EDGE_PRIORITY + 2
 	decal_dark_mat = _shader("res://shaders/3d/decal_dark.gdshader")
-	decal_dark_mat.render_priority = EDGE_PRIORITY + 1      # the same layer as the ring, ahead of it by instance order
+	decal_dark_mat.render_priority = EDGE_PRIORITY + 1      # the ring's dark outline: after the edge, always before the ring
 	# 9 x 9 quads: the shaders drape every vertex onto the terrain (16-unit height cells), so a telegraph or
 	# a crater bends over a hill instead of cutting through it between its four corners
 	var plane := PlaneMesh.new()

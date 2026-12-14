@@ -1286,7 +1286,7 @@ rename), marked (0.12.2). "Not met, owner's call pending (R28/R31c/R32d)" marks 
 | Kills a run, cell median | <= 13,200 | 7776 (0.12.2) | at most 9098 (matrix), 8701 (single cells) | yes |
 | Berserk, share of mid time | 8-20% | 10.5% (0.12.2) | 10.6% matrix (11.9% r13_a5) | yes |
 | Volleys per Mortar / lines per Firebrand | >= 1 / >= 0.5 | 1.64 / 0.73 (0.12.2) | 1.78 / 1.03 matrix (A5 1.71 / 0.99 r13_a5) | yes |
-| Boss fight, Acts II-V | median >= 45 s | 125.7 (A5, 0.12.2) | at least 53.3 in every cell (see goal 4) | yes |
+| Boss fight, Acts II-V and fresh1 | median >= 45 s | 125.7 (A5, 0.12.2) | at least 55.2 in every 16- and 32-seed cell after the rulings (Act II, r13_n1; see goal 4); fresh1 68.6 (r13_f1). The 4-seed matrix cells read A2 44.2 and A5 48.8 (r13_mx2; the measure is on 16 seeds) | yes |
 | late_bench, sim + view, High / Medium | within +5% of 0.12.2 | | -10.5% / -6.6% (plain); -12.8% / -11.6% (LATE_EDGE=1) | yes |
 | Goals 1, 2: mid A5 Normal on screen, 4:00 to the boss (shrouded included) | median >= 40; <= 20% under 10 | 15; 38% (0.12.2) | 37; 3% (r13_a5, 16); 39; 3% (r13_a5x, 32) | median not met (1 short on 32 seeds; R17 carried), share yes |
 | Goal 1: the same, outside Lockdowns | median >= 40; <= 20% under 10 | 20; 25% (0.12.2) | 41; 2% (16); 44; 2% (32) | yes |
@@ -1304,6 +1304,8 @@ rename), marked (0.12.2). "Not met, owner's call pending (R28/R31c/R32d)" marks 
 Act V on the wins rows: Normal 13/16 and 24/32, Torment I 11/16 and Torment II 11/16 all read above their bands, as at Tasks 13 and 15. Every in-range lever
 is at its end, so these wait for the owner. Mid A5 Normal on 32 seeds (r13_a5x): median foes on screen 39, 3% of samples under 10, 37 inside a Lockdown;
 Lockdown timeouts 18/62.
+
+Final-review fixes (R12, breaches turned into the open view): r13f_a5 (`run_cell.sh r13f_a5 4 mid 4 0 16`) 13/16, boss fight 71.2 s (r13_a5: 13/16, 67.7); r13f_a1 (`run_cell.sh r13f_a1 4 mid 0 0 16`) 16/16, boss fight 35.3 s (r13_n0: 16/16, 25.6; won fights 11-235 s in both). No measure moved across its line.
 
 #### Carried items (R34c)
 

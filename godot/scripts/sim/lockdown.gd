@@ -45,6 +45,9 @@ const RING_BAND := 14.0
 const BREACHES := [2, 2, 3, 3, 3]   # by act
 const BREACH_SEP := 100.0           # degrees
 const BREACH_LEN := 80.0            # a breach's tear; its foes step out within half of it of the breach point
+const BREACH_IN := 10.0             # R12: a breach stands at least this far inside the open view (most of its tear's strip, 15 a side,
+                                    # shows; at 20 a 2340 x 1080 phone's 3D open view left no room on the ring for 3 at BREACH_SEP)
+const TURN_STEP := 2.5              # degrees: breach_points turns a set that would hide a breach by multiples of this
 const WARN_T := 1.0
 const STREAM_T := 10.0
 ## In Acts II-V wave 3's mini-champion slams every SLAM_GAP s while it lives: a SLAM_R circle shown SLAM_ARM s, hitting as the
@@ -161,8 +164,9 @@ func step(w: World, dt: float) -> void:
 	elif done:
 		_next_wave(w)
 
-## Ends it: the wave's foes lose their tag (a timeout leaves them as ordinary foes), the ring telegraph goes. won: the seal
-## broke: the chest at the centre, every flask full, the banner and the calm.
+## Ends it: the wave's foes lose their tag (a timeout leaves them as ordinary foes), the ring telegraph goes, and so does a
+## mini-champion's slam still arming (it would bite in the chest's calm). won: the seal broke: the chest at the centre, every
+## flask full, the banner and the calm.
 func stop(w: World, won: bool) -> void:
 	if not active:
 		return
@@ -174,7 +178,7 @@ func stop(w: World, won: bool) -> void:
 	_end_stream(w)
 	var k := w.teles.size() - 1
 	while k >= 0:
-		if w.teles[k].tag == TAG: w.teles.remove_at(k)
+		if w.teles[k].tag == TAG or w.teles[k].tag == SLAM_TAG: w.teles.remove_at(k)
 		k -= 1
 	if not won:
 		return
@@ -301,10 +305,13 @@ func _next_wave(w: World) -> void:
 
 ## n breach points on the ring at r - SPAWN_IN, made walkable through _inner (along their bearings, so the spacing holds): from
 ## a random bearing, each gap to the next is BREACH_SEP plus a random share of what the n gaps leave of the circle, so every two
-## stand at least BREACH_SEP apart around the centre.
+## stand at least BREACH_SEP apart around the centre. R12 (0.13 final review): each also stands BREACH_IN inside the open view
+## (World.in_open: the screen under the top band's text, a LOCKDOWN banner's included, and over the thumb band), where it can be
+## seen. The set turns as a whole by the smallest multiple of TURN_STEP that puts every breach there, either way (no other draw:
+## the harness's draw sequence holds); if no turn does, the spare angle all goes to one gap (the widest gap a band hiding much
+## of the ring can need) and it turns again; if that fails too, a breach still hidden walks in along its bearing (_walk_in).
 func breach_points(w: World, n: int) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	if n <= 0: return out
+	if n <= 0: return PackedVector2Array()
 	var sep := deg_to_rad(BREACH_SEP)
 	var spare := maxf(0.0, TAU - sep * n)
 	var share := PackedFloat32Array()
@@ -313,10 +320,48 @@ func breach_points(w: World, n: int) -> PackedVector2Array:
 		share.append(w.rng.randf() + 0.001)
 		sum += share[k]
 	var a := w.rng.randf() * TAU
-	for k in n:
-		out.append(_inner(w, Vector2.from_angle(a), r - SPAWN_IN, 0.0))
-		a += sep + spare * share[k] / sum
+	var gaps := PackedFloat32Array()
+	for k in n: gaps.append(sep + spare * share[k] / sum)
+	var ns := w.open_normals()
+	var out := _turned(w, a, gaps, ns)
+	if out.is_empty():
+		var wide := PackedFloat32Array()
+		for k in n: wide.append(sep + (spare if k == n - 1 else 0.0))
+		out = _turned(w, a, wide, ns)
+	if out.is_empty():
+		for g in gaps:
+			var p := _inner(w, Vector2.from_angle(a), r - SPAWN_IN, 0.0)
+			out.append(p if w.in_open(p, BREACH_IN, ns) else _walk_in(w, p, ns))
+			a += g
 	return out
+
+## The breaches from bearing a with these gaps (radians), the whole set turned by the smallest multiple of TURN_STEP, +-180
+## degrees at most, that puts every one BREACH_IN inside the open view, each on its own bearing (a bearing walled off all the
+## way in, where _inner gives the centre, does not count); empty when no turn does.
+func _turned(w: World, a: float, gaps: PackedFloat32Array, ns: PackedVector2Array) -> PackedVector2Array:
+	var step := deg_to_rad(TURN_STEP)
+	for j in int(180.0 / TURN_STEP) * 2 + 1:
+		var b := a + step * ceili(j / 2.0) * (1.0 if j % 2 == 1 else -1.0)
+		var pts := PackedVector2Array()
+		for g in gaps:
+			var p := _inner(w, Vector2.from_angle(b), r - SPAWN_IN, 0.0)
+			if p.distance_to(center) < 1.0 or not w.in_open(p, BREACH_IN, ns): break
+			pts.append(p)
+			b += g
+		if pts.size() == gaps.size(): return pts
+	return PackedVector2Array()
+
+## A breach no turn could show: from where it stands, in along its bearing half a cell at a time to the first walkable point
+## BREACH_IN inside the open view (its foes then step out there, _step_out); where it stood if there is none.
+func _walk_in(w: World, p: Vector2, ns: PackedVector2Array) -> Vector2:
+	var v := p - center
+	var x := v.length()
+	var d := v / maxf(x, 0.001)
+	while x > 0.0:
+		var q := center + d * x
+		if w.in_open(q, BREACH_IN, ns) and (w.terrain == null or w.terrain.passable(q)): return q
+		x -= Terrain.CELL * 0.5
+	return p
 
 ## The stream's clock runs and each foe due steps out (_step_out). A foe due while the swarm is full (Swarm.CAP) holds the clock
 ## at its time, and the breaches' tears lift that much later (review focus 4): the stream resumes at its spacing when there is

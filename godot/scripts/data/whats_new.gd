@@ -8,7 +8,7 @@ const NOTES := {
 	"0.13.0": [
 		["A wall of bodies", "Packs now hold the screen edge behind rift tears, then charge together. Lockdown waves stream in from breaches instead of appearing all at once."],
 		["Threats you can tell apart", "Wardens, Mortars, Firebrands, Hunters and seals each have their own icon, colour and sound."],
-		["Bosses turn at half life", "Each act boss roars at half life and calls its pack, and Acts II to V add a new attack. In the bot's runs a Normal fight lasts about a minute to a minute and a half."],
+		["Bosses turn at half life", "Each act boss roars at half life. In Acts II to V it also calls its pack and gains a new attack. In the bot's runs a Normal fight lasts about a minute to a minute and a half."],
 		["Torment adds a rule", "Each tier adds a rule: earlier threats, elite-led packs, a third Lockdown, bursting elites, seals in every act and faster charges. Torment's life and damage rise more gently."],
 		["A less bright late screen", "The ice is darker, hit flashes take the act's colour, and plain damage numbers hide after 4:00 unless you turn them on in Options. Piles of threat effects can still look bright."],
 	],

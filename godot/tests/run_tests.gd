@@ -70,9 +70,12 @@ func _ready() -> void:
 		_edge_tests()
 		await _edge_view_tests()
 		await _edge_2d_tests()
+		await _r12_edge_tests()
 		_breach_tests()
+		await _r12_breach_tests()
 		_faces_tests()
 		_bossturn_tests()
+		await _r12_turn_tests()
 		_rules_tests()
 		_white_tests()
 		await _carried13_tests()
@@ -82,10 +85,13 @@ func _ready() -> void:
 		_edge_tests()
 		await _edge_view_tests()
 		await _edge_2d_tests()
+		await _r12_edge_tests()
 	elif "breach" in args:
 		_breach_tests()
+		await _r12_breach_tests()
 	elif "bossturn" in args:
 		_bossturn_tests()
+		await _r12_turn_tests()
 	elif "rules" in args:
 		_rules_tests()
 	elif "white" in args:
@@ -8437,6 +8443,9 @@ func _look_vfx_tests() -> void:
 		"the top layer skips the hero (stencil %d): a slam on the hero repainted 84-97%% of its pixels" % HeroRig.XRAY_REF)
 	ok(fx.decal_top_mat.render_priority > 0 and fx.decal_top_mat.render_priority < (fx.esh_mm.material_override as ShaderMaterial).render_priority,
 		"the top layer draws after the hero's x-ray pass (its stencil) and under the enemy shots (priority %d)" % fx.decal_top_mat.render_priority)
+	ok(fx.decal_dark_mat.render_priority > FX3D.EDGE_PRIORITY and fx.decal_dark_mat.render_priority < fx.decal_top_mat.render_priority,
+		"F5 (0.13 final review): the ring's dark outline has its own priority (%d), after Berserk's edge (%d) and before the ring (%d), not by instance order alone" % [fx.decal_dark_mat.render_priority,
+		FX3D.EDGE_PRIORITY, fx.decal_top_mat.render_priority])
 	var fsh: String = (load("res://shaders/3d/foe.gdshader") as Shader).code
 	var vat_at := fsh.find("if (has_vat) {")
 	var proc_at := fsh.find("} else if (INSTANCE_CUSTOM.z < 6.5)")
@@ -9590,11 +9599,15 @@ func _edge_2d_tests() -> void:
 		if (wr.sw.flags[i] & Swarm.F_SHROUD) != 0: shrouded += 1
 	var lit := 0
 	var unlit := 0
+	var plain_p := wr.sw.pos[plain] if plain >= 0 else Vector2.INF
+	var plain_flags := -1                                     # the plain grunt's own uploaded instance (found by its position)
 	for j in wv.swarm_mm.multimesh.visible_instance_count:
 		if (int(wv._buf[j * 16 + 15]) & 128) != 0: lit += 1
 		else: unlit += 1
-	ok(made == 8 and shrouded == 8 and lit == 8 and unlit >= 1 and plain >= 0,
-		"2D view: every shrouded member's uploaded flags have bit 7 (%d of %d), an unshrouded foe's do not (%d)" % [lit, shrouded, unlit])
+		if Vector2(wv._buf[j * 16 + 3], wv._buf[j * 16 + 7]).distance_to(plain_p) < 0.01: plain_flags = int(wv._buf[j * 16 + 15])
+	ok(made == 8 and shrouded == 8 and lit == 8 and unlit >= 1 and plain_flags >= 0 and (plain_flags & 128) == 0,
+		"2D view: every shrouded member's uploaded flags have bit 7 (%d of %d), an unshrouded foe's do not (%d; the plain grunt's own: %d)" % [lit, shrouded, unlit,
+		plain_flags])
 	ok(wr.tears.size() == 1, "2D view: the row has one tear (%d)" % wr.tears.size())
 	var tr: World.Tear = wr.tears[0]
 	wr.t = tr.born + World.TEAR_OPEN * 0.6
@@ -9792,6 +9805,331 @@ func _edge_view_tests() -> void:
 	mn.queue_free()
 	await get_tree().process_frame
 	sv2.data = keep2
+
+## R12 (0.13 final review, F1): main.tscn held sideways, on a 2340 x 1080 phone (a 1560 x 720 canvas) or a 2048 x 1536 tablet
+## (1280 x 960; the headless window is 64 x 64 otherwise, a square canvas), with main, its view, the HUD and the coach stopped and
+## driven by hand (_r12_frame), so a test sets what stands in the top band and nothing moves under it: a fresh profile with the
+## tips off (a test binds the coach itself), sound off, the hero unhurt and unarmed, no events, no supply, no Lockdown due, no
+## level-ups. The caller puts Save.data back; _r12_end puts the window back.
+var _r12_root := Vector2i.ZERO
+func _r12_main(stage: int, renderer: int, t: float, sd: int, win: Vector2i = Vector2i(2340, 1080)) -> Node:
+	_r12_root = get_tree().root.size
+	get_tree().root.size = win
+	var sv: Node = get_node("/root/Save")
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	sv.data.options.renderer = renderer
+	sv.data.intro_seen = true
+	sv.data.tutorial.on = false
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	await get_tree().process_frame
+	mn.start({"mode": "campaign", "stage": stage, "seed": sd})
+	var w: World = mn.world
+	w.stats.set_source("t", [["invuln", "add", 1.0]])
+	w.need = 1.0e12
+	w.weapons.clear()
+	w.t = t
+	w.director.next_t = 1.0e9
+	w.spawn_acc = -1.0e9
+	w.lockdown._next = -1
+	for n: Node in [mn, mn.hud, mn.coach, mn.voice_dir, _r12_view(mn)]: n.set_process(false)
+	mn.subtitles.bind(null)                                   # only the test's own lines reach the subtitle
+	for f in 4: await get_tree().process_frame
+	for f in 30: _r12_frame(mn, 1.0 / 60.0)                   # the camera settles on the hero
+	for i in range(w.sw.n - 1, -1, -1): w.sw.remove(i)       # an empty field: what the first ticks brought (no frame drew it)
+	w.tears.clear()
+	for f in 2: await get_tree().process_frame
+	mn.hud.banner_time = 0.0                                  # the act's opening banner (and any since) gone ...
+	_r12_unsay(mn)                                            # ... and its narrated line
+	mn.feed_open()
+	return mn
+
+## Takes the subtitle down (and any written line queued after it).
+func _r12_unsay(mn: Node) -> void:
+	var S: Subtitles = mn.subtitles
+	S._queue.clear()
+	S._left = 0.0
+	S._alpha = 0.0
+	S._panel.visible = false
+	mn.hud.set_subtitle_live(false)
+
+func _r12_view(mn: Node) -> Node:
+	return mn.view3d if mn.view3d != null else mn.view
+
+## One frame by hand, in Godot's order: main (it feeds the open view, then ticks), the view, the HUD.
+func _r12_frame(mn: Node, dt: float) -> void:
+	mn._process(dt)
+	_r12_view(mn)._process(dt)
+	mn.hud._process(dt)
+
+## Where the world point p is drawn on the canvas (the HUD's own projection: the 3D camera on the ground under p, or the 2D
+## canvas transform).
+func _r12_drawn(mn: Node, p: Vector2) -> Vector2:
+	return mn.hud.project.call(p)
+
+func _r12_end(mn: Node) -> void:
+	mn._free_world()
+	mn.queue_free()
+	get_tree().root.size = _r12_root
+	await get_tree().process_frame
+
+## A row of 10 from above, as the supply sends one: [its tear (null when every member went off screen), every new foe's uid].
+func _r12_row(w: World) -> Array:
+	var n0 := w.sw.n
+	var nt := w.tears.size()
+	w.spawn_row(10, Vector2.UP)
+	var uids: Array = []
+	for i in range(n0, w.sw.n): uids.append(w.sw.uid[i])
+	return [w.tears[w.tears.size() - 1] if w.tears.size() > nt else null, uids]
+
+## Where the row's foes are drawn on the canvas: x, how many stand in its slots (its tear's members); y, how many of those are
+## drawn at or above y1; z, how many of all its foes (a member with no slot takes the off-screen pack's path) are drawn in the
+## band, the canvas's full width from y0 (the top row's foot) to y1. An off-screen pack member can be drawn at the very top of
+## the canvas, behind the top row: the 3D ground there lies under the plane the sim's view is cut on.
+func _r12_row_drawn(mn: Node, row: Array, y0: float, y1: float) -> Vector3i:
+	var w: World = mn.world
+	var band := Rect2(0.0, y0, mn.hud.get_viewport_rect().size.x, y1 - y0)
+	var slot := 0
+	var above := 0
+	var in_band := 0
+	for u in row[1]:
+		var i := w.sw.index_of(u)
+		if i < 0: continue
+		var dp := _r12_drawn(mn, w.sw.pos[i])
+		if band.has_point(dp): in_band += 1
+		if row[0] != null and (row[0] as World.Tear).uids.has(u):
+			slot += 1
+			if dp.y <= y1: above += 1
+	return Vector3i(slot, above, in_band)
+
+## Where a tear's standing members are drawn on the canvas.
+func _r12_members(mn: Node, tr: World.Tear) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var w: World = mn.world
+	for u in tr.uids:
+		var i := w.sw.index_of(u)
+		if i >= 0: out.append(_r12_drawn(mn, w.sw.pos[i]))
+	return out
+
+## Takes a row away: its foes and its tear. The tests drop a row before the engine draws a frame: Classic 2D draws a tear's
+## strip with quads that close to a point at its ends, which the engine's triangulation can report as invalid (an existing 2D
+## draw item, left as it is in this wave).
+func _r12_drop(mn: Node, row: Array) -> void:
+	var w: World = mn.world
+	for u in row[1]:
+		var i := w.sw.index_of(u)
+		if i >= 0: w.sw.remove(i)
+	if row[0] != null: w.tears.erase(row[0])
+
+## R12 a and c in the app, the 3D view (phone and tablet) and Classic 2D (tablet: on a phone its top rows never stand, the
+## open view's top edge too near the hero for HERO_CLEAR): a row that comes while a banner, a subtitle or the coach's tip is up
+## in the band stands under it, or, where that leaves no room, lands off screen; none of its foes is drawn in the band. A banner
+## that comes while a row stands in the band hangs compact; a tip waits, hidden, holding its place, so the next row stands
+## under that place, and shows when the standing row lifts.
+func _r12_edge_tests() -> void:
+	print("== R12: rows stand under the text in the top band (3D and Classic 2D)")
+	var keep: Dictionary = Save.data
+	const LOCK_SUB := "The rift seals you in. Break three waves."
+	for cfg in [[0, Vector2i(2340, 1080), "3D phone"], [0, Vector2i(2048, 1536), "3D tablet"], [1, Vector2i(2048, 1536), "Classic 2D tablet"]]:
+		var renderer: int = cfg[0]
+		var mn: Node = await _r12_main(4, renderer, 250.0, 1520 + renderer, cfg[1])
+		var w: World = mn.world
+		var H: Hud = mn.hud
+		var C: Coach = mn.coach
+		var V: Node = _r12_view(mn)
+		var vw: String = cfg[2]
+		var vs := H.get_viewport_rect().size
+		var trb := Hud.top_row_bottom(H._safe)
+		var foot0 := H.band_foot()
+		ok(vs.x > vs.y and absf(foot0 - trb) < 0.01 and (renderer == 0) == (mn.view3d != null) and V.open_top_px == trb,
+			"%s (%s): held sideways with nothing up in the band, the band's foot is the top row's (%.1f, %.1f) and main feeds it to the view" % [vw, str(vs), foot0, trb])
+		var covered := 0                                          # the cases where the text covers rows placed from the top row alone
+		var under := 0                                            # ... and where a row stands on screen under the text
+		for what in ["banner", "subtitle", "two-line subtitle", "tip"]:
+			match what:
+				"banner": w.banner.emit("Lockdown", LOCK_SUB, Content.WARN)        # main feeds the open view on it (_on_banner)
+				"subtitle": mn.subtitles.exchange([["Captain Brask", Color("cfe8c0"), "Hold here. They gather at the edge, then charge.", 3.0]])
+				"two-line subtitle": mn.subtitles.exchange([["Captain Brask", Color("cfe8c0"),
+					"Hold here. They gather in the tears at the edge of what you can see, and when a tear closes they all charge at once.", 3.0]])
+				"tip":
+					C.bind(w, mn.touch)
+					C.active = "goal"
+					C._show_panel(Coach.prompt("goal", false, w))
+			for f in 2: await get_tree().process_frame             # the panels' sizes settle (the subtitle runs its own clock)
+			if what == "tip": C._avoid(mn.subtitles._panel, H)
+			mn.feed_open()
+			var foot := H.band_foot()
+			# as before R12: the open view from the top row alone puts row slots in the band
+			V.open_top_px = trb
+			V.push_open()
+			var old_in := 0
+			for q in w.row_slots(10, 12.0, Vector2.UP):
+				var dq := _r12_drawn(mn, w.pp + q)
+				if dq.y <= foot: old_in += 1
+			mn.feed_open()
+			var room := not w.row_slots(10, 12.0, Vector2.UP).is_empty()
+			var row := _r12_row(w)
+			var d := _r12_row_drawn(mn, row, trb, foot)
+			ok(foot > trb + 20.0 and d.y == 0 and d.z == 0 and (d.x >= 5) == room,
+				"%s: a row under a live %s (the band's foot %.0f, the top row's %.0f): %d stand in slots (%s), %d of them drawn at or above the foot, %d of its foes drawn in the band (0, 0); from the top row alone %d of its slots stood in the band" % [vw,
+				what, foot, trb, d.x, "under the text" if room else "no room: the row lands off screen", d.y, d.z, old_in])
+			if old_in > 0: covered += 1
+			if room and d.x >= 5: under += 1
+			_r12_drop(mn, row)
+			match what:
+				"banner": H.banner_time = 0.0
+				"tip": C.unbind()
+				_: _r12_unsay(mn)
+			mn.feed_open()
+		ok(covered >= 3 and (under >= 1 or vw == "3D phone"),
+			"%s: in %d of the 4 cases the text covered rows placed from the top row alone (as before R12); in %d a row stood on screen under the text (a phone's band leaves a 3D top row no room)" % [vw,
+			covered, under])
+		# R12 c: a row stands in the band's room (it came with nothing up); a banner then hangs compact, its sub-line a toast. The
+		# tip's panel is laid out first, nothing standing: no frame is drawn while a row stands here (see _r12_drop).
+		var tip := Coach.prompt("goal", false, w)
+		C.bind(w, mn.touch)
+		C.active = "goal"
+		C._show_panel(tip)
+		for f in 2: await get_tree().process_frame
+		C.unbind()
+		mn.feed_open()
+		var foot1 := H.band_foot()
+		var row1 := _r12_row(w)
+		var stood := _r12_row_drawn(mn, row1, trb, foot1)
+		var in_room := H.row_in_band(trb + Subtitles.BAND_GAP, trb + 110.0)
+		w.banner.emit("Lockdown", LOCK_SUB, Content.WARN)
+		var toast := H.toasts.get_children().any(func(ch): return String(ch.get_meta("base", "")) == LOCK_SUB)
+		ok(absf(foot1 - trb) < 0.01 and row1[0] != null and stood.x >= 5 and in_room and H._compacted and not H.banner_s.visible and toast,
+			"%s: a banner that comes while a row stands in the band (%d foes on screen) hangs compact (%s), its sub-line a toast (%s)" % [vw, stood.x, str(H._compacted), str(toast)])
+		H.banner_time = 0.0
+		mn.feed_open()
+		# ... and the tip waits, hidden, holding its place; the next row stands under that place; the tip shows when the first lifts
+		C.bind(w, mn.touch)
+		C.active = "goal"
+		C._show_panel(tip)
+		C._avoid(mn.subtitles._panel, H)
+		var held := C._panel.position.y + C._panel.size.y
+		var waits := C.row_wait and not C._panel.visible and not C._fits and absf(C.band_foot() - held) < 0.01 and absf(H.band_foot() - held) < 0.01
+		mn.feed_open()
+		var room2 := not w.row_slots(10, 12.0, Vector2.UP).is_empty()
+		var row2 := _r12_row(w)
+		var d2 := _r12_row_drawn(mn, row2, trb, held)
+		ok(waits and d2.y == 0 and d2.z == 0 and (d2.x >= 5) == room2,
+			"%s: a tip that comes while a row stands where it would sit waits, hidden, its place held (foot %.0f); a row that comes meanwhile: %d stand in slots (%s), %d at or above that place, %d of its foes drawn in the band (0, 0)" % [vw,
+			held, d2.x, "under it" if room2 else "no room: off screen", d2.y, d2.z])
+		_r12_drop(mn, row1)
+		C._avoid(mn.subtitles._panel, H)
+		ok(not C.row_wait and C._panel.visible and C._fits and absf(C._panel.position.y + C._panel.size.y - held) < 0.01,
+			"%s: and it shows in its place once the standing row lifts (the row that came under it does not hold it)" % vw)
+		_r12_drop(mn, row2)
+		C.unbind()
+		await _r12_end(mn)
+	Save.data = keep
+
+## R12 b in the app: a Lockdown's banner and its first breaches come on the same tick, and main feeds the open view on the banner
+## (main._on_banner), so every breach of wave 1 is drawn on the screen under the banner: 12 Act III starts in the 3D view. The
+## same draws unturned would have hidden one in some of them.
+func _r12_breach_tests() -> void:
+	print("== R12: a Lockdown's first breaches show under its banner")
+	var keep: Dictionary = Save.data
+	var mn: Node = await _r12_main(2, 0, 200.0, 1530)
+	var w: World = mn.world
+	var H: Hud = mn.hud
+	var LK := w.lockdown
+	var vs := H.get_viewport_rect().size
+	var trb := Hud.top_row_bottom(H._safe)
+	var bad := 0
+	var n_b := 0
+	var raw_hid := 0
+	var foot_min := INF
+	var low := INF
+	var nearer := 0
+	var near_min := INF
+	for j in 12:
+		H.banner_time = 0.0
+		mn.feed_open()
+		var s0 := w.rng.state
+		LK.start(w)
+		var foot := H.band_foot()
+		foot_min = minf(foot_min, foot)
+		var shown := Rect2(0.0, foot, vs.x, vs.y * (1.0 - World.OPEN_BOTTOM) - foot)
+		for bp in LK.breaches:
+			n_b += 1
+			if bp.distance_to(LK.center) < LK.r - Lockdown.SPAWN_IN - 1.0: nearer += 1
+			near_min = minf(near_min, bp.distance_to(LK.center))
+			var dp := _r12_drawn(mn, bp)
+			low = minf(low, dp.y - foot)
+			if not shown.has_point(dp): bad += 1
+		var rr := RandomNumberGenerator.new()                     # the same draws, unturned
+		rr.state = s0
+		var n := LK.breaches.size()
+		var sh := PackedFloat32Array()
+		var sum := 0.0
+		for k in n:
+			sh.append(rr.randf() + 0.001)
+			sum += sh[k]
+		var a := rr.randf() * TAU
+		var hid := false
+		for k in n:
+			if not shown.has_point(_r12_drawn(mn, LK._inner(w, Vector2.from_angle(a), LK.r - Lockdown.SPAWN_IN, 0.0))): hid = true
+			a += deg_to_rad(Lockdown.BREACH_SEP) + (TAU - n * deg_to_rad(Lockdown.BREACH_SEP)) * sh[k] / sum
+		if hid: raw_hid += 1
+		LK.stop(w, false)
+		w.tears.clear()
+		_r12_frame(mn, 1.0 / 60.0)
+	ok(n_b == 36 and bad == 0 and foot_min > trb + 40.0 and raw_hid > 0,
+		"12 Act III Lockdowns: all %d first-wave breaches drawn on the screen under the LOCKDOWN banner (foot %.0f at least; the nearest %.1f under it), %d not; drawn unturned, %d of the 12 would hide one; %d stand nearer the centre than r - 30 (%.0f), the nearest %.0f from it" % [n_b,
+		foot_min, low, bad, raw_hid, nearer, LK.r - Lockdown.SPAWN_IN, near_min])
+	await _r12_end(mn)
+	Save.data = keep
+
+## R12 d in the app: "<boss> rages" is held ROAR_T, so it has gone (its last BANNER_CLEAR s, under a fifth opaque) when the
+## roar ends and the turn's rows come (Acts II-V): they stand in a clear band, none drawn under a visible banner. Act II, the 3D
+## view, driven by hand.
+func _r12_turn_tests() -> void:
+	print("== R12: the turn's rows come in a clear band")
+	const DT := 1.0 / 60.0
+	var keep: Dictionary = Save.data
+	var mn: Node = await _r12_main(1, 0, 300.0, 1540)
+	var w: World = mn.world
+	var H: Hud = mn.hud
+	var vs := H.get_viewport_rect().size
+	var trb := Hud.top_row_bottom(H._safe)
+	w.bosses.spawn_stage_boss(false)
+	var u: int = w.bosses.stage_uids[0]
+	for f in 20: _r12_frame(mn, DT)
+	_boss_life(w, u, 0.49)
+	var nt := w.tears.size()
+	var dur := -1.0
+	var b_rect := Rect2()
+	var rows_f := -1
+	var t_left := INF
+	var alpha := INF
+	var foot := INF
+	var drawn := PackedVector2Array()
+	for f in 240:
+		_r12_frame(mn, DT)
+		if dur < 0.0 and H.banner_t.text.ends_with("RAGES"):
+			dur = H.banner_dur
+			b_rect = Rect2(0.0, H.banner_box.position.y, vs.x, H.banner_foot() - H.banner_box.position.y)
+		if w.tears.size() > nt:
+			rows_f = f
+			t_left = H.banner_time
+			alpha = H.banner_box.modulate.a
+			foot = H.band_foot()
+			for k in range(nt, w.tears.size()): drawn.append_array(_r12_members(mn, w.tears[k]))
+			break
+	var under_b := 0
+	var in_band := 0
+	for dp in drawn:
+		if b_rect.has_point(dp): under_b += 1
+		if dp.y >= 0.0 and dp.y <= trb: in_band += 1
+	ok(dur == Bosses.ROAR_T and rows_f > 0 and t_left <= Hud.BANNER_CLEAR and alpha <= 0.2 and absf(foot - trb) < 0.01 and drawn.size() >= 10 and in_band == 0,
+		"\"Cindermaw rages\" is held %.1f s (ROAR_T); when the turn's rows come (frame %d) it has %.3f s left, %.2f opaque, the band's foot is the top row's (%.0f): %d members on screen, %d in the top row, %d where the banner hung" % [dur,
+		rows_f, t_left, alpha, foot, drawn.size(), in_band, under_b])
+	await _r12_end(mn)
+	Save.data = keep
 
 ## A world whose rows stand at the 0.13 start depth (GATHER_IN 30): the geometry tests below pin that algorithm's numbers.
 ## Task 6 tuned the shipped depth to 52 (docs/BALANCE.md "Goal 1"); one test pins that value and one checks its second ranks.
@@ -10301,6 +10639,7 @@ func _breach_tests() -> void:
 	var bad_pts := 0
 	var tear_bad := 0
 	var starts := 0
+	var hidden := 0
 	for st in 5:
 		var wc := _lock_world({"mode": "campaign", "stage": st, "hero": 0, "seed": 1400 + st}, 330.0)
 		for j in 10:
@@ -10312,6 +10651,7 @@ func _breach_tests() -> void:
 			elif bs.size() != counts[st]: counts[st] = -1
 			for a in bs.size():
 				if bs[a].distance_to(LC.center) > LC.r - Lockdown.SPAWN_IN + 0.01 or not wc.terrain.passable(bs[a]): bad_pts += 1
+				if not wc.in_open(bs[a], Lockdown.BREACH_IN - 0.01): hidden += 1
 				for b in range(a + 1, bs.size()):
 					sep_min = minf(sep_min, rad_to_deg(absf(angle_difference((bs[a] - LC.center).angle(), (bs[b] - LC.center).angle()))))
 			if _breach_tears(wc).size() != bs.size(): tear_bad += 1
@@ -10322,6 +10662,84 @@ func _breach_tests() -> void:
 	ok(starts == 50 and sep_min >= 100.0 - 1.0e-3 and bad_pts == 0 and tear_bad == 0,
 		"over %d Lockdowns every two breaches stand %.2f deg apart at least (100), %d off walkable ground or past r - 30, %d without a tear each" % [starts,
 		sep_min, bad_pts, tear_bad])
+	ok(starts == 50 and hidden == 0 and Lockdown.BREACH_IN == 10.0 and Lockdown.TURN_STEP == 2.5,
+		"R12: and every breach stands BREACH_IN (10) inside the open view, where it shows (%d not); TURN_STEP 2.5" % hidden)
+
+	# ---- R12: breach_points turns the set only when the drawn bearing would hide a breach, by the same n + 1 draws either way;
+	# with a tall band over the top (a LOCKDOWN banner and a tip under the top row: the open view's top 30 / 40 % down) every
+	# breach still shows, the spacing too where the open view leaves room for it (it walks in along its bearing where not)
+	var wb := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1430}, 330.0)
+	wb.lockdown.start(wb)
+	var LB := wb.lockdown
+	var nsb := wb.open_normals()
+	var need := 0
+	var turned := 0
+	var draws_bad := 0
+	var hid_b := 0
+	for j in 40:
+		var s0 := wb.rng.state
+		var pts := LB.breach_points(wb, 3)
+		var rr := RandomNumberGenerator.new()
+		rr.state = s0
+		var sh := PackedFloat32Array()
+		var sum := 0.0
+		for k in 3:
+			sh.append(rr.randf() + 0.001)
+			sum += sh[k]
+		var a0 := rr.randf() * TAU
+		if rr.state != wb.rng.state: draws_bad += 1
+		var raw_hid := false                                       # the set as drawn, unturned
+		var moved_b := false
+		for k in 3:
+			var p0 := LB._inner(wb, Vector2.from_angle(a0), LB.r - Lockdown.SPAWN_IN, 0.0)
+			if not wb.in_open(p0, Lockdown.BREACH_IN, nsb): raw_hid = true
+			if p0.distance_to(pts[k]) > 0.01: moved_b = true
+			a0 += deg_to_rad(Lockdown.BREACH_SEP) + (TAU - 3.0 * deg_to_rad(Lockdown.BREACH_SEP)) * sh[k] / sum
+		if raw_hid: need += 1
+		if moved_b: turned += 1
+		for p in pts:
+			if not wb.in_open(p, Lockdown.BREACH_IN - 0.01, nsb): hid_b += 1
+	ok(draws_bad == 0 and need > 0 and need < 40 and turned == need and hid_b == 0,
+		"R12: of 40 drawn sets %d would hide a breach as drawn and exactly those turn (%d); each draws n + 1 numbers as before (%d not); none hides one (%d)" % [need,
+		turned, draws_bad, hid_b])
+	var vp := wb.view_poly
+	var tall_bad := 0
+	var tall_sep := INF
+	var walked := 0
+	for cut in [0.3, 0.4]:
+		wb.set_open_view(PackedVector2Array([vp[0].lerp(vp[3], cut), vp[1].lerp(vp[2], cut), vp[1].lerp(vp[2], 1.0 - World.OPEN_BOTTOM),
+			vp[0].lerp(vp[3], 1.0 - World.OPEN_BOTTOM)]))
+		var nst := wb.open_normals()
+		for j in 20:
+			for n in [2, 3]:
+				var pts := LB.breach_points(wb, n)
+				for a in n:
+					if not wb.in_open(pts[a], Lockdown.BREACH_IN - 0.01, nst) or not wb.terrain.passable(pts[a]): tall_bad += 1
+					if pts[a].distance_to(LB.center) < LB.r - Lockdown.SPAWN_IN - 1.0: walked += 1
+					for b in range(a + 1, n):
+						tall_sep = minf(tall_sep, rad_to_deg(absf(angle_difference((pts[a] - LB.center).angle(), (pts[b] - LB.center).angle()))))
+	ok(tall_bad == 0 and tall_sep >= 100.0 - 1.0e-3,
+		"R12: under a band 30 / 40 %% deep every breach of 80 sets still shows on walkable ground (%d not), every two still %.1f deg apart (100); %d of 200 nearer the centre than r - 30" % [tall_bad,
+		tall_sep, walked])
+	LB.stop(wb, false)
+
+	# ---- F3 (0.13 final review): a slam still arming when the Lockdown is won goes with it: it bites no one in the chest's calm
+	var wsl := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1431}, 330.0)
+	wsl.weapons.clear()
+	wsl.lockdown.start(wsl)
+	wsl.stats.set_source("t", [["max_hp", "add", 1.0e5]])
+	wsl._refresh_max_hp()
+	wsl.hp = wsl.max_hp
+	wsl.inv_t = 0.0
+	var ztele := wsl.add_tele(0, wsl.pp, Lockdown.SLAM_R, Lockdown.SLAM_ARM, 0.0, 24.0, true, false, -1, Color(Content.WARN, 0.55), Lockdown.SLAM_TAG)
+	for k in 20: wsl._step_teles(DT)                                # a third of its arming
+	var armed_on := wsl.teles.has(ztele)
+	wsl.lockdown.stop(wsl, true)
+	var hp_won := wsl.hp
+	for k in 70: wsl._step_teles(DT)
+	ok(armed_on and wsl.teles.filter(func(z): return z.tag == Lockdown.SLAM_TAG).is_empty() and wsl.hp == hp_won and wsl.lockdown.cleared == 1,
+		"F3: a slam arming when the Lockdown is won goes with it (%s left), and bites nothing in the calm (%.1f lost)" % [str(wsl.teles.filter(func(z): return z.tag == Lockdown.SLAM_TAG).size()),
+		hp_won - wsl.hp])
 
 	# ---- the warning: for the first 1.0 s no wave foe; tears holds one fixed tear per breach, centred on it along the ring's
 	# tangent, 80 long, born at the start, lifting at the stream's end (1.0 + 10 s)
@@ -10554,11 +10972,13 @@ func _breach_tests() -> void:
 	LQ.step(wq, DT)
 	var tq3 := wq.t
 	var seenq3 := {}
-	var before_mini := seenq3.size()                          # the mini-champion is the first due: the swarm is full before it
+	var opened3 := LQ.wave == 3 and LQ._total == 79 and LQ._sent == 0     # wave 3 open, nothing out: the mini-champion the first due
 	var fillers3 := []
 	while not wq.sw.full(): fillers3.append(wq.sw.uid[wq.spawn_foe(Content.E.GRUNT, wq.pp + Vector2(3000.0, wq.sw.n), 0)])
+	var full3 := wq.sw.full()                                 # ... and the swarm full before it
 	_breach_run(wq, 120, tq3, seenq3)
-	var mini_held := seenq3.size() - before_mini
+	var mini_held := seenq3.size()
+	var sent_held := LQ._sent
 	for u in fillers3: wq.sw.remove(wq.sw.index_of(u))
 	guard = 0
 	while LQ.streaming() and guard < 1200:
@@ -10566,9 +10986,10 @@ func _breach_tests() -> void:
 		guard += 1
 	var sq3 := _seen_list(seenq3)
 	var mq: Dictionary = sq3[0] if not sq3.is_empty() else {}
-	ok(before_mini == 0 and mini_held == 0 and sq3.size() == 79 and int(mq.get("kind", -1)) == Content.E.BRUTE and (int(mq.get("flags", 0)) & Swarm.F_ELITE) != 0
+	ok(opened3 and full3 and mini_held == 0 and sent_held == 0 and sq3.size() == 79 and int(mq.get("kind", -1)) == Content.E.BRUTE and (int(mq.get("flags", 0)) & Swarm.F_ELITE) != 0
 		and float(mq.get("mhp", 0.0)) > float(Content.ENEMIES[Content.E.BRUTE].hp) * float(mq.get("hpm", 1.0)) * World.ELITE_LIFE * Lockdown.MINI_HP * 0.99,
-		"wave 3 held by a full swarm with %d out: the mini-champion waits (%d come in 2 s), then comes first (%d foes)" % [before_mini, mini_held, sq3.size()])
+		"wave 3 (open %s) held by a full swarm (%s): the mini-champion waits (%d come in 2 s, %d sent), then comes first (%d foes)" % [str(opened3), str(full3), mini_held,
+		sent_held, sq3.size()])
 
 	# ---- the seal fading mid-stream: the breaches close (their tears lift now and go TEAR_CLOSE later), no more foes come
 	var wt := _lock_world({"mode": "campaign", "stage": 2, "hero": 0, "seed": 1419}, 330.0)
@@ -11156,6 +11577,37 @@ func _bossturn_tests() -> void:
 	var rep := Diag.report_text()
 	ok(rep.contains("-- play log --") and rep.contains("won acts (median game / phone minutes):") and rep.contains("A3: 1 won") and rep.contains("abandoned 1"),
 		"the report prints the won acts and the abandons")
+	# ---- RF1 through the real load path (0.13 final review F6): a 0.12.x profile file on disk (its play log has no won and no
+	# abandoned, and a day that is not a string) loads through Save.load_profile; a run then adds to it and Copy report prints it
+	var keep_path: String = Save.path
+	Save.path = "user://test_rf1_profile.json"
+	for sfx in ["", ".bak", ".tmp"]: DirAccess.remove_absolute(ProjectSettings.globalize_path(Save.path + sfx))
+	var f12 := FileAccess.open(Save.path, FileAccess.WRITE)
+	f12.store_string(JSON.stringify({"gold": 40, "seen_version": "0.12.2", "options": {"sound": false},
+		"playlog": {"days": [20261201, "2026-12-02", "2026-12-05"], "minutes": 95.5, "runs": {"campaign A1 T0": [4, 3], "campaign A2 T0": [2, 1]},
+			"deaths": {"brute": 2}}}))
+	f12.close()
+	Save.load_profile()
+	var pl12: Dictionary = Save.data.playlog
+	var days12 := str(pl12.days)
+	var loaded_ok: bool = pl12.days == ["2026-12-02", "2026-12-05"] and pl12.won == [] and int(pl12.abandoned) == 0 and absf(float(pl12.minutes) - 95.5) < 0.001 \
+		and pl12.runs.has("campaign A2 T0") and int(Save.data.gold) == 40
+	var w12 := _world({"mode": "campaign", "stage": 1, "hero": 0, "seed": 1115})
+	w12.t = 420.0
+	w12.end_run(true)
+	var won12: Array = Save.data.playlog.won
+	var runs12: Array = Save.data.playlog.runs.get("campaign A2 T0", [])
+	var rep12 := Diag.report_text()
+	ok(loaded_ok and won12.size() == 1 and int(won12[0][0]) == 2 and absf(float(won12[0][1]) - 7.0) < 0.01 and runs12.size() == 2 and int(runs12[0]) == 3
+		and int(runs12[1]) == 2,
+		"RF1: a 0.12.x profile file loads through Save.load_profile (days %s, a won list, abandoned 0) and a won Act II then adds to it (%s, runs %s)" % [days12,
+		str(won12), str(runs12)])
+	ok(rep12.contains("-- play log --") and rep12.contains("first 2026-12-02") and rep12.contains("campaign A2 T0: runs 3, wins 2") and rep12.contains("A2: 1 won")
+		and rep12.contains("abandoned 0") and rep12.contains("deaths by cause: brute 2"),
+		"RF1: and Copy report (Diag.report_text) prints the loaded log with the new run")
+	for sfx in ["", ".bak", ".tmp"]: DirAccess.remove_absolute(ProjectSettings.globalize_path(Save.path + sfx))
+	Save.path = keep_path
+	Save.data = keep
 	_turn_tests()
 	Save.data = keep
 
@@ -11197,7 +11649,7 @@ func _turn_tests() -> void:
 	# ---- the roar
 	var w := _turn_world(1, 1201)
 	var got: Array = []
-	w.banner.connect(func(t: String, s: String, _c: Color) -> void: got.append([t, s]))
+	w.banner.connect(func(t: String, s: String, _c: Color, h: float = 2.8) -> void: got.append([t, s, h]))
 	var u: int = w.bosses.stage_uids[0]
 	for k in 30: w.step(DT)
 	var st: Dictionary = w.bosses.bstate[u]
@@ -11207,7 +11659,28 @@ func _turn_tests() -> void:
 	w.step(DT)
 	var i := w.sw.index_of(u)
 	ok(bool(st.get("turned", false)) and int(st.s) == Bosses.ROAR, "within one tick of half life the boss roars (state %d)" % int(st.s))
-	ok(got.has(["Cindermaw rages", "It calls its pack."]), "the banner: \"Cindermaw rages\", \"It calls its pack.\" (%s)" % str(got))
+	ok(got.has(["Cindermaw rages", "It calls its pack.", Bosses.ROAR_T]), "Act II's banner: \"Cindermaw rages\", \"It calls its pack.\", held ROAR_T (%s)" % str(got))
+	# R36 (0.13 final review): Act I's turn calls no pack; its line says what its half life does (Bosses._tyrant: it walks faster,
+	# winds up sooner, rests less)
+	var w1t := _turn_world(0, 1204)
+	var got1: Array = []
+	w1t.banner.connect(func(t: String, s: String, _c: Color, h: float = 2.8) -> void: got1.append([t, s, h]))
+	var u1t: int = w1t.bosses.stage_uids[0]
+	w1t.step(DT)
+	var st1t: Dictionary = w1t.bosses.bstate[u1t]
+	var spd1 := w1t.sw.spd[w1t.sw.index_of(u1t)] if int(st1t.s) == Bosses.CHASE else -1.0
+	_boss_life(w1t, u1t, 0.49)
+	w1t.step(DT)
+	var spd2 := -1.0
+	for k in 240:
+		w1t.step(DT)
+		if bool(st1t.turned) and int(st1t.s) == Bosses.CHASE:
+			spd2 = w1t.sw.spd[w1t.sw.index_of(u1t)]
+			break
+	ok(got1.has(["Elder Thornback rages", "It moves and strikes faster.", Bosses.ROAR_T]) and Bosses.TURN_SAY == ["It moves and strikes faster.", "It calls its pack."]
+		and not got1.any(func(b): return String(b[1]).contains("pack")) and w1t.tears.is_empty(),
+		"Act I's banner: \"Elder Thornback rages\", \"It moves and strikes faster.\", held ROAR_T, no pack named and none comes (%s)" % str(got1))
+	ok(spd1 > 0.0 and spd2 > spd1, "and it does move faster once it chases again after its roar (speed %.1f, then %.1f)" % [spd1, spd2])
 	ok(w.shake > 0.0, "the screen shakes (%.2f)" % w.shake)
 	var h0 := w.sw.hp[i]
 	w.hit(i, 100.0, 0, Vector2.ZERO, 0.0, 1)
@@ -11227,7 +11700,7 @@ func _turn_tests() -> void:
 	ok(_rages(got) == 1, "raised over half and dropped under again: no second banner (%d)" % _rages(got))
 	var wk := _turn_world(1, 1203)
 	var gk: Array = []
-	wk.banner.connect(func(t: String, s: String, _c: Color) -> void: gk.append([t, s]))
+	wk.banner.connect(func(t: String, s: String, _c: Color, _h: float = 2.8) -> void: gk.append([t, s]))
 	var uk: int = wk.bosses.stage_uids[0]
 	wk.step(DT)
 	_boss_life(wk, uk, 0.0)
@@ -11302,7 +11775,7 @@ func _turn_tests() -> void:
 	# ---- twins: each roars at its own half life; one pair of rows a fight
 	var wt := _turn_world(1, 1220, true)
 	var gt: Array = []
-	wt.banner.connect(func(t: String, s: String, _c: Color) -> void: gt.append([t, s]))
+	wt.banner.connect(func(t: String, s: String, _c: Color, _h: float = 2.8) -> void: gt.append([t, s]))
 	var ua: int = wt.bosses.stage_uids[0]
 	var ub: int = wt.bosses.stage_uids[1]
 	wt.step(DT)
@@ -11500,7 +11973,7 @@ func _turn_tests() -> void:
 	wg.hp = 1e7
 	wg.weapons.clear()
 	var gg: Array = []
-	wg.banner.connect(func(t: String, s: String, _c: Color) -> void: gg.append([t, s]))
+	wg.banner.connect(func(t: String, s: String, _c: Color, _h: float = 2.8) -> void: gg.append([t, s]))
 	wg.bosses.spawn_guardian()
 	var ug: int = wg.bosses.guardian_uid
 	wg.step(DT)

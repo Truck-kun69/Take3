@@ -94,6 +94,7 @@ var _panel: PanelContainer
 var _body: Label
 var _anim := 0.0
 var _fits := true            # landscape: the panel fits the band under the banner and the subtitle (else it waits hidden)
+var row_wait := false        # landscape: it waits for a row standing where it would sit to lift (_avoid), holding its place
 var _on := false             # a prompt is up (it may be waiting for room)
 var _base_y := 0.0           # the panel's top as _show_panel placed it (a tall subtitle lifts it from there)
 
@@ -156,7 +157,9 @@ func _process(dt: float) -> void:
 
 ## Landscape: the panel stacks in the band under the top HUD row: under a live banner and under a subtitle that is up. If
 ## it does not fit what is left of the band (22% of the screen under the top row) it waits, hidden, and its time does not
-## run (tick), until it does. Touch upright: a subtitle taller than Subtitles.RUN_ROOM (four lines) pushes the panel up.
+## run (tick), until it does. R12 (0.13 final review): it also waits while a row or a Lockdown breach stands where it would
+## sit (Hud.row_in_band), holding its place there (band_foot), so the rows that come meanwhile stand under it; it shows when
+## the standing ones lift. Touch upright: a subtitle taller than Subtitles.RUN_ROOM (four lines) pushes the panel up.
 func _avoid(sp: Control, hud: Hud) -> void:
 	if _panel == null: return
 	var shown := sp != null and sp.visible
@@ -165,11 +168,14 @@ func _avoid(sp: Control, hud: Hud) -> void:
 		var m := UIKit.safe_margins(vs)
 		var top := hud.stack_top() if hud != null else Hud.top_row_bottom(m) + Subtitles.BAND_GAP
 		if shown: top = maxf(top, sp.get_global_rect().end.y + 8.0)
-		_fits = top + _panel.size.y <= Hud.top_row_bottom(m) + 0.22 * vs.y
+		var room := top + _panel.size.y <= Hud.top_row_bottom(m) + 0.22 * vs.y
+		row_wait = _on and room and hud != null and hud.row_in_band(top, top + _panel.size.y)
+		_fits = room and not row_wait
 		_panel.visible = _on and _fits
 		_panel.position.y = top
 	else:
 		_fits = true                                    # portrait has no band to wait for (a tip left waiting by landscape would never run)
+		row_wait = false
 		_panel.visible = _on
 		if UIKit.is_touch():
 			_panel.position.y = minf(_base_y, sp.get_global_rect().position.y - 8.0 - _panel.size.y) if shown else _base_y
@@ -299,10 +305,17 @@ static func prompt(id: String, touch_ui: bool, w: World = null) -> String:
 func _touch_ui() -> bool:
 	return touch != null and touch.shows_buttons()
 
+## Landscape: the foot of the panel in the band (Hud.band_foot), while it shows and while it holds its place for a row to
+## lift (row_wait); -INF otherwise.
+func band_foot() -> float:
+	if _panel == null or w == null or not visible or not _on or not (_panel.visible or row_wait): return -INF
+	return _panel.position.y + _panel.size.y
+
 func _show_panel(txt: String) -> void:
 	if _panel == null: return
 	_on = txt != ""
 	_fits = true
+	row_wait = false
 	_panel.visible = _on
 	queue_redraw()
 	if txt == "": return

@@ -200,6 +200,8 @@ var _flame_o := PackedVector2Array()
 var _flame_i := PackedVector2Array()
 
 var banner_dur := 2.8
+## A banner: `dur` seconds (World.banner's hold when it gives one: a boss's roar ends its banner at Bosses.ROAR_T). One that comes
+## while a subtitle is up, or (landscape) while a row or a Lockdown breach stands where it would hang (R12), is compacted.
 func show_banner(t: String, s: String, c: Color, dur: float = 2.8) -> void:
 	banner_t.text = t.to_upper()
 	banner_s.text = s
@@ -209,7 +211,7 @@ func show_banner(t: String, s: String, c: Color, dur: float = 2.8) -> void:
 	_banner_col = c
 	_compacted = false
 	_apply_compact(false)
-	if _sub_live: _compact_banner()
+	if _sub_live or (_landscape() and row_in_band(banner_box.position.y, banner_foot())): _compact_banner()
 
 const ACT_BANNER_S := 3.5
 ## A campaign run opens on its act (Story): the title and, under it, the act's place in the story ("Act I · Where the
@@ -622,8 +624,54 @@ func _place_banner(vs: Vector2) -> void:
 ## Landscape: where the next thing in the band (subtitle, coach panel) starts: under a live banner (with the room its
 ## landing punch takes), else at the band's top.
 func stack_top() -> float:
-	if banner_time > 0.0: return banner_box.position.y + banner_box.get_combined_minimum_size().y + BANNER_PUNCH + Subtitles.BAND_GAP
+	if banner_time > 0.0: return banner_foot() + Subtitles.BAND_GAP
 	return top_row_bottom(_safe) + Subtitles.BAND_GAP
+
+## The banner's foot as it hangs now (full or compact), with the room its landing punch takes.
+func banner_foot() -> float:
+	return banner_box.position.y + banner_box.get_combined_minimum_size().y + BANNER_PUNCH
+
+## R12 (0.13 final review): the foot of the top band as it stands now, from the canvas top: the top HUD row's foot, or, held
+## sideways, the lowest of it and what is up in the band under it: a live banner, the subtitle (subs) and the coach's panel
+## (coach; shown, or holding its place while it waits for a row to lift). main gives it to the view as the open view's top,
+## so the sim stands rows and Lockdown breaches under the text, never behind it (a top pack with no slot left lands off
+## screen). It reads the safe area cached at the last layout (_safe). A banner in its last BANNER_CLEAR s (under a fifth
+## opaque, fading) holds nothing: the HUD's clock and the sim's run a frame apart, and a boss's roar ends its banner on the
+## tick its rows come (Bosses.ROAR_T). Upright the banner hangs lower and the subtitle and the coach sit at the bottom.
+const BANNER_CLEAR := 0.1
+var subs: Subtitles                  # main sets them: the band's other text (band_foot)
+var coach: Coach
+func band_foot() -> float:
+	var y := top_row_bottom(_safe)
+	if not _landscape(): return y
+	if banner_time > BANNER_CLEAR: y = maxf(y, banner_foot())
+	if subs != null: y = maxf(y, subs.band_foot())
+	if coach != null: y = maxf(y, coach.band_foot())
+	return y
+
+func _landscape() -> bool:
+	var vs := get_viewport_rect().size
+	return vs.x >= vs.y
+
+## Does a row (or a Lockdown breach) stand on screen between y0 and y1 (canvas units, the full width; ROW_PAD more each
+## side for the bodies on its line)? A tear stands from its birth to its lift; its segment is projected (project) whole.
+const ROW_PAD := 12.0
+func row_in_band(y0: float, y1: float) -> bool:
+	if w == null or not project.is_valid(): return false
+	var r := Rect2(0.0, y0 - ROW_PAD, get_viewport_rect().size.x, maxf(0.0, y1 - y0) + 2.0 * ROW_PAD)
+	for tr: World.Tear in w.tears:
+		if w.t >= tr.lift: continue
+		var base := Vector2.ZERO if tr.fixed else w.pp
+		if seg_hits_rect(project.call(base + tr.a), project.call(base + tr.b), r): return true
+	return false
+
+## Does the segment a-b touch rect r?
+static func seg_hits_rect(a: Vector2, b: Vector2, r: Rect2) -> bool:
+	if r.has_point(a) or r.has_point(b): return true
+	var c := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+	for k in 4:
+		if Geometry2D.segment_intersects_segment(a, b, c[k], c[(k + 1) % 4]) != null: return true
+	return false
 
 const BANNER_PUNCH := 6.0            # the banner grows 12% about 40 units down its box as it lands
 const BANNER_COMPACT_FONT := 36

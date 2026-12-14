@@ -110,7 +110,7 @@ var _cam_y := 0.0
 ## Fraction of a simulation tick since the latest one (FixedStep.alpha), set by Main after each frame's
 ## ticks. Moving things are drawn at prev.lerp(now, alpha) (World._snapshot); 1 draws the latest tick.
 var alpha := 1.0
-## The open view's top edge on the screen, in viewport pixels (main sets it from Hud.top_row_bottom); -1 is World.OPEN_TOP of the height.
+## The open view's top edge on the screen, in viewport pixels (main feeds it Hud.band_foot); -1 is World.OPEN_TOP of the height.
 var open_top_px := -1.0
 var tear_strips: TearStrips          # the rift tears the standing rows wait in (0.13)
 var hero_p := Vector2.ZERO            # the hero's drawn position this frame (between the last two ticks)
@@ -690,12 +690,19 @@ func _camera(dt: float) -> void:
 		poly.append(hit)
 		r = maxf(r, hit.length())
 	w.set_view(poly)
-	# the open view: the same rays through the screen minus the top HUD row and a bottom thumb band (main sets open_top_px)
+	push_open()
+	w.view_r = clampf(r, 400.0, 1400.0)
+
+## The open view: the same rays as the visible ground, through the screen minus the top band (open_top_px) and a bottom thumb
+## band, given to the sim (World.set_open_view). Each frame after the camera moves; main also calls it before its ticks and
+## on a banner (Main.feed_open), with the camera where this frame's draw left it.
+func push_open() -> void:
+	if w == null or cam == null: return
+	var vs := get_viewport().get_visible_rect().size
 	var op := PackedVector2Array()
 	for c in open_rays(vs, open_top_px if open_top_px >= 0.0 else vs.y * World.OPEN_TOP):
 		op.append(ground_hit(cam.project_ray_origin(c), cam.project_ray_normal(c), w.pp))
 	w.set_open_view(op)
-	w.view_r = clampf(r, 400.0, 1400.0)
 
 ## The screen corners of the open view, in viewport pixels, top-left first: the whole width, from `top_px` down to
 ## World.OPEN_BOTTOM short of the bottom.

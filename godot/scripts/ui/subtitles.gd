@@ -115,6 +115,11 @@ func step(dt: float) -> void:
 func is_showing() -> bool:
 	return _left > 0.0
 
+## Landscape in a run: the foot of the subtitle in the band (Hud.band_foot) while it shows (or fades); -INF otherwise.
+func band_foot() -> float:
+	if not _band or _panel == null or not _panel.visible: return -INF
+	return _panel.get_global_rect().end.y
+
 func shown_text() -> String:
 	return _shown if _left > 0.0 else ""
 

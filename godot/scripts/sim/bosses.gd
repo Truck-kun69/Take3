@@ -144,7 +144,10 @@ func exposed(u: int) -> bool:
 
 ## The turn: the first time stage tyrant i falls under half life it roars for ROAR_T. It stands and attacks nothing, but
 ## stays hittable (an Exposed window it stood in ends); the attack in hand is called off (_cancel_attack). The screen
-## shakes and a banner names it. Each twin turns at its own half life.
+## shakes and a banner names it, held ROAR_T, so it is gone when the pack's rows stand in the top band (R12). Its line says
+## what the turn does: in Acts II-V the pack (_roar_end); in Act I, which has none, what half life does to every tyrant
+## (it walks faster, winds up sooner and rests less: _tyrant). Each twin turns at its own half life.
+const TURN_SAY := ["It moves and strikes faster.", "It calls its pack."]
 func _turn(i: int, st: Dictionary) -> void:
 	st.turned = true
 	_cancel_attack(st)
@@ -154,7 +157,7 @@ func _turn(i: int, st: Dictionary) -> void:
 	st.exposed = false
 	w.sw.set_speed(i, 0.0)
 	w.shake = maxf(w.shake, 0.8)
-	w.banner.emit("%s rages" % String(Story.act(w.stage).boss_name), "It calls its pack.", Content.col(Content.STAGES[w.stage].boss_col))
+	w.banner.emit("%s rages" % String(Story.act(w.stage).boss_name), TURN_SAY[1 if w.stage >= 1 else 0], Content.col(Content.STAGES[w.stage].boss_col), ROAR_T)
 
 ## Calls off the attack in hand: its telegraphs still on the ground (a wind-up's warning, a cleave's cone, a beam
 ## mid-sweep) are taken back, so none bites after it. Shots already flying fly on; the roar stops the rest (a volley's

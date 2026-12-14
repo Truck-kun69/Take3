@@ -153,6 +153,7 @@ func _process(dt: float) -> void:
 	var sh := w.shake * w.shake * 18.0 * float(Save.opt("shake"))
 	cam.position = w.pp + Vector2(sin(time * 53.0), cos(time * 47.0)) * sh
 	w.set_view(view_rect(vs, zoom, cam.position - w.pp))     # spawns, aim and screen-wide hits see what this camera shows
+	push_open()
 	var half := vs / zoom * 0.5 + Vector2(64, 64)
 	ground.position = cam.position
 	ground.scale = half
@@ -207,6 +208,23 @@ static func view_zoom(vs: Vector2) -> float:
 static func view_rect(vs: Vector2, z: float, off: Vector2) -> PackedVector2Array:
 	var h := vs / z * 0.5
 	return PackedVector2Array([off + Vector2(-h.x, -h.y), off + Vector2(h.x, -h.y), off + h, off + Vector2(-h.x, h.y)])
+
+## The open view's top edge on the canvas (main feeds it Hud.band_foot, as to WorldView3D); -1 keeps set_view's share cut.
+var open_top_px := -1.0
+## R12 (0.13 final review): the open view for the sim (World.set_open_view), as WorldView3D gives its own: this camera's
+## rectangle from open_top_px down to World.OPEN_BOTTOM short of the bottom. Each frame after set_view; main also calls it
+## before its ticks and on a banner (Main.feed_open).
+func push_open() -> void:
+	if w == null or open_top_px < 0.0: return
+	w.set_open_view(open_rect(get_viewport_rect().size, zoom, cam.position - w.pp, open_top_px))
+
+## The camera's world rectangle on a canvas of size vs (zoom z, centre off from the hero) from canvas row top_px down to
+## World.OPEN_BOTTOM short of the bottom: TL, TR, BR, BL relative to the hero.
+static func open_rect(vs: Vector2, z: float, off: Vector2, top_px: float) -> PackedVector2Array:
+	var h := vs / z * 0.5
+	var y0 := off.y - h.y + top_px / z
+	var y1 := off.y - h.y + vs.y * (1.0 - World.OPEN_BOTTOM) / z
+	return PackedVector2Array([Vector2(off.x - h.x, y0), Vector2(off.x + h.x, y0), Vector2(off.x + h.x, y1), Vector2(off.x - h.x, y1)])
 
 ## The angles (from, to) a ring (World.Tele shape 1) is drawn over: all the way round, or, for a ring with a gap (the closing
 ## seal), from one side of the gap round to the other, leaving out gap_dir +- gap_ang / 2, where it does no harm

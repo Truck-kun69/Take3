@@ -56,6 +56,8 @@ func _ready() -> void:
 	subtitles = Subtitles.new()
 	sub_layer.add_child(subtitles)
 	subtitles.hud = hud
+	hud.subs = subtitles
+	hud.coach = coach
 	voice_dir = VoiceDirector.new()
 	add_child(voice_dir)
 	hud.pause_pressed.connect(_pause)
@@ -321,6 +323,7 @@ func start(cfg: Dictionary) -> void:
 	_bind_view()
 	Diag.mark("view bound")
 	hud.bind(world)
+	world.banner.connect(_on_banner)
 	# the coach's first prompt is due: the act opens on its title alone, its narrated line waits for a later run
 	var first_steps := Coach.active_for(cfg, Save.data) and Coach.wants(Save.data, "move")
 	hud.act_banner(world, first_steps)
@@ -375,6 +378,7 @@ var _clock := FixedStep.new()
 var sim_us := 0.0                  # the last frame's simulation time (tests/render_bench's frame profile)
 func _sim(dt: float) -> void:
 	var n := _clock.advance(dt)
+	feed_open()
 	var t0 := Time.get_ticks_usec()
 	var st := state
 	for k in n:
@@ -383,7 +387,24 @@ func _sim(dt: float) -> void:
 	sim_us = float(Time.get_ticks_usec() - t0)
 	if view3d != null:
 		view3d.alpha = _clock.alpha()
-		view3d.open_top_px = Hud.top_row_bottom(UIKit.safe_margins(get_viewport().get_visible_rect().size))
+
+## R12 (0.13 final review): the open view's top is the foot of the top band as it stands (Hud.band_foot: the top HUD row,
+## and held sideways the banner, subtitle or tip up in it; from the HUD's cached safe area, not three display queries a
+## frame), given to the active view, which casts it into World.open_poly. Fed before each frame's ticks, and again on a
+## banner (_on_banner), which may come mid-tick: a Lockdown's banner and its first breaches come on the same one.
+func feed_open() -> void:
+	if world == null or hud == null: return
+	var top := hud.band_foot()
+	if view3d != null and view3d.w == world:
+		view3d.open_top_px = top
+		view3d.push_open()
+	elif view != null and view.w == world:
+		view.open_top_px = top
+		view.push_open()
+
+## Every banner, after the HUD has hung it (Hud.bind connects first): the open view takes the band it now holds.
+func _on_banner(_t: String, _s: String, _c: Color, _hold: float = 0.0) -> void:
+	feed_open()
 
 ## Run moments main presents itself (VoiceDirector voices the rest): a Rift Echo's exchange, written, in the
 ## subtitle banner: the exile's remark, then the narrator reading the fragment (2.2 s and 2.8 s, or longer to read

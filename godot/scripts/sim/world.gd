@@ -8,7 +8,7 @@ extends RefCounted
 
 signal level_up
 signal toast(text: String, col: Color)
-signal banner(title: String, sub: String, col: Color)
+signal banner(title: String, sub: String, col: Color, hold: float)   # hold: seconds on screen; most emits leave it out (the HUD's 2.8)
 signal ended(win: bool)
 signal merchant_open
 signal forge_open            # the hero stepped to a Wayside Forge (Director): main opens Screens.show_forge
@@ -1497,8 +1497,27 @@ func set_view(poly: PackedVector2Array) -> void:
 		poly[0].lerp(poly[3], 1.0 - OPEN_BOTTOM)])
 
 ## Replaces the open view (a view that knows its HUD and thumb bands better than set_view's shares); a bad polygon is ignored.
+## A view gives the screen under whatever text stands in the top band (main feeds it Hud.band_foot), so rows and breaches
+## stand under a banner, a subtitle or a tip, never behind it (R12, 0.13 final review). The sim knows only this polygon.
 func set_open_view(poly: PackedVector2Array) -> void:
 	if _poly_ok(poly): open_poly = poly
+
+## Is the ground point p (world coordinates) at least `margin` inside the open view? True with no open view (no 4 points).
+## ns: open_normals(), when the caller checks many points against one open view.
+func in_open(p: Vector2, margin: float = 0.0, ns: PackedVector2Array = PackedVector2Array()) -> bool:
+	if open_poly.size() != 4: return true
+	if ns.size() != 4: ns = open_normals()
+	var q := p - pp
+	for e in 4:
+		if (q - open_poly[e]).dot(ns[e]) > -margin: return false
+	return true
+
+## The open view's four outward unit normals, edge e = open_poly[e] -> open_poly[e + 1] (_open_normal).
+func open_normals() -> PackedVector2Array:
+	var ns := PackedVector2Array()
+	if open_poly.size() != 4: return ns
+	for e in 4: ns.append(_open_normal(e))
+	return ns
 
 ## At least 4 points and an area: a camera glitch gives neither.
 static func _poly_ok(poly: PackedVector2Array) -> bool:
