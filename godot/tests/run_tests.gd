@@ -75,6 +75,7 @@ func _ready() -> void:
 		_bossturn_tests()
 		_rules_tests()
 		_white_tests()
+		await _carried13_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -89,6 +90,8 @@ func _ready() -> void:
 		_rules_tests()
 	elif "white" in args:
 		_white_tests()
+	elif "carried13" in args:
+		await _carried13_tests()
 	elif "faces" in args:
 		_faces_tests()
 	elif "intensity" in args:
@@ -11663,3 +11666,77 @@ func _faces_tests() -> void:
 	var f3 := wc.cue_ok("tele_firebrand")
 	ok(f1 and not f2 and f3, "cue_ok(tele_firebrand): true, false at +0.4 s, true at +0.5 s (%s %s %s)" % [f1, f2, f3])
 	ok(wc.cue_ok("tele_seal") and wc.cue_ok("tele_seal"), "a cue with no gap is always ok")
+
+## 0.13 Task 17: the privacy text names what Copy report holds, Back from About returns to Options (menu and pause), and
+## the texture credits name the sets that ship.
+func _carried13_tests() -> void:
+	print("== carried13: privacy text, About's Back, texture credits")
+	var doc := FileAccess.get_file_as_string(ProjectSettings.globalize_path("res://") + "../docs/PRIVACY.md").replace("\n  ", " ")
+	for want in ["including", "app version", "OS name", "graphics self-test", "startup line"]:
+		ok(About.PRIVACY.contains(want), "the About privacy text holds \"%s\"" % want)
+		ok(doc.contains(want), "docs/PRIVACY.md holds \"%s\"" % want)
+	var sentence := "Copy report writes information including"
+	ok(About.PRIVACY.contains(sentence) and doc.contains(sentence), "both say Copy report writes information including the list")
+	# About's Back: the real main scene, from the main menu and from the pause menu
+	var sv: Node = get_node("/root/Save")
+	var keep: Dictionary = sv.data
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	mn.intro.skip()
+	mn._on_act("options", null)
+	mn.screens.show_about("menu")
+	ok(mn.screens.parent_page == "options" and mn.screens.about_back == "menu", "About from the menu notes Options as its parent")
+	mn.back()
+	ok(mn.screens.page == "sub" and mn.screens.parent_page == "" and mn.state == "menu" and _page_has(mn.screens, "Audio"), "menu route: Back from About shows Options")
+	mn.back()
+	ok(mn.screens.page == "menu", "menu route: the next Back shows the main menu")
+	mn._on_act("options", null)
+	mn.screens.show_about("menu")
+	var about_back_btn := _find_button(mn.screens, "Back")
+	if about_back_btn != null: about_back_btn.pressed.emit()
+	ok(mn.screens.parent_page == "" and _page_has(mn.screens, "About"), "About's own Back shows Options and restores the parent")
+	mn.back()
+	ok(mn.screens.page == "menu", "after About's own Back, Back leaves Options for the menu")
+	mn._on_act("campaign", 0)
+	for k in 30: mn._process(1.0 / 60.0)
+	mn._pause()
+	mn.screens.show_options("resume_pause")
+	mn.screens.show_about("resume_pause")
+	mn.back()
+	ok(mn.state == "pause" and mn.screens.page == "sub" and mn.screens.parent_page == "" and _page_has(mn.screens, "Audio"), "pause route: Back from About shows Options")
+	mn.back()
+	ok(mn.state == "pause" and mn.screens.page == "pause", "pause route: the next Back shows the pause menu")
+	mn.free()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	sv.data = keep
+	# the texture credits
+	var dir := "res://models/textures/"
+	var cred := FileAccess.get_file_as_string(dir + "CREDITS.md")
+	var shipped: Array = []
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with("_col.jpg"): shipped.append(f.trim_suffix("_col.jpg"))
+	var named: Array = []
+	for line in cred.split("\n"):
+		if line.begins_with("| ") and not line.begins_with("| Set") and not line.begins_with("|---"):
+			named.append(line.split("|")[1].strip_edges())
+	shipped.sort()
+	named.sort()
+	ok(shipped == named and not named.is_empty(), "CREDITS.md names exactly the shipped sets (named %s, shipped %s)" % [str(named), str(shipped)])
+	for n in named: ok(FileAccess.file_exists(dir + n + "_col.jpg"), "%s has a %s_col.jpg" % [n, n])
+
+## the first Label or Button text under n, searched for a word (a page's identity in these tests)
+func _page_has(n: Node, word: String) -> bool:
+	if (n is Label and (n as Label).text.contains(word)) or (n is Button and (n as Button).text.contains(word)): return true
+	for c in n.get_children():
+		if _page_has(c, word): return true
+	return false
+
+func _find_button(n: Node, text: String) -> Button:
+	if n is Button and (n as Button).text == text: return n as Button
+	for c in n.get_children():
+		var r := _find_button(c, text)
+		if r != null: return r
+	return null

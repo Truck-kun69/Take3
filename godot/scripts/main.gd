@@ -457,11 +457,14 @@ func back() -> void:
 	match state:
 		"play": _pause()
 		"pause":
-			if screens.page != "pause": screens.show_pause(world)
+			if screens.page != "pause":
+				if screens.parent_page == "options": screens.leave_about()    # About: back to Options first
+				else: screens.show_pause(world)
 			else: _resume()
 		"menu":
 			if screens.page != "menu":
-				if screens.parent_page == "camp": CampPages.show_camp(screens)    # a Camp station: back to the Camp
+				if screens.parent_page == "options": screens.leave_about()        # About: back to Options first
+				elif screens.parent_page == "camp": CampPages.show_camp(screens)    # a Camp station: back to the Camp
 				else: _menu()
 		"merchant", "forge": _resume()
 		"whisper": _on_act("bargain", "")

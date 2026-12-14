@@ -12,9 +12,10 @@ Broken Skies: Rift Survivors does not collect, store on a server, or share any p
   per mode, and what ended your runs). The play log is stored only in that save and is never sent anywhere.
   Uninstalling the app deletes all of it.
 - **Copy save and Copy report act only when you tap them.** Copy save puts your progress on your phone's
-  clipboard as text. Copy report puts your phone model, Android version, CPU count, memory, graphics card name and driver,
-  screen size, sound settings, graphics settings, last benchmark, the date and time, the game's recent log and
-  the play log on the clipboard. Neither sends anything anywhere; where you paste the text is your choice.
+  clipboard as text. Copy report writes information including the app version, the OS name, your phone model,
+  Android version, CPU count, memory, graphics card name and driver, screen size, sound settings, graphics
+  settings, the graphics self-test results, last benchmark, the startup line, the date and time, the game's
+  recent log and the play log to the clipboard. Neither sends anything anywhere; where you paste the text is your choice.
 - **Children.** The game is not directed at children under 13 and collects no data from anyone.
 
 This text is also in the game, under Options › About, together with the licences and a list of the assets made

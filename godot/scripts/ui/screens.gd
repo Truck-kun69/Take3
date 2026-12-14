@@ -10,6 +10,8 @@ var page := ""                 # what is showing: "menu", "pause", "" (closed) o
 var _sel_item := -1           # index into the combined gear list in the stash screen
 var _sel_node := -1
 var _craft_msg := ""
+var about_back := "menu"        # the `back` Options had when About opened (restored by leave_about)
+var _about_prev_parent := ""
 var parent_page := ""          # "camp" while a Camp station (or a page opened from the Camp) is up: Back returns there
 var _in_stash := false         # the Gear page is up (a redraw of it is not a new visit)
 var _stash_new: Array = []     # the finds marked NEW on this visit to the Gear page
@@ -1192,10 +1194,18 @@ func show_options(back: String = "menu") -> void:
 
 ## Options > About: privacy, licences and the AI-made assets (About holds the texts). Back returns to Options.
 func show_about(back: String = "menu") -> void:
+	if parent_page != "options": _about_prev_parent = parent_page
+	about_back = back
+	parent_page = "options"                      # main.back() reads this: Back from About returns to Options
 	var v := _open(900)
 	_title(v, "About", "Broken Skies: Rift Survivors " + Diag.version())
 	About.fill(v)
-	UIKit.foot(v).add_child(UIKit.button("Back", func(): show_options(back), 52))
+	UIKit.foot(v).add_child(UIKit.button("Back", leave_about, 52))
+
+## Back from About (its button and main.back()): Options again, under the parent page it had before About opened.
+func leave_about() -> void:
+	parent_page = _about_prev_parent
+	show_options(about_back)
 
 ## Graphics > UI scale: the canvas scale on top of the automatic one (main._ui_scale), in four steps. The value is
 ## the scale this screen applies (main clamps it where the pages would no longer fit), with a note when it is less.
