@@ -10867,9 +10867,6 @@ func _white_tests() -> void:
 	wt._text(Vector2.ZERO, 5.0, Color.WHITE, 0, -1)
 	ok(wt.texts.size() == 1, "turned on, the plain number shows after 4:00 again")
 	Save.data.options = keep_opts
-	# the hostile discs share their strength: one at full, four at 1.5 / 4 each, never below the floor
-	ok(FX3D.tele_stack_k(0) == 1.0 and FX3D.tele_stack_k(1) == 1.0 and absf(FX3D.tele_stack_k(4) - 0.375) < 0.001 and FX3D.tele_stack_k(40) == FX3D.TELE_STACK_MIN,
-		"the stacked-disc factor: 1 for one, 1.5/n for n, floor %.2f" % FX3D.TELE_STACK_MIN)
 
 func _rules_tests() -> void:
 	print("== 0.13: Torment flattens for the campaign and each tier adds a rule")

@@ -441,31 +441,36 @@ Rows of one are about 2.5 times the real tear count and are over; the real count
 
 Captures: `godot/tests/timeline_shot.tscn` (Act V, Emberwitch, seed 4207, mid profile at Normal, the bot playing, 2340x1080, High,
 xvfb Mobile) and `late_bench.tscn -- 3 <png>`; the figure is the share of pixels with CIE L* >= 80 within 400 px of (1170, 540)
-(`tools/art/near_white.py`; it reproduces review6's table on review6's frames). Before = a9c214e, after = this commit. The run is not
-repeatable frame for frame (the bot's pace differs run to run: the 8:02 boss frame measured 38.6% in one before run and 20.4% in another).
+(`tools/art/near_white.py`; it reproduces review6's table on review6's frames). Before = a9c214e. After = the final tree, two
+separate runs of the same command (r1, r2). Single frames vary by about 10 points between runs (the bot's pace differs; the 8:02
+boss frame measured 38.6% in one before run and 20.4% in another).
 
-| Frame | Before | After |
-|---|---|---|
-| 4:40 | 25.8 | 10.2 |
-| 5:20 | 19.8 | 21.2 |
-| 6:00 | 24.2 | 17.0 |
-| 6:40 | 54.2 | 21.7 |
-| 7:10 | 46.6 | 18.5 |
-| 7:50 | 50.4 | 16.2 |
-| boss arrives | 38.6 | 18.1 |
-| boss half life | 37.4 | 7.0 |
-| late_bench High | 26.7 | 18.9 |
+| Frame | Before | After r1 | After r2 |
+|---|---|---|---|
+| 4:40 | 25.8 | 5.3 | 4.1 |
+| 5:20 | 19.8 | 9.4 | 19.5 |
+| 6:00 | 24.2 | 22.7 | 23.3 |
+| 6:40 | 54.2 | 19.8 | 8.9 |
+| 7:10 | 46.6 | 33.5 | 28.2 |
+| 7:50 | 50.4 | 22.5 | 25.0 |
+| boss arrives | 38.6 | 37.8 | 37.7 |
+| boss half life | 37.4 | 14.7 | 21.9 |
+| late_bench High | 26.7 | 24.4 | 30.1 |
 
-What changed: the ice (water.gdshader) is darker, soft-edged and less specular (median L* of the ice pixels 82-98 before, 55-59 after),
+The 15% gate is not met and is parked for the owner. What changed: the ice (water.gdshader) is darker, soft-edged and less specular,
 hit pops take the act's accent (`WorldView3D.hit_col`) at 0.15, the squash is halved, the hero ring has a dark outline (a subtracting
-decal, `decal_dark.gdshader`), the full-screen flash takes the hero's colour at most 0.35 opaque, hostile telegraph discs share their
-strength when stacked (`FX3D.tele_stack_k`), and plain damage numbers stay hidden from 4:00 unless Options > "Plain numbers after
-4:00" is on. The brief's ice albedo (0.24-0.42 to 0.40-0.60) measured L* 76 lit in Act V's sun (water probe, ice only); it is scaled by
-0.55 here (L* 58) and the ice's specular drops from 0.6 to 0.25. 
+decal, `decal_dark.gdshader`), the full-screen flash takes the hero's colour at most 0.35 opaque, and plain damage numbers stay
+hidden from 4:00 unless Options > "Plain numbers after 4:00" is on (Step 7 was used).
 
-Seven of the nine frames are still over 15%. What is left is not ice, hit pops or text: the additive effects stacked round the
-hero (Mortar and Firebrand fills and lines, the hero's own blast, boss rings). A four-Mortar still read 18.6% before the stacked-disc
-rule and 11.1% after.
+Ice: the brief's albedo (0.24-0.42 to 0.40-0.60) measured a median L* of 76 once lit in Act V's sun (a staged lake, ice only), above the
+spec's aim of 55-60, so it is scaled by 0.55 (L* 58) and the ice's specular drops from 0.6 to 0.25. Median ice L* in the captured
+frames: 83-98 before, 54-59 after.
+
+What remains: additive threat effects stacked round the hero (Mortar fills, Firebrand lines, the hero's own blast, boss rings), seen in
+the L* >= 80 masks. Proposed levers for the owner, none built (they change goal 3's danger look): a stack rule that makes overlapped
+hostile discs share their strength (a four-Mortar still went from 18.6% to 11.1% with one, then reverted); a lower hostile fill alpha;
+a lower Firebrand line alpha; a cap on the hero blast glow.
 
 late_bench against a9c214e, High, six seeds, three runs a side (`tools/late_compare.py`): median per-seed sim+view delta +1.6%
-(sim -0.3%, view +3.9%); per seed +10.4, +3.9, -4.2, -0.6, +9.8, -22.4. Within noise (at most +5%).
+(sim -0.3%, view +3.9%); per seed +10.4, +3.9, -4.2, -0.6, +9.8, -22.4. Within noise (at most +5%). Measured before the revert of the
+stack rule, which only removes work.

@@ -923,11 +923,6 @@ func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner
 ## depth-tested, the pack hid 43-79% of it in 7 frozen fights; on top 89-97% shows and 0-2% of the hero is repainted.
 ## The pool stays under the bodies (on top it washed the hero's colour over the foes beside it).
 const HERO_RING_R := 34.0
-const TELE_STACK := 1.5                    # the strength the hostile discs share between them (one is drawn at full strength)
-const TELE_STACK_MIN := 0.3
-## The alpha factor of each of n hostile telegraph discs: 1 for one disc, then TELE_STACK / n, at least TELE_STACK_MIN.
-static func tele_stack_k(n: int) -> float:
-	return 1.0 if n <= 1 else maxf(TELE_STACK_MIN, TELE_STACK / float(n))
 func _decals() -> void:
 	_decal_used = 0
 	if not w.over and w.hp > 0.0:
@@ -944,18 +939,10 @@ func _decals() -> void:
 	if w.arena_r > 0.0:
 		_circle(Vector2.ZERO, w.arena_r + 20.0, 1, Color(0.75, 0.5, 1.0, 0.8), 1.0, w.arena_r / (w.arena_r + 20.0))
 	var calm := 1.0 if bool(Save.opt("reduce_flash")) else 0.0
-	# the hostile discs add (blend_add): four Mortar circles on the hero, or a Lockdown's volleys, summed to near-white over the
-	# centre of the screen (0.13 goal 6: 18% of the centre in a four-Mortar still, 20-33% in Act V frames). Past one,
-	# each is dimmed so that their sum stops growing; the edge ring and the hatching stay readable
-	var disc_n := 0
-	for z in w.teles:
-		if z.shape == 0 and z.hostile and z.col.a > 0.01: disc_n += 1
-	var disc_k := tele_stack_k(disc_n)
 	for z in w.teles:
 		if z.col.a <= 0.01: continue
 		var prog := 1.0 - clampf(z.arm / z.arm_max, 0.0, 1.0) if z.arm > 0.0 else 1.0
 		var c := Color(z.col.r, z.col.g, z.col.b, minf(1.0, z.col.a + 0.3))
-		if z.shape == 0 and z.hostile: c.a *= disc_k
 		match z.shape:
 			0:
 				# hatched for everyone, not only in the colour-blind mode: a hostile zone and your own ground can share a
