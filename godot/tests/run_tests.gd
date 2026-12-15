@@ -9778,6 +9778,10 @@ func _edge_view_tests() -> void:
 	w.director.next_t = 1.0e9
 	for f in 2: await get_tree().process_frame
 	var V: WorldView3D = mn.view3d
+	# An empty field first: the jump to 4:10 makes the supply send a row on main's very first tick, before the view has cast its
+	# rays into open_poly, so its slots lie outside the real view (some beyond the view's cull radius, which the view rightly never draws).
+	for i in range(w.sw.n - 1, -1, -1): w.sw.remove(i)
+	w.tears.clear()
 	var made := w.spawn_row(8, Vector2.UP)
 	for f in 3: await get_tree().process_frame
 	var cut := PackedVector2Array([w.view_poly[0].lerp(w.view_poly[3], World.OPEN_TOP), w.view_poly[1].lerp(w.view_poly[2], World.OPEN_TOP),
@@ -9791,6 +9795,14 @@ func _edge_view_tests() -> void:
 		if w.open_poly[k].distance_to(cut[k]) > 0.5: differs = true
 		if not bb.has_point(w.open_poly[k]): inside = false
 	ok(made == 8 and w.open_poly.size() == 4 and differs and inside, "3D run: the open view comes from the view's own rays, not the share cut, and lies inside the view")
+	# Freeze main and the view: on the wall clock a tick (the supply's next row, a row's lift) can land after the view's last upload,
+	# or several in one frame, and the sim's count and the uploaded buffer differ by a member or two under load. One tick and one
+	# view update by hand, then both are counted from the same state (the tear strips below read that state too).
+	mn.set_process(false)
+	V.set_process(false)
+	_fury_ticks(w, 1)
+	V.alpha = 1.0
+	V._process(FixedStep.STEP)
 	var shrouded := 0
 	for i in w.sw.n:
 		if (w.sw.flags[i] & Swarm.F_SHROUD) != 0: shrouded += 1
