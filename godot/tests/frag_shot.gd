@@ -4,7 +4,8 @@ extends Node
 ##   xvfb-run -a godot --path godot --rendering-method mobile --resolution 2340x1080 res://tests/frag_shot.tscn -- <out.png> [three|pickup] [stage] [classic2d]
 ## three: a fragment of each kind (Rupture dropped among three splinters), a splinter alone, a small pack coming in.
 ## pickup: a Greed fragment taken at the hero with Rupture already held; the frame 0.12 s after (the burst, the ring, the banner).
-## classic2d: the Classic 2D view (Options > View), else 3D. Prints "FRAGSHOT <out> ..." before it quits.
+## classic2d: the Classic 2D view (Options > View), else 3D. Prints "FRAGSHOT <out> ..." before it quits, and in 3D first
+## "FRAGPOS <i> <centre x y> <tip x y> <side x y>" for each shard as drawn, in w.picks order.
 var main: Node
 var out := "user://frag.png"
 var mode := "three"
@@ -72,6 +73,20 @@ func _process(dt: float) -> void:
 		var kinds: Array = []
 		for p in w.picks:
 			if p.k == "fragment": kinds.append(p.data)
+		if main.use_3d():   # each shard's centre, tip and side on screen, as drawn (for sampling its body's colour). Under xvfb
+			# unproject_position has answered both in the window's pixels and in the 1280x720 base: a sampler checks the scale.
+			var v3: WorldView3D = main.view3d
+			var sm: MultiMesh = v3.fx.pick_mm["shard"].multimesh
+			var b := sm.buffer
+			for i in range(0, sm.visible_instance_count, 2):        # a shard, then its core
+				var o := i * 20
+				var org := Vector3(b[o + 3], b[o + 7], b[o + 11])
+				var up := Vector3(b[o + 1], b[o + 5], b[o + 9])       # the basis' y column: centre to tip
+				var side: Vector3 = v3.cam.global_basis.x * Vector3(b[o], b[o + 4], b[o + 8]).length() * 0.5   # its ring's radius, across the screen
+				var c := v3.cam.unproject_position(org)
+				var tip := v3.cam.unproject_position(org + up)
+				var sd := v3.cam.unproject_position(org + side)
+				print("FRAGPOS %d %d %d %d %d %d %d" % [i / 2, roundi(c.x), roundi(c.y), roundi(tip.x), roundi(tip.y), roundi(sd.x), roundi(sd.y)])
 		print("FRAGSHOT %s mode=%s view=%s t=%.2f fragments=%s held=%s" % [out, mode, "3D" if main.use_3d() else "Classic 2D", w.t, str(kinds), str(Save.data.fragments)])
 		main._free_world()
 		main.queue_free()

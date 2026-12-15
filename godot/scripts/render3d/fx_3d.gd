@@ -699,6 +699,12 @@ func _debris_upload() -> void:
 	if d_n > 0: mm.buffer = _db          # nothing to draw: skip the upload
 	mm.visible_instance_count = d_n
 
+## A fragment's shard (0.13): its body's emission is low enough that, lit, it stays in its kind's colour (at 2.0, with its beam
+## crossing it, ACES took it past 1.0 and at play zoom it read near-white, 21-28 dE00 from its kind); its white core is the
+## bright part. Its beam starts at its tip (SHARD_TOP over the ground), not under it.
+const SHARD_EM := 0.35
+const SHARD_CORE_EM := 2.5
+const SHARD_TOP := 30.0
 func _pickups(gn: int) -> int:
 	var counts := {"disc": 0, "orb": 0, "box": 0}
 	var crystals := {"octa": [], "shard": []}      # [transform, colour, custom] each: uploaded whole (_crystals)
@@ -734,9 +740,9 @@ func _pickups(gn: int) -> int:
 			"fragment":
 				# a fragment (0.13, the owner's call): a tall faceted shard in its kind's colour round a white core (below), its
 				# beam in that colour, a ring at its feet (_decals) and its kind's icon over it (Overlay3D._fragments)
-				shape = "shard"; c = Content.fragment_col(String(p.data)); s = Vector3(11, 13, 11); em = 2.0; hy = 15.0     # 26 tall, 11 wide
-				if bn < 120:
-					bmm.set_instance_transform(bn, Transform3D(Basis().scaled(Vector3(14, 260, 14)), Vector3(pos.x, gy + 130.0, pos.y)))
+				shape = "shard"; c = Content.fragment_col(String(p.data)); s = Vector3(11, 13, 11); em = SHARD_EM; hy = 15.0     # 26 tall, 11 wide
+				if bn < 120:          # rising from its tip: the beam adds its colour twice over (blend_add, both faces) to what it crosses
+					bmm.set_instance_transform(bn, Transform3D(Basis().scaled(Vector3(14, 260, 14)), Vector3(pos.x, gy + SHARD_TOP + 130.0, pos.y)))
 					bmm.set_instance_color(bn, Color(c, 0.8))
 					bn += 1
 			"splinter": shape = "octa"; c = Color("c48aff"); s = Vector3(8, 16, 8); em = 2.0      # a Breach splinter: the violet octahedron
@@ -752,7 +758,7 @@ func _pickups(gn: int) -> int:
 			if cl.size() + (2 if shape == "shard" else 1) > pick_mm[shape].multimesh.instance_count: continue
 			cl.append([xf, c, Color(em, 0.2, 0.0, 0.0)])
 			if shape == "shard":            # its white core, written after it: the shard's layer writes no depth, so it shows through
-				cl.append([Transform3D(rot.scaled(s * 0.45), xf.origin), Color(1, 1, 1), Color(2.5, 0.2, 0.0, 0.0)])
+				cl.append([Transform3D(rot.scaled(s * 0.45), xf.origin), Color(1, 1, 1), Color(SHARD_CORE_EM, 0.2, 0.0, 0.0)])
 		else:
 			var mm: MultiMesh = pick_mm[shape].multimesh
 			var n: int = counts[shape]

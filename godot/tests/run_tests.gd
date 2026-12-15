@@ -11389,6 +11389,17 @@ func _fragment_tests() -> void:
 	var same := got.size() == want.size()
 	for i in mini(got.size(), want.size()): same = same and (got[i] as Color).is_equal_approx(want[i])
 	ok(sm.visible_instance_count == 6 and same, "3D: the shard layer holds 3 shards and 3 white cores, each in its own kind's colour (%s)" % str(got))
+	# fix round 1: at emission 2.0, with its beam crossing it, a shard's body read near-white at play zoom (ACES; 21-28 dE00 from its
+	# kind in three_3d_before.png). Its body is lit colour with a little emission, its core the bright part, its beam over its tip
+	var ems: Array = []
+	for i in sm.visible_instance_count: ems.append(snappedf(sb[i * 20 + 16], 0.001))
+	var em_ok := ems.size() == 6 and FX3D.SHARD_EM <= 0.5 and FX3D.SHARD_CORE_EM >= 4.0 * FX3D.SHARD_EM
+	for i in ems.size(): em_ok = em_ok and is_equal_approx(float(ems[i]), FX3D.SHARD_CORE_EM if i % 2 == 1 else FX3D.SHARD_EM)
+	var tip_h := 0.0
+	for i in range(0, sm.visible_instance_count, 2):
+		tip_h = maxf(tip_h, sb[i * 20 + 7] + Vector3(sb[i * 20 + 1], sb[i * 20 + 5], sb[i * 20 + 9]).length() - v3.ground_y(at3[i / 2]))
+	ok(em_ok and tip_h > 0.0 and tip_h <= FX3D.SHARD_TOP + 0.01,
+		"3D: each shard's body glows at %.2f and its core at %.2f (%s); its tip %.1f over the ground, its beam from %.0f" % [FX3D.SHARD_EM, FX3D.SHARD_CORE_EM, str(ems), tip_h, FX3D.SHARD_TOP])
 	var ob := om.buffer
 	ok(om.visible_instance_count == 1 and ob.size() >= 20 and Color(ob[12], ob[13], ob[14]).is_equal_approx(violet), "3D: the octahedra hold the splinter alone, in violet")
 	var sa := sm.mesh.get_aabb()
