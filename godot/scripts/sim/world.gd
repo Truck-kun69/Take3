@@ -513,8 +513,9 @@ func dmg_mult() -> float:
 ## (3:00) and in all of Act I (so a first run and Act I's opening are 0.11.8's), at its top from the boss's arrival on.
 ## The run clock and the act only, never the hero's stats. Every lever before it raised the mid bot's damage taken but
 ## left its lowest life at a median 72%: Act III and Act V were won every time.
+## DMG_LATE_K 3.5 is the owner's call (15 Dec 2026), raised from 3.0.
 const DMG_LATE_T := 180.0
-const DMG_LATE_K := 3.0
+const DMG_LATE_K := 3.5
 const DMG_LATE_P := 1.0
 
 func dmg_late() -> float:

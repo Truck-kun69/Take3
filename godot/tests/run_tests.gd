@@ -79,6 +79,7 @@ func _ready() -> void:
 		_rules_tests()
 		_white_tests()
 		await _carried13_tests()
+		_calls_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -94,6 +95,8 @@ func _ready() -> void:
 		await _r12_turn_tests()
 	elif "rules" in args:
 		_rules_tests()
+	elif "calls" in args:
+		_calls_tests()
 	elif "white" in args:
 		_white_tests()
 	elif "carried13" in args:
@@ -11226,6 +11229,11 @@ func _de00(a: Color, b: Color) -> float:
 ## won act's phone minutes. The atlas, the Rift Guardian and the Herald keep their own life.
 ## 0.13 goal 6: the late screen is not washed white. Act-tinted hit pops, a hero-coloured HUD flash, and the heights that
 ## stand on ice (M1, the camera's first snap) as 0.12.1's stand_y tests build them.
+## The owner's calls (15 Dec 2026), 0.13.0. Later tasks append their checks here.
+func _calls_tests() -> void:
+	ok(World.DMG_LATE_K == 3.5, "Act V late damage is the owner's 3.5")
+
+
 func _white_tests() -> void:
 	print("== white: hit_col, flash_color, standing on ice")
 	for st in Content.STAGES.size():

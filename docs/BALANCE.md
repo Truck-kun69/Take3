@@ -1280,7 +1280,7 @@ rename), marked (0.12.2). "Not met, owner's call pending (R28/R31c/R32d)" marks 
 |---|---|---|---|---|
 | Mid A1 Normal wins | >= 14 of 16 | 15/16 | 16/16 (r13_n0) | yes |
 | Mid A3 Normal wins | about 70% (15/16 allowed) | 14/16 | 16/16 (r13_n2) | no, over; carried (R13/R19/R27c: no cut allowed at 16/16) |
-| Mid A5 Normal wins | 8-10 of 16 (16-20 of 32) | 8/16 (0.12.2) | 13/16 (r13_a5); 24/32 (r13_a5x) | not met, owner's call pending (R28/R31c) |
+| Mid A5 Normal wins | 8-10 of 16 (16-20 of 32) | 8/16 (0.12.2) | 12/16 (r14_a5); 21/32 (r14_a5x), at DMG_LATE_K 3.5 (owner's call, 15 Dec 2026; was 13/16 and 24/32 at 3.0) | not met: 2 over on 16, 1 over on 32; the owner's 3.5 is the last Act V lever, no more tuning |
 | Mid deaths | most after 5:00 | 88% of 8 (0.12.2) | 100% (r13_a5, r13_a5x), 75% of 4 (matrix) | yes |
 | fresh1 wins | 8-10 of 16 | 10/16 | 12/16 (r13_f1) | no, over by 2. Act I got easier, not harder. Its first two minutes are identical: every row's level-up times before 120 s equal g1_f1's (16 of 16) |
 | Kills a run, cell median | <= 13,200 | 7776 (0.12.2) | at most 9098 (matrix), 8701 (single cells) | yes |
@@ -1295,8 +1295,8 @@ rename), marked (0.12.2). "Not met, owner's call pending (R28/R31c/R32d)" marks 
 | Goal 2: deaths inside a Lockdown, mid matrix Normal-Torment II | <= 25% (fewer than 12 deaths: at most 3) | 18/22 (82%) | 1/4 (r13_mx2); pooled with r13_a5x 5/12 (42%) | matrix alone yes; pooled no (carried from Tasks 8, 13) |
 | Goal 4: mid Normal boss fight, Acts II-V | median 60-90 s | 95, 62, 162, 155 (the spec's 0.12.1 fights, A2-A5) | A2 55.2 (16; 60.0 on 32), A3 82.2, A4 72.8 (32), A5 67.7 (16; 81.8 on 32) | A2 at the edge: see the ruling; the rest yes |
 | Goal 4: mid Torment II boss fight, every act | median <= 150 s | | A1 39.7, A2 87.2, A3 116.2, A4 93.8, A5 121.4 | yes |
-| Goal 5: mid A5 Torment I wins | 6-7 of 16 | not measured | 11/16 (r13_a5t1) | not met, owner's call pending (R28/R31c) |
-| Goal 5: mid A5 Torment II wins | 4 of 16 | 3/16 (0.12.1) | 11/16 (r13_a5t2) | not met, owner's call pending (R28/R31c) |
+| Goal 5: mid A5 Torment I wins | 6-7 of 16 | not measured | 8/16 (r14_a5t1), at DMG_LATE_K 3.5 (was 11/16) | not met, 1 over (was 4 over) |
+| Goal 5: mid A5 Torment II wins | 4 of 16 | 3/16 (0.12.1) | 12/16 (r14_a5t2), at DMG_LATE_K 3.5 (was 11/16) | not met, 8 over (one more than before; within 16-seed noise) |
 | Goal 5: Torment III-VI, Acts I, III, V | no rise over one run in eight | | A1 and A3 none; A5 on 16 seeds 5, 7, 4, 5 of 16 (none over 2/16); on 8 seeds one flag, T5 1/8 to T6 3/8 | yes on 16 seeds; one 8-seed flag, see the ruling |
 | Goal 6: near-white pixels, late frames | <= 15% | 20-54% before | after r1 5.3-37.8%, after r2 4.1-37.7% | not met, owner's call pending (R32d); see docs/OPTIMIZATION.md |
 | Goal 3: threat icons, colours and sounds | no balance measure | | unit group `faces` | n/a |
@@ -1342,3 +1342,70 @@ It is reported as at the edge of the band.
   champion steps out first (the owner's call). Lockdown timeouts stayed over 25%, unmet.
 - Task 13 (goal 4): BOSS_LIFE shares 1.0 / 1.2 / 1.1 / 0.7 / 0.8 (0.8 for Act IV from this task); DMG_LATE_K stays 3.0, no cut (A3 already 16/16, R27c).
 - Task 15 (goal 5): TORMENT_CAMPAIGN at its starting values (R31), moved within 0.2 and back, no band moved; Torment I-II unmet and parked.
+
+## Owner's calls (15 Dec 2026): DMG_LATE_K 3.5
+
+The owner raised Act V's late damage from 3.0 to 3.5 (`World.DMG_LATE_K`, `world.gd`). Nothing else moved: no other constant, no table. The late term is
+1 + K x act / 4 x (clock share), so at the boss's arrival the foe-damage multiplier is 1 + K x act / 4 with act 1-4 for Acts II-V: Act II 1.88 (1.75 at 3.0),
+Act III 2.75 (2.50), Act IV 3.63 (3.25), Act V 4.50 (4.00); Act I stays 1.0. Acts II-IV move with it, so they were measured again, not only Act V. Pin: `_calls_tests()` ("Act V late damage is the owner's 3.5"); the existing R52 check reads the
+constant symbolically. Tags are in `build/balance/` (scratch, not committed). The bot harness is deterministic, so every cell is the same per seed on an unchanged tree.
+
+| tag | command | tree |
+|---|---|---|
+| r13f_a1, r13f_a5 | `run_cell.sh <tag> 4 mid 0 0 16`, `... 4 0 16` | 79430ef (K 3.0, the baselines; 29a4a46 changed tests only) |
+| r14b_a2, r14b_a3, r14b_a4 | `run_cell.sh <tag> 4 mid 1 0 16`, `2`, `3` | 29a4a46 (K 3.0) |
+| r14_a1 | `run_cell.sh r14_a1 4 mid 0 0 16` | K 3.5 |
+| r14_a2-r14_a5 | `run_cell.sh r14_a<n> 4 mid <n-1> 0 16` | K 3.5 |
+| r14_a5x | `run_cell.sh r14_a5x 4 mid 4 0 32` | K 3.5 |
+| r14_a5t1, r14_a5t2 | `run_cell.sh <tag> 4 mid 4 1 16`, `... 4 2 16` | K 3.5 |
+| r14_mx | `run_matrix.sh r14_mx 4 4` | K 3.5 |
+| r14_tiers | `run_tiers.sh r14_tiers 4 8` | K 3.5 |
+| r14_v3-r14_v6 | `run_cell.sh r14_v<t> 4 mid 4 <t> 16` (Act V Torment III-VI at 16 seeds) | K 3.5 |
+
+The "before" for Torment I and II, the 32-seed Act V cell, the matrix and the tiers are the Task 18 cells (r13_a5t1, r13_a5t2, r13_a5x, r13_mx2, r13_tiers2), measured
+at 3.0 on the Task 18 tree; only Acts I and V (r13f_*) and Acts II-IV (r14b_*) were re-run on the release tree before the change.
+
+### Act I identity
+
+r14_a1 against r13f_a1, all 16 seeds: won, t and kills identical on every row (16 of 16). Act I's multiplier is exactly 1, so the change cannot touch it.
+
+### Mid Normal, Acts II-V, 16 seeds (before at K 3.0, after at 3.5)
+
+| act | wins before | wins after | boss fight median before (s) | after (s) |
+|---|---|---|---|---|
+| A2 | 16/16 (r14b_a2) | 16/16 (r14_a2) | 60.0 | 52.8 |
+| A3 | 16/16 (r14b_a3) | 15/16 (r14_a3) | 73.4 | 76.8 |
+| A4 | 16/16 (r14b_a4) | 15/16 (r14_a4) | 75.3 | 60.2 |
+| A5 | 13/16 (r13f_a5) | 12/16 (r14_a5) | 71.2 | 67.8 |
+| A5, 32 seeds | 24/32 (r13_a5x, Task 18 tree) | 21/32 (r14_a5x) | 81.8 | 83.8 |
+
+Fights are medians over won fights. Acts III and IV each lose one win, Act V loses one on 16 seeds and three on 32.
+
+### Against the measures
+
+| Measure | Target | Before | After (K 3.5) | Met |
+|---|---|---|---|---|
+| Mid A3 Normal wins | at least 11/16 (the stop bar of this task) | 16/16 | 15/16 (r14_a3) | yes |
+| Mid A5 Normal wins | 8-10 of 16 (16-20 of 32) | 13/16; 24/32 | 12/16; 21/32 | no: 2 over on 16, 1 over on 32 |
+| Mid A5 Torment I wins | 6-7 of 16 | 11/16 | 8/16 | no: 1 over |
+| Mid A5 Torment II wins | 4 of 16 | 11/16 | 12/16 | no: 8 over |
+| Boss fight, mid Normal Acts II-V | median >= 45 s | 60.0 / 73.4 / 75.3 / 71.2 (A2-A5) | 52.8 / 76.8 / 60.2 / 67.8; A5 83.8 on 32 | yes (lowest 52.8) |
+| Goal 4: boss fight, mid Normal Acts II-V | median 60-90 s | A2 60.0, A3 73.4, A4 75.3, A5 71.2 | A2 52.8 (under 60), A3 76.8, A4 60.2, A5 67.8 (83.8 on 32) | A2 no, 7 s under; the rest yes |
+| Goal 4: mid Torment II boss fight | median <= 150 s | A5 121.4 | A5 136.7 (r14_a5t2); matrix cells A2 94.5, A3 85.8, A4 69.3, A5 130.8 | yes |
+| Foes on screen, 4:00 to the boss, mid A5 Normal | median >= 40; <= 20% under 10 | 38; 3% (r13f_a5, 16); 39; 3% (r13_a5x, 32) | 38; 3% (r14_a5, 16); 39; 3% (r14_a5x, 32) | median no (1 short on 32, as before); share yes |
+| Foes on screen outside Lockdowns, A5 | median >= 40; <= 20% under 10 | 42; 2% (16); 44; 2% (32) | 43; 2% (16); 46; 2% (32) | yes |
+| Berserk, share of mid time | 8-20% | 10.6% matrix; 9.5% (r13f_a5) | 10.5% matrix (r14_mx); 9.8% (r14_a5), 9.9% (r14_a5x) | yes |
+| Volleys per Mortar / lines per Firebrand | >= 1 / >= 0.5 | 1.78 / 1.03 matrix | 1.65 / 0.97 matrix (A5 1.84 / 1.01, r14_a5) | yes |
+| Goal 2: on screen while a wave runs, mid Acts II-V Normal | median >= 25 | 32 pooled | A2 31, A3 33, A4 31, A5 36 | yes |
+| Goal 2: deaths inside a Lockdown, mid Normal-Torment II (matrix + r14_a5x) | <= 25% (12 or more deaths: share) | 5/12 (42%) | 6/16 (38%) | no (carried; matrix alone 3/5) |
+| Lockdown timeouts, mid Normal-Torment II (matrix + r14_a5x) | reported | 47/166 (28%) | 39/164 (24%) | reported |
+| Lockdown timeouts by tier, matrix | Torment I <= 25% | Normal 5/35 (14%), T I 15/35 (43%), T II 9/34 (26%) | Normal 4/35 (11%), T I 9/35 (26%), T II 9/33 (27%) | T I no, 1 point over (9 of 35 is 25.7%) |
+| Goal 5: Torment III-VI, no rise over one run in eight | none over 1/8 | A1 and A3 none; A5 on 16 seeds none; 8 seeds: one flag | 8 seeds (r14_tiers): two flags, A3 T4 6/8 to T5 8/8 and A5 T5 1/8 to T6 3/8; A5 on 16 seeds (r14_v3-v6): 6, 5, 4, 3 of 16, no rise | 16 seeds yes; 8 seeds no, two flags |
+
+Notes:
+- The two 8-seed flags are 2 of 8 and no tier of Act V rises on 16 seeds. A3 T4 is a dip (6/8) that T5 climbs out of: the same shape as the 8-seed flag at Task 18 (A5 T5 to T6).
+  A3 has no 16-seed cell, so that flag stands as measured.
+- Act I changed by nothing, Act II's fight shortened by 7 s (60.0 to 52.8): it is under the 60-90 s goal-4 band and over the 45 s floor.
+- Act III Normal stays at 15/16 (above the stop bar of 11/16) and no mid Normal boss fight median for Acts II-V fell under 45 s.
+- Nothing was tuned. The misses (Act V Normal and Torment I and II wins above their bands, Act II's fight under 60 s, the Lockdown death share, Torment I's Lockdown
+  timeouts a point over, two 8-seed tier flags) are reported to the owner with the numbers above.
