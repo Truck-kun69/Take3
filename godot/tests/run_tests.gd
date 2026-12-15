@@ -79,7 +79,7 @@ func _ready() -> void:
 		_rules_tests()
 		_white_tests()
 		await _carried13_tests()
-		_calls_tests()
+		await _calls_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -96,7 +96,7 @@ func _ready() -> void:
 	elif "rules" in args:
 		_rules_tests()
 	elif "calls" in args:
-		_calls_tests()
+		await _calls_tests()
 	elif "white" in args:
 		_white_tests()
 	elif "carried13" in args:
@@ -11229,11 +11229,6 @@ func _de00(a: Color, b: Color) -> float:
 ## won act's phone minutes. The atlas, the Rift Guardian and the Herald keep their own life.
 ## 0.13 goal 6: the late screen is not washed white. Act-tinted hit pops, a hero-coloured HUD flash, and the heights that
 ## stand on ice (M1, the camera's first snap) as 0.12.1's stand_y tests build them.
-## The owner's calls (15 Dec 2026), 0.13.0. Later tasks append their checks here.
-func _calls_tests() -> void:
-	ok(World.DMG_LATE_K == 3.5, "Act V late damage is the owner's 3.5")
-
-
 func _white_tests() -> void:
 	print("== white: hit_col, flash_color, standing on ice")
 	for st in Content.STAGES.size():
@@ -11311,6 +11306,173 @@ func _white_tests() -> void:
 	wt._text(Vector2.ZERO, 5.0, Color.WHITE, 0, -1)
 	ok(wt.texts.size() == 1, "turned on, the plain number shows after 4:00 again")
 	Save.data.options = keep_opts
+
+## The owner's calls (15 Dec 2026), 0.13.0. Later tasks append their checks here.
+func _calls_tests() -> void:
+	ok(World.DMG_LATE_K == 3.5, "Act V late damage is the owner's 3.5")
+	await _fragment_tests()
+
+## The owner's calls, fragments: a fragment (Rupture, Greed, Dread) reads as a fragment, and as its kind, at a glance (a white-cored shard, a ring at
+## its feet, an icon and a beam in its kind's colour, in 3D and in Classic 2D), and picking one up is a moment (a banner saying how
+## many kinds are held, a burst, a ring and a chime) that draws nothing from w.rng. A Breach splinter keeps its violet octahedron.
+func _fragment_tests() -> void:
+	print("== calls: fragments read at a glance")
+	var kinds := ["rupture", "greed", "dread"]
+	var violet := Color("c48aff")                          # the Breach splinters' and the Rift Echoes' violet
+	# ---- the banner's line: how many of the three kinds are held
+	var l1 := World.fragment_line({"rupture": 1, "greed": 0, "dread": 0})
+	var l2 := World.fragment_line({"rupture": 2, "greed": 1, "dread": 0})
+	var l3 := World.fragment_line({"rupture": 1, "greed": 1, "dread": 1})
+	ok(l1 == "1 of 3: Rupture. Collect all three to summon the Shard Herald.", "fragment_line, one kind held: %s" % l1)
+	ok(l2 == "2 of 3: Rupture and Greed. Collect all three to summon the Shard Herald.", "fragment_line, two kinds held (two Ruptures count once): %s" % l2)
+	ok(l3 == "3 of 3: Rupture, Greed and Dread. Offer them to summon the Shard Herald.", "fragment_line, all three held: %s" % l3)
+	# ---- the pickup: the banner in the kind's colour and the held count, a burst and a ring at the hero, and no w.rng draw
+	var keep: Dictionary = Save.data
+	Save.data = Save.defaults()
+	Save.data.options.sound = false
+	var w := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1215})
+	w.bursts.clear()
+	w.fx.clear()
+	var said: Array = []
+	w.banner.connect(func(tt: String, s: String, c: Color, _hold: float = 0.0) -> void: said.append([tt, s, c]))
+	var p := w.add_pick(w.pp, "fragment", 0.0, "greed")
+	var gc := Content.fragment_col("greed")
+	var st0: int = w.rng.state
+	w.collect(p)
+	ok(said.size() == 1 and said[0][0] == "Fragment of Greed" and said[0][1] == "1 of 3: Greed. Collect all three to summon the Shard Herald."
+		and (said[0][2] as Color).is_equal_approx(gc), "picking up a Greed fragment: the banner %s" % str(said))
+	ok(w.bursts.size() == 1 and (w.bursts[0][1] as Color).is_equal_approx(gc), "a burst at the hero in Greed's colour (%s)" % str(w.bursts))
+	var rings := w.fx.filter(func(f: Dictionary) -> bool: return f.k == "ring" and (f.col as Color).is_equal_approx(gc))
+	ok(rings.size() == 1 and (rings[0].pos as Vector2) == w.pp and float(rings[0].max) == 150.0, "a ring at the hero in Greed's colour (%s)" % str(w.fx))
+	ok(w.rng.state == st0, "the pickup draws nothing from w.rng (state %d, was %d)" % [w.rng.state, st0])
+	ok(int(Save.data.fragments.greed) == 1, "the profile holds the Greed fragment (%s)" % str(Save.data.fragments))
+	var fr: Array = Sfx.DEFS.get("fragment", [])
+	var rising := fr.size() == 3
+	for k in range(1, fr.size()): rising = rising and float(fr[k][0]) > float(fr[k - 1][0]) and float(fr[k][5]) > float(fr[k - 1][5])
+	var own := true
+	for nm in ["pylon", "drop_magic", "drop_rare", "drop_legendary", "drop_currency", "pick_currency", "pick_power"]: own = own and Sfx.DEFS[nm] != fr
+	ok(rising and own and Sfx.players.has("fragment"), "the pickup's chime: three notes, each higher and later, not the pylon's or an item drop's (%s)" % str(fr))
+	# ---- each kind against the splinter violet and against each other (dE00, the 0.12.1 helper)
+	var dv: Array = []
+	for k in kinds: dv.append(_de00(Content.fragment_col(k), violet))
+	var dp := [_de00(Content.fragment_col("rupture"), Content.fragment_col("greed")), _de00(Content.fragment_col("rupture"), Content.fragment_col("dread")),
+		_de00(Content.fragment_col("greed"), Content.fragment_col("dread"))]
+	ok(dv.min() >= 20.0 and dp.min() >= 20.0,
+		"kind against the splinter violet: Rupture %.1f, Greed %.1f, Dread %.1f; against each other: Rupture-Greed %.1f, Rupture-Dread %.1f, Greed-Dread %.1f (each at least 20)" % (dv + dp))
+	ok(Content.FRAGMENT_COL.size() == 3 and Content.fragment_col("rupture") == Color("ff6a4a") and Content.fragment_col("greed") == Color("ffd24a")
+		and Content.fragment_col("dread") == Color("4aa8ff") and Content.fragment_col("nope") == violet, "the kind colours, and violet for an unknown kind")
+	# ---- the icons: three glyphs of their own, none the Hunter's (the default strokes)
+	var gl: Array = []
+	for k in kinds: gl.append(Overlay3D.glyph_strokes(k))
+	var hunter := Overlay3D.glyph_strokes("hunter")
+	ok(not gl[0].is_empty() and not gl[1].is_empty() and not gl[2].is_empty() and gl[0] != gl[1] and gl[0] != gl[2] and gl[1] != gl[2]
+		and not gl.has(hunter), "the kinds' icons: a cracked diamond, a coin and an eye, each its own and none the Hunter's chevrons")
+	# ---- 3D: three fragments of three kinds and a splinter in one frame. Each shard and its white core in the shard layer, in its
+	# own kind's colour (none carried over a shared slot), and a ring at its feet; the splinter alone in the octahedra, violet
+	var w3 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1216})
+	w3.picks.clear()
+	var v3 := WorldView3D.new()
+	add_child(v3)
+	v3.bind(w3)
+	var fx := v3.fx
+	var at3: Array = []
+	for i in 3: at3.append(w3.add_pick(w3.pp + Vector2(-90 + 90 * i, 70), "fragment", 0.0, kinds[i]).pos)
+	w3.add_pick(w3.pp + Vector2(0, -80), "splinter", 1.0)
+	fx._pickups(0)
+	var sm: MultiMesh = fx.pick_mm["shard"].multimesh
+	var om: MultiMesh = fx.pick_mm["octa"].multimesh
+	var sb := sm.buffer
+	var got: Array = []
+	for i in sm.visible_instance_count: got.append(Color(sb[i * 20 + 12], sb[i * 20 + 13], sb[i * 20 + 14]))
+	var want: Array = []
+	for k in kinds: want.append_array([Content.fragment_col(k), Color(1, 1, 1)])
+	var same := got.size() == want.size()
+	for i in mini(got.size(), want.size()): same = same and (got[i] as Color).is_equal_approx(want[i])
+	ok(sm.visible_instance_count == 6 and same, "3D: the shard layer holds 3 shards and 3 white cores, each in its own kind's colour (%s)" % str(got))
+	var ob := om.buffer
+	ok(om.visible_instance_count == 1 and ob.size() >= 20 and Color(ob[12], ob[13], ob[14]).is_equal_approx(violet), "3D: the octahedra hold the splinter alone, in violet")
+	var sa := sm.mesh.get_aabb()
+	var oa := om.mesh.get_aabb()
+	ok(sm.mesh != om.mesh and sa.size.y >= 1.8 * sa.size.x and oa.size.y < 1.5 * oa.size.x and sm.instance_count == 30,
+		"3D: the shard is its own mesh, %.1f times as tall as wide (the splinter's octahedron %.1f), 30 a frame" % [sa.size.y / sa.size.x, oa.size.y / oa.size.x])
+	fx._decals()
+	var ringed := 0
+	for q in at3:
+		for d in fx.decals:
+			if d.visible and Vector2(d.transform.origin.x, d.transform.origin.z).distance_to(q) < 0.01 and is_equal_approx(d.transform.basis.x.length(), 26.0):
+				ringed += 1
+				break
+	ok(ringed == 3, "3D: a ring of radius 26 at each fragment's feet (%d of 3)" % ringed)
+	v3.queue_free()
+	# ---- Classic 2D: the same four picks draw without an error, each fragment as a tall six-point shard in its kind's colour round
+	# a white inner shard (WorldView.shard_2d, which the draw path takes for a fragment)
+	var w2 := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1217})
+	w2.terrain = null
+	w2.picks.clear()
+	for i in 3: w2.add_pick(w2.pp + Vector2(-90 + 90 * i, 70), "fragment", 0.0, kinds[i])
+	w2.add_pick(w2.pp + Vector2(0, -80), "splinter", 1.0)
+	var sv := SubViewport.new()
+	sv.size = Vector2i(1560, 720)
+	sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(sv)
+	var wv := WorldView.new()
+	sv.add_child(wv)
+	wv.bind(w2)
+	var drawn := [0]
+	wv.under.draw.connect(func() -> void: drawn[0] += 1)
+	var errs := ErrCount.new()
+	OS.add_logger(errs)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	OS.remove_logger(errs)
+	ok(drawn[0] >= 1 and errs.n == 0, "2D: three fragments and a splinter drawn (%d draws), %d errors %s" % [drawn[0], errs.n, str(errs.seen)])
+	var shapes_ok := true
+	for k in kinds:
+		var parts := WorldView.shard_2d(k, Vector2(100, 50))
+		var box := Rect2(parts[0][0][0], Vector2.ZERO) if not parts.is_empty() else Rect2()
+		if not parts.is_empty():
+			for q in parts[0][0]: box = box.expand(q)
+		shapes_ok = shapes_ok and parts.size() == 2 and (parts[0][0] as PackedVector2Array).size() == 6 and (parts[0][1] as Color).is_equal_approx(Content.fragment_col(k))
+		shapes_ok = shapes_ok and (parts[1][1] as Color).is_equal_approx(Color(1, 1, 1)) and box.size.y >= 1.8 * box.size.x
+		if parts.size() == 2:
+			for q in parts[1][0]: shapes_ok = shapes_ok and Geometry2D.is_point_in_polygon(q, parts[0][0])
+	ok(shapes_ok, "2D: each kind's shard has six points, is taller than wide, in its kind's colour, round a white inner shard")
+	sv.queue_free()
+	await get_tree().process_frame
+	# ---- Reduce flashing: the sim still queues the burst and the ring (it never reads a display option); the views draw the ring calm
+	Save.data.options.reduce_flash = true
+	var wf := _world({"mode": "campaign", "stage": 0, "hero": 0, "seed": 1218})
+	wf.bursts.clear()
+	wf.fx.clear()
+	var rc := Content.fragment_col("dread")
+	wf.collect(wf.add_pick(wf.pp, "fragment", 0.0, "dread"))
+	var rf := wf.fx.filter(func(f: Dictionary) -> bool: return f.k == "ring" and (f.col as Color).is_equal_approx(rc))
+	ok(wf.bursts.size() == 1 and rf.size() == 1, "with Reduce flashing the sim still queues the burst (%d) and the ring (%d)" % [wf.bursts.size(), rf.size()])
+	if rf.size() == 1:
+		var vf := WorldView3D.new()
+		add_child(vf)
+		vf.bind(wf)
+		vf.fx._lights.clear()
+		vf.fx._consume_feed()
+		var lit := vf.fx._lights.filter(func(l: Array) -> bool: return (l[1] as Color).is_equal_approx(rc))
+		var f0: Dictionary = rf[0]
+		f0.t = 0.1
+		var calm3 := FX3D.ring_color(f0, 1.0, true)
+		var full3 := FX3D.ring_color(f0, 1.0, false)
+		var calm2 := WorldView.ring_color(f0, true)
+		var full2 := WorldView.ring_color(f0, false)
+		ok(lit.size() == 1 and is_equal_approx(float(lit[0][2]), FX3D.RING_LIGHT_CALM) and FX3D.RING_LIGHT_CALM < FX3D.RING_LIGHT,
+			"3D, Reduce flashing: the pickup's ring lights the ground at %.1f, not %.1f (%s)" % [FX3D.RING_LIGHT_CALM, FX3D.RING_LIGHT, str(lit)])
+		ok(calm3.a > 0.0 and calm3.a <= FX3D.RING_CALM * full3.a + 1.0e-6 and calm2.a > 0.0 and calm2.a <= FX3D.RING_CALM * full2.a + 1.0e-6,
+			"Reduce flashing: the ring is drawn at %.2f of its alpha in 3D (%.2f, was %.2f) and Classic 2D (%.2f, was %.2f)" % [FX3D.RING_CALM, calm3.a, full3.a, calm2.a, full2.a])
+		Save.data.options.reduce_flash = false
+		vf.fx._lights.clear()
+		f0.erase("seen")
+		vf.fx._consume_feed()
+		var lit2 := vf.fx._lights.filter(func(l: Array) -> bool: return (l[1] as Color).is_equal_approx(rc))
+		ok(lit2.size() == 1 and is_equal_approx(float(lit2[0][2]), FX3D.RING_LIGHT), "3D, without it: the ring lights the ground at %.1f (%s)" % [FX3D.RING_LIGHT, str(lit2)])
+		vf.free()                    # now: the runner disposes the worlds before a queued free would come
+	Save.data = keep
 
 func _rules_tests() -> void:
 	print("== 0.13: Torment flattens for the campaign and each tier adds a rule")

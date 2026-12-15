@@ -458,8 +458,10 @@ func _draw() -> void:
 	for p in w.picks:
 		if p.k == "item" and int(p.data.rarity) >= Content.Rarity.RARE:
 			targets.append([p.pos, Content.col(Content.RARITY_COL[p.data.rarity])])
-		elif p.k in ["lore", "fragment"]:
+		elif p.k == "lore":
 			targets.append([p.pos, Color("e8dcc0")])
+		elif p.k == "fragment":                         # in its kind's colour (0.13), as its shard, ring and icon
+			targets.append([p.pos, Content.fragment_col(String(p.data))])
 	for u in w.boss_uids:
 		var i := w.sw.index_of(u)
 		if i >= 0: targets.append([w.sw.pos[i], Content.DANGER])

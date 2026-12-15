@@ -24,6 +24,13 @@ const DANGER := Color("ff4a5e")      # a boss or a curse: off-screen boss arrows
 const LIFE := Color("ff3a4e")        # the heart pickup, in both views
 const WARN := Color(1.0, 0.3, 0.3)   # element-neutral hostile telegraphs (World.Tele's default): the threats' circles, seal and ward ring
 const STAGGER := Color("fff1c9")     # a staggered elite's mark (Overlay3D) and an execution's burst: pale and warm, apart from WARN
+## The three Rupture fragments' kinds (0.13, the owner's call): one colour each for the shard, its ring, beam and icon, its loot
+## label, its off-screen pointer, the pickup's banner and burst, and the Camp's counter. Dread is azure: the Camp's b890ff was
+## 3.0 dE00 from the Breach splinters' and Rift Echoes' violet c48aff. Greed's gold is the Aegis pickup's: the shard's shape,
+## white core, ring and icon say "fragment", the colour says which.
+const FRAGMENT_COL := {"rupture": Color("ff6a4a"), "greed": Color("ffd24a"), "dread": Color("4aa8ff")}
+static func fragment_col(kind: String) -> Color:
+	return FRAGMENT_COL.get(kind, Color("c48aff"))
 
 # ---------------------------------------------------------------- heroes / weapons
 const HEROES := [

@@ -3456,6 +3456,16 @@ func _step_pickups(dt: float) -> void:
 
 const DRIFT := ["coin", "currency", "progress", "splinter"]
 
+## A fragment pickup's banner line: how many of the three kinds `have` (Save.data.fragments) holds, named in the order Rupture,
+## Greed, Dread ("2 of 3: Rupture and Greed. Collect all three to summon the Shard Herald.").
+static func fragment_line(have: Dictionary) -> String:
+	var names := PackedStringArray()
+	for k in ["rupture", "greed", "dread"]:
+		if int(have.get(k, 0)) > 0: names.append(String(k).capitalize())
+	if names.size() >= 3: return "3 of 3: Rupture, Greed and Dread. Offer them to summon the Shard Herald."
+	if names.is_empty(): return "Collect all three to summon the Shard Herald."
+	return "%d of 3: %s. Collect all three to summon the Shard Herald." % [names.size(), " and ".join(names)]
+
 func collect(p: Dictionary) -> void:
 	match p.k:
 		"coin":
@@ -3493,7 +3503,13 @@ func collect(p: Dictionary) -> void:
 			Save.data.fragments[p.data] = int(Save.data.fragments.get(p.data, 0)) + 1
 			frags_run[p.data] = int(frags_run.get(p.data, 0)) + 1
 			Save.mark_dirty()
-			banner.emit("Fragment of " + String(p.data).capitalize(), "Collect all three to summon the Shard Herald.", Color("c48aff"))
+			# a moment (0.13, the owner's call): the banner in the kind's colour with how many kinds are held, a burst and a ring at the
+			# hero and a chime. Feed only, no w.rng draw: Reduce flashing is the views' to apply (they never reach the sim)
+			var kc := Content.fragment_col(String(p.data))
+			banner.emit("Fragment of " + String(p.data).capitalize(), fragment_line(Save.data.fragments), kc)
+			_burst(pp, kc, 18, 240.0)
+			fx.append({"k": "ring", "pos": pp, "r": 0.0, "max": 150.0, "col": kc, "life": 0.5, "t": 0.0})
+			Sfx.play("fragment")
 		"splinter":
 			Save.data.splinters = int(Save.data.splinters) + int(p.v)
 			if Save.data.splinters >= 10:

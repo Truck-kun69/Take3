@@ -83,6 +83,7 @@ func _draw() -> void:
 	if not w.role_uids.is_empty(): _wards(w)
 	_icons(w, on)
 	if not _stag.is_empty() and not w.over: _staggered(w)
+	_fragments(w, on)
 	# loot labels (PoE style). Only magic+ items and rare drops get plates, to keep the screen clean.
 	for e in _loot:
 		var pk: Dictionary = e[0]
@@ -193,9 +194,20 @@ static func icon_role(w: World, i: int) -> String:
 
 ## The glyph for a role, in unit coordinates (y down), as [outline points, closed polygon?, fill?] strokes. The shape names the
 ## role, so the colour-blind option changes nothing: a shield, a target ring with a falling shell (a ring of points and a
-## shell), a flame, a double chevron.
+## shell), a flame, a double chevron. A fragment's kind has one too (0.13, the owner's call), drawn over its shard: a cracked
+## diamond (Rupture), a coin (Greed), an eye (Dread).
 static func glyph_strokes(role: String) -> Array:
 	match role:
+		"rupture":
+			return [[PackedVector2Array([Vector2(0, -0.95), Vector2(0.72, 0), Vector2(0, 0.95), Vector2(-0.72, 0)]), true, false],
+				[PackedVector2Array([Vector2(0, -0.95), Vector2(-0.3, -0.4), Vector2(0.3, 0.05), Vector2(-0.25, 0.45), Vector2(0, 0.95)]), false, false]]
+		"greed":
+			return [[_glyph_circle(Vector2.ZERO, 0.85), true, true], [_glyph_circle(Vector2.ZERO, 0.48), true, false]]
+		"dread":
+			var eye := PackedVector2Array()
+			for s in 7: eye.append(Vector2(-0.95 + 1.9 * s / 6.0, -0.55 * sin(PI * s / 6.0)))
+			for s in range(5, 0, -1): eye.append(Vector2(-0.95 + 1.9 * s / 6.0, 0.55 * sin(PI * s / 6.0)))
+			return [[eye, true, false], [_glyph_circle(Vector2.ZERO, 0.26), true, true]]
 		"warden":
 			return [[PackedVector2Array([Vector2(-0.65, -0.6), Vector2(0, -0.82), Vector2(0.65, -0.6), Vector2(0.6, 0.1), Vector2(0, 0.85), Vector2(-0.6, 0.1)]), true, true]]
 		"mortar":
@@ -207,6 +219,12 @@ static func glyph_strokes(role: String) -> Array:
 			return [[PackedVector2Array([Vector2(0, -0.95), Vector2(0.5, 0.1), Vector2(0.45, 0.6), Vector2(0, 0.9), Vector2(-0.45, 0.6), Vector2(-0.5, 0.1)]), true, true]]
 	return [[PackedVector2Array([Vector2(-0.7, -0.05), Vector2(0, -0.6), Vector2(0.7, -0.05)]), false, false],
 		[PackedVector2Array([Vector2(-0.7, 0.55), Vector2(0, 0), Vector2(0.7, 0.55)]), false, false]]
+
+## A circle of radius r round c as 16 points (closed by draw_glyph).
+static func _glyph_circle(c: Vector2, r: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for s in 16: out.append(c + Vector2(cos(TAU * s / 16.0), sin(TAU * s / 16.0)) * r)
+	return out
 
 ## Draws a role's glyph, radius r, centred on c, over ci's current transform: a dark under-stroke, then the colour.
 static func draw_glyph(ci: CanvasItem, role: String, c: Vector2, r: float, col: Color) -> void:
@@ -236,6 +254,18 @@ func _icons(w: World, on: Rect2) -> void:
 		var a := icon_alpha(sw.flags[i])
 		draw_circle(sp, half, Color(UNDER, 0.7 * a))
 		draw_glyph(self, role, sp, half * 0.72, Color(World.ROLE_COL[role], a))
+
+## A fragment's kind over its shard (0.13, the owner's call): its glyph in the kind's colour on a dark disc, as the threats'
+## icons are drawn, above its loot plate (drawn after, over the disc's foot).
+const FRAG_GLYPH_R := 11.0
+func _fragments(w: World, on: Rect2) -> void:
+	for p in w.picks:
+		if p.k != "fragment": continue
+		var sp := view.to_screen(p.pos, 26.0) + Vector2(0, -38)
+		if not on.has_point(sp): continue
+		var kind := String(p.data)
+		draw_circle(sp, FRAG_GLYPH_R + 4.0, Color(UNDER, 0.7))
+		draw_glyph(self, kind, sp, FRAG_GLYPH_R, Content.fragment_col(kind))
 
 ## The Wardens whose wards are drawn this frame, as swarm indices in World.role_uids order: alive, a Warden, drawn within
 ## WARD_REACH of the hero.
@@ -324,7 +354,7 @@ func _rebuild_plates() -> void:
 					_loot.append([p, Items.name_of(it), Content.col(Content.RARITY_COL[it.rarity]), 16 if it.rarity < 2 else 18, -12.0])
 			"currency": _loot.append([p, Content.CURRENCY[p.data].name, Content.col(Content.CURRENCY[p.data].col), 15, -10.0])
 			"lore": _loot.append([p, "Lore Page", Color("e8dcc0"), 15, -10.0])
-			"fragment": _loot.append([p, "Fragment of " + String(p.data).capitalize(), Color("c48aff"), 17, -10.0])
+			"fragment": _loot.append([p, "Fragment of " + String(p.data).capitalize(), Content.fragment_col(String(p.data)), 17, -10.0])
 	_elites.clear()
 	_stag.clear()
 	var sw := w.sw

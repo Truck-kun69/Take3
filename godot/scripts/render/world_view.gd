@@ -539,6 +539,17 @@ func _draw_object(c: Node2D, o: Dictionary) -> void:
 		c.draw_arc(p, 26.0, 0, TAU, 32, Color(col.r, col.g, col.b, 0.5), 2.0)
 	_label(c, p + Vector2(0, -58), Content.BUFFS[o.id].name, col, 14)
 
+## A fragment's crystal at `at` (0.13, the owner's call), as [points, colour] polygons drawn in order: a tall six-point shard
+## in its kind's colour (Content.fragment_col), then a white inner shard at 0.45 of its size. A Breach splinter stays a violet diamond.
+const SHARD_2D: Array[Vector2] = [Vector2(0, -17), Vector2(6, -5), Vector2(5, 7), Vector2(0, 15), Vector2(-5, 7), Vector2(-6, -5)]
+static func shard_2d(kind: String, at: Vector2) -> Array:
+	var outer := PackedVector2Array()
+	var inner := PackedVector2Array()
+	for q in SHARD_2D:
+		outer.append(at + q)
+		inner.append(at + q * 0.45)
+	return [[outer, Content.fragment_col(kind)], [inner, Color(1, 1, 1)]]
+
 func _draw_pick(c: Node2D, p: Dictionary) -> void:
 	var pos: Vector2 = p.pos
 	var bob := sin(time * 5.0 + pos.x * 0.1) * 2.0
@@ -563,9 +574,15 @@ func _draw_pick(c: Node2D, p: Dictionary) -> void:
 			c.draw_line(pos + Vector2(-5, -4 + bob), pos + Vector2(5, -4 + bob), Color("8a7a5a"), 1.5)
 			c.draw_line(pos + Vector2(-5, 1 + bob), pos + Vector2(5, 1 + bob), Color("8a7a5a"), 1.5)
 			c.draw_rect(Rect2(pos + Vector2(-2, -60), Vector2(4, 50)), Color(0.9, 0.86, 0.75, 0.3))
-		"fragment", "splinter":
+		"fragment":
+			var kind := String(p.data)
+			var kc := Content.fragment_col(kind)
+			c.draw_arc(pos, 18.0, 0, TAU, 32, Color(kc, 0.8), 2.0)                          # its ring
+			c.draw_rect(Rect2(pos + Vector2(-3, -80), Vector2(6, 70)), Color(kc, 0.4))       # its beam
+			for part in shard_2d(kind, pos + Vector2(0, bob)): c.draw_colored_polygon(part[0], part[1])
+			Overlay3D.draw_glyph(c, kind, pos + Vector2(0, -30), 9.0, kc)
+		"splinter":
 			c.draw_colored_polygon(PackedVector2Array([pos + Vector2(0, -12 + bob), pos + Vector2(7, bob), pos + Vector2(0, 10 + bob), pos + Vector2(-7, bob)]), Color("c48aff"))
-			if p.k == "fragment": c.draw_rect(Rect2(pos + Vector2(-3, -80), Vector2(6, 70)), Color(0.77, 0.54, 1.0, 0.4))
 		"progress": c.draw_circle(pos + Vector2(0, bob), 7.0, Color("ff4fd8")); c.draw_circle(pos + Vector2(0, bob), 11.0, Color(1, 0.3, 0.85, 0.25))
 		"flask": c.draw_rect(Rect2(pos + Vector2(-5, -8 + bob), Vector2(10, 14)), Color("c9f3ff")); c.draw_rect(Rect2(pos + Vector2(-3, -12 + bob), Vector2(6, 4)), Color("8a7a5a"))
 		_:
@@ -651,18 +668,26 @@ func _draw_hero(c: Node2D, hcol: Color) -> void:
 	c.draw_arc(p + Vector2(0, 22), 4.0, -PI / 2, -PI / 2 + TAU * rc, 16, Color("c9f3ff") if rc >= 1.0 else Color("5a7f94"), 2.5)
 
 # ================================================================= over layer
+## An effect ring (World.fx "ring") at its age: its colour, fading as it grows, at FX3D.RING_CALM of that with Options > Reduce
+## flashing (as the 3D view draws it, FX3D.ring_color).
+static func ring_color(f: Dictionary, calm: bool) -> Color:
+	var col: Color = f.col
+	var k: float = clampf(float(f.t) / float(f.life), 0, 1)
+	return Color(col.r, col.g, col.b, (1.0 - k) * (FX3D.RING_CALM if calm else 1.0))
+
 func _draw_over() -> void:
 	if w == null: return
 	var c := over
 	if not w.role_uids.is_empty(): _draw_wards(c)
 	_draw_staggered(c)
+	var calm := bool(Save.opt("reduce_flash"))
 	for f in w.fx:
 		var k: float = clampf(f.t / f.life, 0, 1)
 		var col: Color = f.col
 		match f.k:
 			"ring":
 				var r: float = lerpf(10.0, f.max, k)
-				c.draw_arc(f.pos, r, 0, TAU, 64, Color(col.r, col.g, col.b, 1.0 - k), 6.0 * (1.0 - k) + 1.0)
+				c.draw_arc(f.pos, r, 0, TAU, 64, ring_color(f, calm), 6.0 * (1.0 - k) + 1.0)
 			"zap", "arc":
 				var pts: PackedVector2Array = f.pts
 				c.draw_polyline(pts, Color(col.r, col.g, col.b, 1.0 - k), 4.0)

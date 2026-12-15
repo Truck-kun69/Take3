@@ -102,18 +102,43 @@ static func _shader(path: String) -> ShaderMaterial:
 
 ## Lit vertex-colour instances (XP crystals, pickups, projectile cores, debris, blades). The instance colour is an sRGB
 ## hex, linearised per vertex: read as linear, the heart (ff3a4e) rendered pink #f194b6 and the crystals near-white.
-static func _lit_vc() -> ShaderMaterial:
+## clear: drawn after the opaque world, in instance order, writing no depth (still hidden behind what stands in front of it):
+## a fragment's white core, written after its shard, shows through the shard as the light inside the crystal.
+static func _lit_vc(clear := false) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = """shader_type spatial;
-render_mode diffuse_burley;
+render_mode diffuse_burley""" + (", blend_mix, depth_draw_never" if clear else "") + """;
 varying vec4 v_c;
 varying vec3 v_col;
 vec3 lin(vec3 c) { return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045))); }
 void vertex() { v_c = INSTANCE_CUSTOM; v_col = lin(COLOR.rgb); }      // instance transforms carry world heights (view.ground_y)
-void fragment() { ALBEDO = v_col; ROUGHNESS = 0.35 + 0.5 * v_c.y; METALLIC = v_c.z; EMISSION = v_col * v_c.x; }"""
+void fragment() { ALBEDO = v_col; ROUGHNESS = 0.35 + 0.5 * v_c.y; METALLIC = v_c.z; EMISSION = v_col * v_c.x;""" + (" ALPHA = 1.0;" if clear else "") + " }"
 	m.shader = sh
 	return m
+
+## A fragment's crystal: a six-sided bipyramid twice as tall as wide (1 x 2 x 1, centred), its facets flat-shaded so
+## they catch the light as it turns. No other pickup uses it (a Breach splinter is the octahedron).
+static func shard_mesh() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ring: Array[Vector3] = []
+	for i in 6: ring.append(Vector3(cos(TAU * i / 6.0), 0.0, sin(TAU * i / 6.0)) * 0.5)
+	for tip in [Vector3(0, 1, 0), Vector3(0, -1, 0)]:
+		for i in 6:
+			var a: Vector3 = ring[i]
+			var b: Vector3 = ring[(i + 1) % 6]
+			# wound so its face normal (Plane(p0, p1, p2), as SurfaceTool.generate_normals takes it) points out: its front face
+			var tri: Array[Vector3] = [tip, a, b]
+			var n: Vector3 = (b - tip).cross(a - tip)
+			if n.dot(tip + a + b) < 0.0:
+				tri = [tip, b, a]
+				n = -n
+			n = n.normalized()
+			for v in tri:
+				st.set_normal(n)
+				st.add_vertex(v)
+	return st.commit()
 
 func _ready() -> void:
 	var quad := QuadMesh.new()
@@ -144,6 +169,8 @@ func _ready() -> void:
 	pick_mm["orb"] = _mm(orb, 200, _lit_vc(), true, true, true)
 	pick_mm["box"] = _mm(box, 120, _lit_vc(), true, true, true)
 	pick_mm["octa"] = _mm(octa, 60, _lit_vc(), true, true, true)
+	# a fragment's shard and its white core (two instances a fragment: 15 on screen at once)
+	pick_mm["shard"] = _mm(shard_mesh(), 30, _lit_vc(true), true, true, true)
 	var beam := CylinderMesh.new(); beam.top_radius = 0.5; beam.bottom_radius = 0.5; beam.height = 1.0; beam.radial_segments = 10; beam.cap_top = false; beam.cap_bottom = false
 	var bm := ShaderMaterial.new()
 	var bs := Shader.new()
@@ -423,13 +450,14 @@ func _consume_feed() -> void:
 		_mark(pos2, r * (1.6 if elite else 1.1), 0)
 		if elite: add_light(Vector3(pos2.x, gy2 + 30.0, pos2.y), Color(1, 0.8, 0.4), 3.0, 180.0, 0.35)
 	w.deaths.clear()
+	var calm := bool(Save.opt("reduce_flash"))
 	for f in w.fx:
 		if f.get("seen", false): continue
 		f.seen = true
 		var g3 := view.ground_y(f.pos)
 		var p3 := Vector3(f.pos.x, g3 + 30.0, f.pos.y)
 		match f.k:
-			"ring": add_light(p3, f.col, 3.5, maxf(120.0, float(f.max) * 1.2), f.life)
+			"ring": add_light(p3, f.col, RING_LIGHT_CALM if calm else RING_LIGHT, maxf(120.0, float(f.max) * 1.2), f.life)
 			"zap":
 				# Reduce flashing: a dimmer, slower light. The Stormwright's Thunderdome strikes every 0.1 s for 4 s; at
 				# energy 5 for 0.22 s each lit its ground in pulses, 4 flashes a second over a quarter of a 10-degree
@@ -672,7 +700,8 @@ func _debris_upload() -> void:
 	mm.visible_instance_count = d_n
 
 func _pickups(gn: int) -> int:
-	var counts := {"disc": 0, "orb": 0, "box": 0, "octa": 0}
+	var counts := {"disc": 0, "orb": 0, "box": 0}
+	var crystals := {"octa": [], "shard": []}      # [transform, colour, custom] each: uploaded whole (_crystals)
 	var bn := 0
 	var bmm := beam_mm.multimesh
 	for p in w.picks:
@@ -685,6 +714,7 @@ func _pickups(gn: int) -> int:
 		var s := Vector3(9, 9, 9)
 		var em := 0.6
 		var rot := Basis(Vector3.UP, time * 2.0 + pos.y * 0.1)
+		var hy := 9.0                    # its centre's height over the ground
 		match p.k:
 			"coin": shape = "disc"; c = Color("ffd84a"); s = Vector3(8, 8, 8); em = 0.5; rot = Basis(Vector3.RIGHT, PI / 2).rotated(Vector3.UP, time * 4.0 + pos.x)
 			"heart": c = Content.LIFE; s = Vector3(10, 10, 10); em = 0.8
@@ -701,32 +731,66 @@ func _pickups(gn: int) -> int:
 					bn += 1
 			"currency": c = Content.col(Content.CURRENCY[p.data].col); s = Vector3(7, 7, 7); em = 1.5
 			"lore": shape = "box"; c = Color("e8dcc0"); s = Vector3(10, 2, 13); em = 0.3
-			"fragment", "splinter":
-				shape = "octa"; c = Color("c48aff"); s = Vector3(8, 16, 8); em = 2.0
-				if p.k == "fragment" and bn < 120:
+			"fragment":
+				# a fragment (0.13, the owner's call): a tall faceted shard in its kind's colour round a white core (below), its
+				# beam in that colour, a ring at its feet (_decals) and its kind's icon over it (Overlay3D._fragments)
+				shape = "shard"; c = Content.fragment_col(String(p.data)); s = Vector3(11, 13, 11); em = 2.0; hy = 15.0     # 26 tall, 11 wide
+				if bn < 120:
 					bmm.set_instance_transform(bn, Transform3D(Basis().scaled(Vector3(14, 260, 14)), Vector3(pos.x, gy + 130.0, pos.y)))
-					bmm.set_instance_color(bn, Color(0.77, 0.54, 1.0, 0.8))
+					bmm.set_instance_color(bn, Color(c, 0.8))
 					bn += 1
+			"splinter": shape = "octa"; c = Color("c48aff"); s = Vector3(8, 16, 8); em = 2.0      # a Breach splinter: the violet octahedron
 			"progress": c = Color("ff4fd8"); em = 2.5
 			"flask": shape = "box"; c = Color("c9f3ff"); s = Vector3(6, 11, 6); em = 0.8
 			_:
 				c = {"magnet": Color("8b6bff"), "frenzy": Content.col(Content.BUFFS.frenzy.col), "aegis": Color("ffd24a"), "vital": Color("5dff6b"), "nuke": Color("9fefff")}.get(p.k, Color.WHITE) as Color
 				em = 2.5
 				s = Vector3(11, 11, 11)
-		var mm: MultiMesh = pick_mm[shape].multimesh
-		var n: int = counts[shape]
-		if n >= mm.instance_count: continue
-		mm.set_instance_transform(n, Transform3D(rot.scaled(s), Vector3(pos.x, gy + 9.0 + bob, pos.y)))
-		mm.set_instance_color(n, c)
-		mm.set_instance_custom_data(n, Color(em, 0.2, 0.6 if shape == "disc" else 0.0, 0.0))
-		counts[shape] = n + 1
-		if em >= 1.5 and gn < GLOW_CAP:
-			_g(gn * 20, Vector3(pos.x, gy + 10.0 + bob, pos.y), 30.0, Color(c.r, c.g, c.b, 0.5), 0.0)
+		var xf := Transform3D(rot.scaled(s), Vector3(pos.x, gy + hy + bob, pos.y))
+		if crystals.has(shape):
+			var cl: Array = crystals[shape]
+			if cl.size() + (2 if shape == "shard" else 1) > pick_mm[shape].multimesh.instance_count: continue
+			cl.append([xf, c, Color(em, 0.2, 0.0, 0.0)])
+			if shape == "shard":            # its white core, written after it: the shard's layer writes no depth, so it shows through
+				cl.append([Transform3D(rot.scaled(s * 0.45), xf.origin), Color(1, 1, 1), Color(2.5, 0.2, 0.0, 0.0)])
+		else:
+			var mm: MultiMesh = pick_mm[shape].multimesh
+			var n: int = counts[shape]
+			if n >= mm.instance_count: continue
+			mm.set_instance_transform(n, xf)
+			mm.set_instance_color(n, c)
+			mm.set_instance_custom_data(n, Color(em, 0.2, 0.6 if shape == "disc" else 0.0, 0.0))
+			counts[shape] = n + 1
+		if em >= 1.5 and gn < GLOW_CAP and shape != "shard":      # (the additive halo washed a shard white: its colour is the read)
+			_g(gn * 20, Vector3(pos.x, gy + hy + 1.0 + bob, pos.y), 30.0, Color(c.r, c.g, c.b, 0.5), 0.0)
 			gn += 1
 	for shape in counts:
 		pick_mm[shape].multimesh.visible_instance_count = counts[shape]
+	for shape in crystals:
+		_crystals(pick_mm[shape].multimesh, crystals[shape])
 	bmm.visible_instance_count = bn
 	return gn
+
+## The crystal pickups' layers (a fragment's shard and core, a splinter's octahedron) are written whole through a buffer, as the
+## gems are, not instance by instance: in instance order (the core after its shard), and the headless renderer keeps a buffer
+## (MultiMesh.buffer reads back what is drawn) where it drops set_instance_color.
+func _crystals(mm: MultiMesh, entries: Array) -> void:
+	var n := mini(entries.size(), mm.instance_count)
+	if n > 0:                        # nothing to draw: skip the upload
+		var b := PackedFloat32Array()
+		b.resize(mm.instance_count * 20)
+		for i in n:
+			var t: Transform3D = entries[i][0]
+			var c: Color = entries[i][1]
+			var cu: Color = entries[i][2]
+			var o := i * 20
+			b[o] = t.basis.x.x; b[o + 1] = t.basis.y.x; b[o + 2] = t.basis.z.x; b[o + 3] = t.origin.x
+			b[o + 4] = t.basis.x.y; b[o + 5] = t.basis.y.y; b[o + 6] = t.basis.z.y; b[o + 7] = t.origin.y
+			b[o + 8] = t.basis.x.z; b[o + 9] = t.basis.y.z; b[o + 10] = t.basis.z.z; b[o + 11] = t.origin.z
+			b[o + 12] = c.r; b[o + 13] = c.g; b[o + 14] = c.b; b[o + 15] = c.a
+			b[o + 16] = cu.r; b[o + 17] = cu.g; b[o + 18] = cu.b; b[o + 19] = cu.a
+		mm.buffer = b
+	mm.visible_instance_count = n
 
 # ================================================================= lightning ribbons
 func _ribbon(pts: PackedVector3Array, width: float, col: Color) -> void:
@@ -914,8 +978,20 @@ func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: flo
 		_decal_calm[slot] = calm
 		d.set_instance_shader_parameter("calm", calm)
 
-func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, top: bool = false, dark: bool = false) -> void:
-	_decal(pos, Basis().scaled(Vector3(r, 1, r)), kind, col, prog, inner, hatch, 0.6, top, 0.0, 0.0, dark)
+func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, top: bool = false, dark: bool = false,
+		calm: float = 0.0) -> void:
+	_decal(pos, Basis().scaled(Vector3(r, 1, r)), kind, col, prog, inner, hatch, 0.6, top, 0.0, calm, dark)
+
+## An effect ring (World.fx "ring": a pickup's, a level-up's, a slam's) as _decals draws it: in its colour, dimmer when many share
+## the screen (dim), and at RING_CALM of its alpha with Options > Reduce flashing. Its light (_consume_feed) is RING_LIGHT, and
+## RING_LIGHT_CALM with the option.
+const RING_CALM := 0.5
+const RING_LIGHT := 3.5
+const RING_LIGHT_CALM := 1.5
+static func ring_color(f: Dictionary, dim: float, calm: bool) -> Color:
+	var c: Color = f.col
+	c.a *= dim * (RING_CALM if calm else 1.0)
+	return c
 
 ## The hero's ring: in a pack of sixty foes (tests/combat_shot.tscn, Act I) the hero could not be told from the swarm,
 ## and the x-ray silhouette only shows where props hide them. A ring in the hero's colour and a faint pool under it.
@@ -939,6 +1015,11 @@ func _decals() -> void:
 	if w.arena_r > 0.0:
 		_circle(Vector2.ZERO, w.arena_r + 20.0, 1, Color(0.75, 0.5, 1.0, 0.8), 1.0, w.arena_r / (w.arena_r + 20.0))
 	var calm := 1.0 if bool(Save.opt("reduce_flash")) else 0.0
+	# a fragment's ring at its feet, in its kind's colour, holding steady with Reduce flashing
+	var cull := w.view_r + 60.0
+	for p in w.picks:
+		if p.k != "fragment" or (p.pos as Vector2).distance_to(w.pp) > cull: continue
+		_circle(p.pos, 26.0, 1, Color(Content.fragment_col(String(p.data)), 0.8), 1.0, 0.78, false, false, false, calm)
 	for z in w.teles:
 		if z.col.a <= 0.01: continue
 		var prog := 1.0 - clampf(z.arm / z.arm_max, 0.0, 1.0) if z.arm > 0.0 else 1.0
@@ -986,9 +1067,7 @@ func _decals() -> void:
 	for f in w.fx:
 		if f.k == "ring":
 			var k: float = clampf(f.t / f.life, 0, 1)
-			var rc: Color = f.col
-			rc.a *= ring_dim                              # many at once: each one dimmer, the total stays readable
-			_circle(f.pos, maxf(20.0, float(f.max)), 4, rc, k)
+			_circle(f.pos, maxf(20.0, float(f.max)), 4, ring_color(f, ring_dim, calm > 0.0), k)     # many at once: each one dimmer
 	for ev in w.director.active:
 		var col := Content.col(Content.EVENTS[ev.id].col)
 		match ev.id:

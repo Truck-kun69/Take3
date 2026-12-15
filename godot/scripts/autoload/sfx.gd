@@ -34,7 +34,7 @@ const CLIMB_GAP_MS := 450
 const CLIMB_MAX := 12
 const PAN_VOICES := 3                                           # positional voices per sound
 const MAX_NEW_PER_FRAME := 6
-const CRITICAL := {"boss": true, "ult": true, "level": true, "lose": true, "win": true, "drop_legendary": true, "perfect": true, "event": true, "react": true, "hurt": true,
+const CRITICAL := {"boss": true, "ult": true, "level": true, "lose": true, "win": true, "drop_legendary": true, "fragment": true, "perfect": true, "event": true, "react": true, "hurt": true,
 	"tele_boss": true, "tele_mortar": true, "tele_firebrand": true, "tele_hunter": true, "tele_seal": true, "lockdown": true, "tele_exile": true, "tele_herald": true, "boss_die": true, "kill_elite": true, "execute": true, "r_combust": true, "r_supercon": true, "r_overload": true, "r_hemoarc": true, "r_septic": true, "r_frostbite": true}
 var streams := {}
 var players := {}               # name -> AudioStreamPlayer (stream fixed)
@@ -73,6 +73,8 @@ const DEFS := {
 	"heal": [[523.0, 0.25, 3, 1.0, 0.18, 0.0, 0.0], [659.0, 0.25, 3, 1.0, 0.14, 0.06, 0.0], [784.0, 0.3, 3, 1.0, 0.12, 0.12, 0.0]],
 	"event": [[220.0, 0.8, 3, 1.0, 0.3, 0.0, 0.0], [330.0, 0.8, 3, 1.0, 0.2, 0.1, 0.0], [110.0, 0.9, 0, 1.0, 0.3, 0.0, 0.0]],
 	"pylon": [[660.0, 0.6, 0, 1.0, 0.25, 0.0, 0.0], [990.0, 0.6, 0, 1.0, 0.15, 0.08, 0.0], [1320.0, 0.6, 0, 1.0, 0.1, 0.16, 0.0]],
+	# a fragment (Rupture, Greed or Dread) picked up (0.13): a rising A minor chime, slower than the pylon's chord and the loot drops' bells, the last note lifting
+	"fragment": [[880.0, 0.5, 0, 1.0, 0.24, 0.0, 0.0], [1047.0, 0.5, 0, 1.0, 0.2, 0.13, 0.0], [1319.0, 0.9, 0, 1.03, 0.18, 0.26, 0.0]],
 	"level": [[523.0, 0.18, 3, 1.0, 0.25, 0.0, 0.0], [659.0, 0.18, 3, 1.0, 0.22, 0.08, 0.0], [784.0, 0.18, 3, 1.0, 0.2, 0.16, 0.0], [1046.0, 0.3, 3, 1.0, 0.2, 0.24, 0.0]],
 	"win": [[523.0, 0.5, 3, 1.0, 0.25, 0.0, 0.0], [659.0, 0.5, 3, 1.0, 0.2, 0.12, 0.0], [784.0, 0.6, 3, 1.0, 0.2, 0.24, 0.0], [1046.0, 0.8, 3, 1.0, 0.2, 0.36, 0.0]],
 	"lose": [[300.0, 0.7, 2, 0.6, 0.3, 0.0, 0.5], [225.0, 0.8, 2, 0.6, 0.25, 0.2, 0.5], [60.0, 1.0, 0, 0.8, 0.35, 0.0, 0.0]],

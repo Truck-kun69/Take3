@@ -483,8 +483,8 @@ func show_endgame() -> void:
 		var nl := UIKit.label("Your nemesis %s awaits  (level %d)" % [d.nemesis.name, int(d.nemesis.level) + 1], 17, Content.col(Content.RARITY_COL[Content.Rarity.LEGENDARY]), true, "italic")
 		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		v.add_child(nl)
-	v.add_child(_resources(d, [["Rupture", int(d.fragments.rupture), Color("ff6a4a")], ["Greed", int(d.fragments.greed), Color("ffd24a")],
-		["Dread", int(d.fragments.dread), Color("b890ff")], ["Rift key", int(d.gr_key), Color("c48aff")]]))
+	v.add_child(_resources(d, [["Rupture", int(d.fragments.rupture), Content.FRAGMENT_COL.rupture], ["Greed", int(d.fragments.greed), Content.FRAGMENT_COL.greed],
+		["Dread", int(d.fragments.dread), Content.FRAGMENT_COL.dread], ["Rift key", int(d.gr_key), Color("c48aff")]]))
 	_back(v)
 
 ## Hero name, kit, ultimate and element, centred under the hero between the column and the PLAY block.
