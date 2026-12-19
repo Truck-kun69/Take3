@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://degcuvwc8xpgd"
+path="res://.godot/imported/btn_pressed.png-1c52f3d7a1ac046002b39e112447db82.image"
+
+[deps]
+
+source_file="res://ui/btn_pressed.png"
+dest_files=["res://.godot/imported/btn_pressed.png-1c52f3d7a1ac046002b39e112447db82.image"]
+
+[params]
+

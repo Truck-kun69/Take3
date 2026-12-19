@@ -1,0 +1,14 @@
+[remap]
+
+importer="image"
+type="Image"
+uid="uid://6wb0f50a0w2i"
+path="res://.godot/imported/divider.png-6e388e1c634f7f38d91516b448d95e25.image"
+
+[deps]
+
+source_file="res://ui/divider.png"
+dest_files=["res://.godot/imported/divider.png-6e388e1c634f7f38d91516b448d95e25.image"]
+
+[params]
+
