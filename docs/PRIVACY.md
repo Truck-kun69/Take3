@@ -1,12 +1,19 @@
 # Broken Skies: Rift Survivors — Privacy Policy
 
-Effective 9 December 2026.
+Effective 19 December 2026.
 
 Broken Skies: Rift Survivors does not collect, store on a server, or share any personal data.
 
 - **No accounts, ads, analytics or tracking.** The game contains no advertising or analytics code and makes no
-  network connections.
-- **One permission: vibration**, for haptic feedback. You can turn it off in Options › Game › Haptics.
+  network connections of its own.
+- **One purchase, through Google Play.** The Play Store version offers one optional purchase, the coffee unlock. Google Play
+  takes the payment and keeps its record under your Google account; the game never sees your payment details. The game asks
+  Google Play whether you own the unlock and stores only the answer (unlocked or not) in a small file on your phone, separate from
+  your save. The Google Play Billing library the game includes talks to Google; the game sends nothing to the developer or to
+  anyone else. Acts that are free on weekends use your phone's clock only.
+- **Permissions: vibration** (haptic feedback; you can turn it off in Options › Game › Haptics) **and, in the Play Store version, the
+  billing permission and network access**, which the Google Play Billing library needs to reach Google Play. The sideload APK has none of
+  these but vibration.
 - **Your progress stays on your phone.** Gold, gear, unlocks and settings are saved in the app's own storage on
   your device, with a backup copy of your save and a short play log (the days you played, minutes, runs and wins
   per mode, and what ended your runs). The play log is stored only in that save and is never sent anywhere.

@@ -8,7 +8,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="${TOOLS:-$HOME/toolchains}"
 SDK="$TOOLS/android-sdk"
-TPL="$(ls -d "$HOME/.local/share/godot/export_templates/"*/ | sort -V | tail -1)"
+GODOT="$TOOLS/godot/godot"
+# The export templates matching this Godot binary's version (first four fields, e.g. 4.7.2.stable), else the newest installed.
+TPLS="$HOME/.local/share/godot/export_templates"
+TPL="$TPLS/$("$GODOT" --version | cut -d. -f1-4)"
+[ -f "$TPL/android_source.zip" ] || TPL="$(ls -d "$TPLS"/*/ | sort -V | tail -1)"
+TPL="${TPL%/}"
 SRC="$TPL/android_source.zip"
 [ -f "$SRC" ] || { echo "error: $SRC missing (run tools/provision.sh)" >&2; exit 1; }
 PROJ="$ROOT/android/riftbilling"

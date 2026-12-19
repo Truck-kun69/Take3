@@ -10,17 +10,17 @@ checks, the voice checks and the combat render smoke under Xvfb), and only when 
 | File | What it is |
 |---|---|
 | `shardfall.apk` | The one build (`com.brokenskies.riftsurvivors`, Vulkan Mobile renderer). The Lite build and the web build were retired in 0.9.9. |
-| `shardfall-release.aab` | The Play Store bundle. Built only when the release key is configured. |
+| `shardfall-release.aab` | The Play Store bundle. Built only when the release key is configured. It is the only build that carries the RiftBilling plugin (Play Billing) and the BILLING permission. |
 
 The files are attached to the workflow run as the `brokenskies-android` artifact for 30 days.
 
 ## The version
 
-One setting holds it: `application/config/version` in `godot/project.godot` (0.13.0-alpha). The title
+One setting holds it: `application/config/version` in `godot/project.godot` (0.14.0-alpha). The title
 screen, Options and every copied report show it (`Diag.version()`), and the APK's versionName follows it
 because the preset's `version/name` is left empty. The gate fails if the built APK says anything else.
 
-`version/code` in `godot/export_presets.cfg` (31 from 0.13.0) is the number Android compares: it must go
+`version/code` in `godot/export_presets.cfg` (32 from 0.14.0) is the number Android compares: it must go
 up for every build testers install over the last one, or the phone refuses the update.
 
 ## Moving a save to a new install
@@ -42,6 +42,7 @@ not to a copied text).
 
 ## APK size
 
+0.14.0: 150.02 MB (150,021,857 bytes), +0.01 MB: scripts and constants for the unlock; no new models or textures. The Play bundle (not the APK) is 151.03 MB (151,034,808 bytes): it is a Gradle build with the RiftBilling plugin and Play Billing Library.
 0.13.0: 150.01 MB (150,013,333 bytes), +0.12 MB: scripts, shaders, the five threat cues, the fragment shard, icon and pickup sound, and constants; no new models or textures.
 0.12.2: 149.89 MB (149,893,250 bytes), -0.02 MB: the rename, the new title logo and scripts; no new models or textures.
 0.12.1: 149.91 MB (149,909,634 bytes), +0.01 MB: scripts, the About page and constants only; no new assets.
@@ -156,3 +157,23 @@ With `xvfb-run` and a Vulkan driver installed, it bakes the shaders (see APK siz
 
 With a release key: set `SHARDFALL_KEYSTORE`, `SHARDFALL_KEYSTORE_USER` and `SHARDFALL_KEYSTORE_PASS`
 in the environment first; `bash tools/build_android.sh aab` builds the bundle.
+
+## The Play bundle and RiftBilling
+
+The coffee unlock is bought through Google Play Billing. The bundle (`bash tools/build_android.sh aab`) is the only
+build that has it: a Gradle build whose export plugin (`godot/addons/riftbilling`) adds the RiftBilling Android plugin
+(`android/riftbilling`, Play Billing Library 9.2.1). The APK is not a Gradle build and never carries it; its offer page says
+the unlock is bought in the Play Store version.
+
+- `tools/build_android.sh aab` runs `tools/build_billing_plugin.sh` first. That compiles the plugin against the godot-lib in the
+  export templates' `android_source.zip` and writes `godot/addons/riftbilling/bin/RiftBilling.aar` (git-ignored). It needs
+  `tools/provision.sh`, a JDK 17 or newer, and network access to Google Maven, Maven Central and services.gradle.org.
+  Both scripts pick the export templates that match the Godot binary's version, else the newest installed.
+- The bundle's min SDK is 24, set by the script (Godot's Gradle default is 29, which would drop Android 7 to 9 phones). The script
+  checks that the bundle holds the plugin, its meta-data and the BILLING permission, and fails if not.
+- Permissions in the bundle: vibrate, `com.android.vending.BILLING`, and `INTERNET` and `ACCESS_NETWORK_STATE`, which Play Billing
+  Library 9.2.1 adds. The game's own code makes no network calls.
+- To try it without the release key: `SHARDFALL_KEYSTORE=~/toolchains/debug.keystore SHARDFALL_KEYSTORE_USER=androiddebugkey
+  SHARDFALL_KEYSTORE_PASS=android bash tools/build_android.sh aab`. A bundle signed this way cannot be uploaded to Play.
+- Buying works only from a build installed from Play (internal or closed testing). Add the testers' accounts as licence testers
+  (see `docs/PLAY_STORE.md`) so a test purchase is free.

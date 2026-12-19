@@ -61,8 +61,13 @@ case "$MODE" in
     # Gradle builds need res://android/build (installed from the export templates' android_source.zip).
     if [ ! -d android/build ]; then
       mkdir -p android/build
-      unzip -q -o "$HOME/.local/share/godot/export_templates/"*/android_source.zip -d android/build
-      cat "$HOME/.local/share/godot/export_templates/"*/version.txt > android/.build_version
+      # The export templates matching this Godot binary's version (first four fields, e.g. 4.7.2.stable), else the newest installed.
+      TPLS="$HOME/.local/share/godot/export_templates"
+      TPL="$TPLS/$("$GODOT" --version | cut -d. -f1-4)"
+      [ -f "$TPL/android_source.zip" ] || TPL="$(ls -d "$TPLS"/*/ | sort -V | tail -1)"
+      TPL="${TPL%/}"
+      unzip -q -o "$TPL/android_source.zip" -d android/build
+      cat "$TPL/version.txt" > android/.build_version
       touch android/build/.gdignore
     fi
     : "${SHARDFALL_KEYSTORE:?a release keystore is required for an AAB}"
@@ -73,7 +78,8 @@ case "$MODE" in
     OUT="$ROOT/build/shardfall-release.aab"
     cp export_presets.cfg "$ROOT/build/.export_presets.cfg.bak"
     trap 'cp "$ROOT/build/.export_presets.cfg.bak" "$ROOT/godot/export_presets.cfg"' EXIT
-    sed -i 's/^gradle_build\/use_gradle_build=false/gradle_build\/use_gradle_build=true/; s/^gradle_build\/export_format=0/gradle_build\/export_format=1/' export_presets.cfg
+    # min SDK 24 matches the APK (Godot's Gradle default is 29, which would drop Android 7 to 9 phones); Godot accepts the override only with Gradle on.
+    sed -i 's/^gradle_build\/use_gradle_build=false/gradle_build\/use_gradle_build=true/; s/^gradle_build\/export_format=0/gradle_build\/export_format=1\ngradle_build\/min_sdk="24"/' export_presets.cfg
     godot_export --export-release "Android" "$OUT" ;;
   *)
     echo "unknown mode: $MODE (release, debug or aab)" >&2; exit 2 ;;

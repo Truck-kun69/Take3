@@ -241,6 +241,10 @@ public class RiftBilling extends GodotPlugin implements PurchasesUpdatedListener
     }
 
     private void launch(ProductDetails pd) {
+        if (!ready()) {   // the client is null after onMainDestroy, or has dropped
+            emitSignal(PURCHASE_RESULT, BillingClient.BillingResponseCode.SERVICE_DISCONNECTED, "billing is not connected");
+            return;
+        }
         Activity activity = getActivity();
         if (activity == null) {
             emitSignal(PURCHASE_RESULT, BillingClient.BillingResponseCode.ERROR, "no activity");

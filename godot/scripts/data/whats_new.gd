@@ -5,6 +5,12 @@ extends RefCounted
 ## covers it), and it can be reread from Captain Brask's page. Newest first; keep each version to a few lines.
 
 const NOTES := {
+	"0.14.0": [
+		["Acts I and II are free", "Acts I and II stay free. Acts III and IV are free on Saturdays and Sundays, by your phone's clock."],
+		["The coffee unlock", "One purchase through Google Play opens Acts III and IV every day, Act V, Torment, the Atlas, Greater Rifts and the pinnacle. It is bought once and is yours on that Google account. Locked pages show a lock and open one offer page."],
+		["Nothing is lost", "Your save is not touched. A Torment you had earned is kept and returns when you unlock; until then runs use Torment 0. A run in progress is never stopped."],
+		["Works offline", "Once unlocked, the game stays unlocked without a connection. The sideload APK has no store, so its offer page says to buy in the Play Store version."],
+	],
 	"0.13.0": [
 		["A wall of bodies", "Packs now hold the screen edge behind rift tears, then charge together. Lockdown waves stream in from breaches instead of appearing all at once."],
 		["Threats you can tell apart", "Wardens, Mortars, Firebrands, Hunters and seals each have their own icon, colour and sound."],
