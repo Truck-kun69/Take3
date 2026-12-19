@@ -48,7 +48,7 @@ every command is run from the repo root with `SHOT_SAFE=0,0,0,0` set, and each h
 `xvfb-run -a -s "-screen 0 2400x2400x24" $G --path godot --rendering-method mobile --resolution 1920x1080` (written `RUN` below).
 The captures are PNGs; each is saved as a 1920x1080 JPEG at quality 90 (Pillow `save(..., quality=90)`).
 
-- `phone-1-combat.jpg`: `RUN res://tests/combat_shot.tscn -- out.png 2 4 store` (Emberwitch, Act V, a fragment of each kind lying near her, 9 s in).
+- `phone-1-combat.jpg`: `RUN res://tests/combat_shot.tscn -- out.png 2 4 store` (Emberwitch on stage index 4, the Drowned Cathedral, Act V of V; a fragment of each kind lying near her, 9 s in; her burning ground and fire light warm the ground colour, so it reads brown rather than the cathedral's grey-green; the frame shows the 0.13 fragments but not the late-act threat warnings, which this scene does not stage).
 - `phone-2-menu.jpg`: `RUN res://tests/menu_shot.tscn -- outdir 1 0`, the file `menu.png`.
 - `phone-3-heroes.jpg`: `SHOT_NO_SUBS=1 RUN res://tests/ui_shots.tscn -- outdir "" 1`, the file `u1b_heroes.png`.
 - `phone-4-levelup.jpg`: the same run, `u5_levelup.png`.
