@@ -36,6 +36,7 @@ func _process(dt: float) -> void:
 	t += dt
 	if phase == 0 and t > 0.8:
 		phase = 1
+		Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 		main.start({"mode": "campaign", "stage": stage, "seed": 3})
 		var w: World = main.world
 		w.stats.set_source("shot", [["invuln", "add", 1.0]])

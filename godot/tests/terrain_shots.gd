@@ -42,6 +42,7 @@ func _process(dt: float) -> void:
 	match phase:
 		0:
 			if t > 0.8:
+				Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 				main.start({"mode": "campaign", "stage": stages[si]})
 				main.world.stats.set_source("shot", [["max_hp", "add", 1e6]])
 				main.world.pp = _lake_spot(main.world.terrain)

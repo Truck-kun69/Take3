@@ -105,6 +105,7 @@ func _state() -> Dictionary:
 
 func _begin() -> void:
 	seed(seed_ * 31 + 7)                      # the global rng (Bot.pick's noise) is seeded: the run repeats
+	Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 	main.start({"mode": "campaign", "stage": act, "torment": 0, "seed": seed_})
 	w = main.world
 	main.set_process(false)                   # this script steps the sim; main's own clock stays out

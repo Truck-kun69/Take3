@@ -39,6 +39,7 @@ func _process(dt: float) -> void:
 		0:
 			if t > 1.0:
 				step = 1; await _snap("01_menu")
+				Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 				main.start({"mode": "campaign", "stage": 1})
 				bot = Bot.new(main.world, 3)
 				main.world.stats.set_source("shot", [["max_hp", "add", 400.0], ["regen", "add", 20.0]])

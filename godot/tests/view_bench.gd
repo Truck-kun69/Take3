@@ -15,6 +15,7 @@ func _ready() -> void:
 func _process(dt: float) -> void:
 	t += dt
 	if t > 0.5 and main.world == null:
+		Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 		main.start({"mode": "rift", "hero": 3, "gr": 1, "seed": 5})
 		main.world.stats.set_source("bench", [["max_hp", "add", 1e6], ["regen", "add", 1e5]])
 	if main.world == null or done: return

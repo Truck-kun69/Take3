@@ -37,6 +37,7 @@ func _process(dt: float) -> void:
 	if phase == 0 and t > 0.8:
 		phase = 1
 		t = 0.0
+		Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 		main.start({"mode": "campaign", "stage": stage})
 		var w: World = main.world
 		if store:

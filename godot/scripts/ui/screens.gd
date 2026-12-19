@@ -23,6 +23,7 @@ var _prev_scroll := 0
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	Entitlement.changed.connect(_on_entitlement_changed)
 
 var _choices: Array = []       # level-up choices, so number keys can pick them
 
@@ -266,13 +267,16 @@ func _play_block(d: Dictionary) -> VBoxContainer:
 	var at := UIKit.tile(String(s.name), "Act %s of %s%s" % [ROMAN[cur], ROMAN[Content.STAGES.size() - 1], "  \u00b7  cleared" if cleared else ""],
 		func(): _act_sel = acts[(k + 1) % acts.size()]; show_menu(), Content.col(s.acc), false, 64)
 	at.tooltip_text = String(s.blurb)
+	if _act_lock_text(cur) != "": _lock_glyph(at)
 	var nxt := _step_btn("\u203a", func(): _act_sel = acts[mini(acts.size() - 1, k + 1)]; show_menu(), 64)
 	nxt.disabled = k >= acts.size() - 1
 	for c in [prev, at, nxt]: ar.add_child(c)
 	b.add_child(ar)
 	var tm := int(d.get("torment", 0))
 	var fresh := int(d.stats.get("runs", 0)) <= 0            # nothing to continue yet: PLAY
-	var play := UIKit.tile("PLAY" if fresh else "CONTINUE", play_sub(fresh, int(d.hero), cur, tm), func(): act.emit("campaign", cur), UIKit.GOLD, true, 104)
+	var play := UIKit.tile("PLAY" if fresh else "CONTINUE", play_sub(fresh, int(d.hero), cur, Access.run_torment(tm, Entitlement.unlocked())), func(): act.emit("campaign", cur), UIKit.GOLD, true, 104)
+	var lock_txt := _act_lock_text(cur)
+	if lock_txt != "": _mark_locked(play, lock_txt)            # a tap still goes to start(), which opens the offer page
 	var pt: Label = play.get_meta("title_label")
 	pt.add_theme_font_override("font", UIKit.font("display_heavy"))
 	pt.add_theme_font_size_override("font_size", 42)
@@ -430,41 +434,49 @@ func show_endgame() -> void:
 	eg.add_child(dt)
 	var pr := UIKit.tile("Prophecy" + (" \u2605" if not act_p.is_empty() else ""), (String(Content.PROPHECIES[act_p.id].d)) if not act_p.is_empty() else "Take a contract before a run, for a reward you choose", func(): act.emit("prophecy", null), Color("e8b54e"), not act_p.is_empty(), th)
 	eg.add_child(pr)
-	var atl := UIKit.tile("Atlas of Falls", "Chart the shattered maps" if unlocked else "Clear Mossglen Hollow to unlock", func(): show_atlas(), Color("8fd8ff"), false, th)
+	var coffee := Entitlement.unlocked()
+	var atl := UIKit.tile("Atlas of Falls", "Chart the shattered maps" if unlocked else "Clear Mossglen Hollow to unlock", func(): show_atlas() if coffee else act.emit("unlock", "atlas"), Color("8fd8ff"), false, th)
 	_lock(atl, not unlocked)
+	if unlocked and not coffee: _mark_locked(atl, "Coffee unlock")
 	eg.add_child(atl)
 	var have: bool = int(d.fragments.rupture) > 0 and int(d.fragments.greed) > 0 and int(d.fragments.dread) > 0
-	var pin := UIKit.tile("The Shard Herald", "Offer three fragments" if have else "Needs Rupture, Greed and Dread fragments", func(): act.emit("pinnacle", null), Color("ff5a4a"), false, th)
+	var pin := UIKit.tile("The Shard Herald", "Offer three fragments" if have else "Needs Rupture, Greed and Dread fragments", func(): act.emit("pinnacle", null) if coffee else act.emit("unlock", "pinnacle"), Color("ff5a4a"), false, th)
 	_lock(pin, not have)
+	if have and not coffee: _mark_locked(pin, "Coffee unlock")
 	eg.add_child(pin)
 	v.add_child(eg)
 	var grs := int(d.get("gr_sel", d.gr_key))
 	var grow := UIKit.hbox(6)
 	var dec := _step_btn("\u2212", func(): Save.data.gr_sel = maxi(1, int(Save.data.get("gr_sel", Save.data.gr_key)) - 1); show_endgame(), th)
-	dec.disabled = not unlocked or grs <= 1
-	var grt := UIKit.tile("Greater Rift %d" % grs, ("Best %d  \u00b7  keys to %d" % [int(d.gr_best), int(d.gr_key)]) if unlocked else "Clear Mossglen Hollow to unlock", func(): act.emit("rift", int(Save.data.get("gr_sel", Save.data.gr_key))), Color("c48aff"), false, th)
+	dec.disabled = not unlocked or grs <= 1 or not coffee
+	var grt := UIKit.tile("Greater Rift %d" % grs, ("Best %d  \u00b7  keys to %d" % [int(d.gr_best), int(d.gr_key)]) if unlocked else "Clear Mossglen Hollow to unlock", func(): act.emit("rift", int(Save.data.get("gr_sel", Save.data.gr_key))) if coffee else act.emit("unlock", "rift"), Color("c48aff"), false, th)
 	_lock(grt, not unlocked)
+	if unlocked and not coffee: _mark_locked(grt, "Coffee unlock")
 	var inc := _step_btn("+", func(): Save.data.gr_sel = mini(int(Save.data.gr_key), int(Save.data.get("gr_sel", Save.data.gr_key)) + 1); show_endgame(), th)
-	inc.disabled = not unlocked or grs >= int(d.gr_key)
+	inc.disabled = not unlocked or grs >= int(d.gr_key) or not coffee
 	for c in [dec, grt, inc]: grow.add_child(c)
 	var rows := _grid(1 if portrait else 2, 8)           # held sideways Greater Rift and Torment share a row: on two the Torment row sat below the fold at an S22's scale
 	grow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_child(grow)
 	v.add_child(rows)
 	# torment: the optional difficulty of the campaign, the atlas and the herald (PLAY shows it when on)
-	var tm := int(d.get("torment", 0))
-	var tmax := int(d.get("torment_max", 0))
+	var tm := Access.run_torment(int(d.get("torment", 0)), coffee)           # locked: Normal shown, the save keeps its level
+	var tmax := int(d.get("torment_max", 0)) if coffee else 0
 	var trow := UIKit.hbox(6)
 	var tdec := _step_btn("\u2212", func(): Save.data.torment = maxi(0, int(Save.data.torment) - 1); Save.mark_dirty(); show_endgame(), th)
-	tdec.disabled = tm <= 0
+	tdec.disabled = tm <= 0 or not coffee
 	var T: Dictionary = Content.TORMENT[tm]
 	var tsub := torment_sub(tm) if tm > 0 else ("Win a run to unlock Torment I" if tmax == 0 else "Foes and loot as intended")
 	var tt := UIKit.tile(String(T.name), tsub, func():         # the tile steps the tier (its tap did nothing; + and - only)
+		if not coffee:
+			act.emit("unlock", "torment")
+			return
 		Save.data.torment = (int(Save.data.torment) + 1) if int(Save.data.torment) < int(Save.data.torment_max) else 0
 		Save.mark_dirty()
 		show_endgame(), Color("b3242c") if tm > 0 else Color(0.7, 0.68, 0.66), tm > 0, th)
+	if not coffee: _mark_locked(tt, "Coffee unlock")
 	var tinc := _step_btn("+", func(): Save.data.torment = mini(int(Save.data.torment_max), int(Save.data.torment) + 1); Save.mark_dirty(); show_endgame(), th)
-	tinc.disabled = tm >= tmax
+	tinc.disabled = tm >= tmax or not coffee
 	for c in [tdec, tt, tinc]: trow.add_child(c)
 	trow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rows.add_child(trow)
@@ -612,6 +624,80 @@ func _resources(d: Dictionary, items: Array = []) -> HFlowContainer:
 		h.add_child(UIKit.label(String(it[0]), 15, UIKit.DIM, false, "italic"))
 		f.add_child(h)
 	return f
+
+# ================================================================= the coffee unlock
+## "" when this act may start now, else the line its lock shows: Acts III-IV say they are free at the weekend.
+static func _act_lock_text(stage: int) -> String:
+	if Access.act_open(stage, Entitlement.unlocked(), Entitlement.weekend_now()): return ""
+	return "Free on Saturday and Sunday" if stage <= 3 else "Coffee unlock"
+
+## A tile that stays tappable (the tap opens the offer page) but shows a lock glyph and `txt` under its title.
+func _mark_locked(t: Button, txt: String) -> void:
+	for l in t.find_children("*", "Label", true, false):
+		if l != t.get_meta("title_label"): (l as Label).text = txt
+	_lock_glyph(t)
+
+func _lock_glyph(b: Control) -> void:
+	var g := LockGlyph.new()
+	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(g)
+	g.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+	g.offset_left = -34; g.offset_right = -12; g.offset_top = -11; g.offset_bottom = 11
+
+var _unlock_reason := ""
+var _unlock_sheet: Node
+
+func _on_entitlement_changed() -> void:
+	if is_instance_valid(_unlock_sheet) and _sheet_m == _unlock_sheet and page == "sub": show_unlock(_unlock_reason)
+
+## The offer page: what the one purchase opens, the weekend rule, and Buy / Restore while the store answers.
+## `reason` says what the player ran into: "act", "rift", "atlas", "pinnacle", "torment" or "" (Options).
+func show_unlock(reason: String) -> void:
+	_unlock_reason = reason
+	var v := _open(760)
+	_unlock_sheet = _sheet_m
+	var why := {"act": "That act is behind the coffee unlock.", "rift": "Greater Rifts are behind the coffee unlock.", "atlas": "The Atlas of Falls is behind the coffee unlock.",
+		"pinnacle": "The Shard Herald is behind the coffee unlock.", "torment": "Torment is behind the coffee unlock."}
+	_title(v, "Coffee unlock", String(why.get(reason, "One purchase, once. No ads, no timers.")))
+	if Entitlement.unlocked():
+		var ok_l := UIKit.label("Unlocked. Thank you for the coffee.", 26, UIKit.GOLD, true, "display")
+		ok_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(ok_l)
+	v.add_child(_section("It opens"))
+	var items := _grid(1 if get_viewport_rect().size.x < 820.0 else 3, 4)          # held sideways it is two rows, so Buy stays in view
+	for line in ["Acts III and IV, every day", "Act V", "Torment I to VI", "The Atlas of Falls", "Greater Rifts", "The Shard Herald"]:
+		var il := UIKit.label("\u2022  " + line, 19, UIKit.TEXT, true, "body")
+		il.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		items.add_child(il)
+	v.add_child(items)
+	var wk := UIKit.label("Acts I and II are always free. Acts III and IV are free every Saturday and Sunday.", 17, UIKit.DIM, true, "italic")
+	v.add_child(wk)
+	if not Entitlement.unlocked():
+		if Entitlement.store_ready():
+			var pr := Entitlement.price_text()
+			var buy := UIKit.button(("Buy for " + pr) if pr != "" else "Buy the unlock", func(): Entitlement.buy(), 60)
+			buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			v.add_child(buy)
+			var rs := UIKit.button("Restore purchase", func(): Entitlement.restore(), 52)
+			rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			v.add_child(rs)
+		else:
+			var no := UIKit.label("Buy the unlock in the Play Store version of Rift Survivors.", 18, Color("ffd27a"), true, "italic")
+			no.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(no)
+	_back(v, "options" if reason == "" else ("menu" if reason == "act" else "endgame"))
+
+## A small padlock for a tile or button's right edge.
+class LockGlyph extends Control:
+	func _draw() -> void:
+		var c := Color("d9b46a")
+		var w := size.x
+		var h := size.y
+		draw_arc(Vector2(w * 0.5, h * 0.42), w * 0.26, PI, TAU, 14, c, 2.0, true)
+		draw_line(Vector2(w * 0.24, h * 0.42), Vector2(w * 0.24, h * 0.5), c, 2.0)
+		draw_line(Vector2(w * 0.76, h * 0.42), Vector2(w * 0.76, h * 0.5), c, 2.0)
+		draw_rect(Rect2(w * 0.12, h * 0.5, w * 0.76, h * 0.46), c.darkened(0.15))
+		draw_circle(Vector2(w * 0.5, h * 0.72), w * 0.07, Color(0.12, 0.09, 0.07))
 
 # ================================================================= atlas
 func show_atlas() -> void:
@@ -1141,6 +1227,9 @@ func show_options(back: String = "menu") -> void:
 			_toggle(v, "Auto-equip upgrades", "auto_equip", back)
 			_cycle(v, "Loot filter", "loot_filter", ["Show all", "Hide normal", "Rare and better"], back)
 			_toggle(v, "Always show touch buttons", "force_touch_ui", back)
+			_opt_row(v, "Coffee unlock", "Unlocked" if Entitlement.unlocked() else "See what it opens", func(): act.emit("unlock", ""), Entitlement.unlocked())
+			if OS.is_debug_build():
+				_opt_row(v, "Developer: unlock", "On" if Entitlement.dev_on() else "Off", func(): Entitlement.set_dev_unlock(not Entitlement.dev_on()); show_options(back), Entitlement.dev_on())
 			var T: Dictionary = Save.data.tutorial
 			_opt_row(v, "Tutorial tips (Captain Brask)", "On" if bool(T.on) else "Off", func():
 				T.on = not bool(T.on)
@@ -1263,11 +1352,16 @@ func show_daily(msg: String = "", back: String = "") -> void:
 	var row := _grid(2, 10)
 	var go := UIKit.button("Enter today's rift", func(): act.emit("daily_go", td), 56)
 	go.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	if _act_lock_text(int(td.stage)) != "": _lock_glyph(go)
 	row.add_child(go)
 	var cp := UIKit.button("Copy code", func(): DisplayServer.clipboard_set(String(td.code)); show_daily("Copied " + String(td.code)), 56)
 	cp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(cp)
 	v.add_child(row)
+	if _act_lock_text(int(td.stage)) != "":
+		var dl := UIKit.label("Today's act: " + _act_lock_text(int(td.stage)), 16, Color("ffd27a"), true, "italic")
+		dl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(dl)
 	v.add_child(_section("A friend's rift"))
 	var er := UIKit.hbox(10)
 	var le := LineEdit.new()
@@ -1930,6 +2024,7 @@ func show_end(w: World) -> void:
 		var arg: Variant = nxt if pair[1] == "campaign" else null
 		var bt := UIKit.button(pair[0], func(): act.emit(pair[1], arg), 58)
 		bt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if pair[1] == "campaign" and _act_lock_text(int(arg)) != "": _lock_glyph(bt)
 		row.add_child(bt)
 	UIKit.foot(v).add_child(row)
 

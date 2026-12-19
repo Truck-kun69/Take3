@@ -12,6 +12,7 @@ const CACHE := "user://entitlement.cfg"
 
 var cache_path := CACHE                  # tests point this elsewhere before the node enters the tree
 var _cached := false                     # the last successful answer from Play, kept on disk
+var clock_override: Dictionary = {}      # tests: a datetime dict ({"weekday": n}) in place of the phone clock
 var _dev := false                        # debug-build toggle, this run only
 var _price := ""
 var _connected := false
@@ -26,7 +27,7 @@ func unlocked() -> bool:
 	return _cached or _dev
 
 func weekend_now() -> bool:
-	return Access.is_weekend(Time.get_datetime_dict_from_system())
+	return Access.is_weekend(clock_override if not clock_override.is_empty() else Time.get_datetime_dict_from_system())
 
 func store_ready() -> bool:
 	return _backend != null and _connected
@@ -51,6 +52,9 @@ func attach(backend: Object) -> void:
 	backend.connect("owned_failed", _on_owned_failed)
 	backend.connect("purchase_result", _on_purchase_result)
 	backend.startConnection()
+
+func dev_on() -> bool:
+	return _dev
 
 func set_dev_unlock(on: bool) -> void:
 	if not OS.is_debug_build(): return

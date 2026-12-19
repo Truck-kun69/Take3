@@ -117,6 +117,7 @@ func _start_run() -> void:
 		if not _keep.has(key): _keep[key] = []
 		_keep[key].append(ks[key])
 	var s0 := Time.get_ticks_usec()
+	Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 	main.start({"mode": "campaign", "stage": stage})
 	c["start_ms"] = snappedf((Time.get_ticks_usec() - s0) / 1000.0, 0.1)
 	_since_start = 0

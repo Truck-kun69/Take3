@@ -178,6 +178,7 @@ func _process(dt: float) -> void:
 	t += dt
 	if phase == 0 and t > 0.8:
 		phase = 1; t = 0.0
+		Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 		main.start({"mode": "campaign", "stage": STAGE, "hero": 2, "seed": SEED, "moon": -1.0, "season": ""})
 		_build(main.world)
 	elif phase == 1:

@@ -3077,7 +3077,9 @@ func _stream_tests() -> void:
 	var mn: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(mn)
 	await get_tree().process_frame
+	Entitlement.set_dev_unlock(true)
 	mn.start({"mode": "campaign", "stage": int(OS.get_environment("STREAM_ACT")) if OS.get_environment("STREAM_ACT") != "" else 0})
+	Entitlement.set_dev_unlock(false)
 	var w: World = mn.world
 	w.stats.set_source("t", [["max_hp", "add", 1e6]])
 	w.hp = 1e6
@@ -3315,7 +3317,9 @@ func _stream_tests() -> void:
 	er.free()
 	if OS.get_environment("PERF_BENCH") != "": print("  PRELOAD a rogue exile's rig with its model preloaded: %.1f ms to build (tier %d)" % [exile_ms, Quality.tier()])
 	mn._free_world()
+	Entitlement.set_dev_unlock(true)
 	mn.start({"mode": "pinnacle"})
+	Entitlement.set_dev_unlock(false)
 	w = mn.world
 	w.stats.set_source("t", [["max_hp", "add", 1e6]])
 	var her := Models.find_asset("bosses", "herald")
@@ -7378,7 +7382,9 @@ func _camp_ui_tests() -> void:
 	var full: bool = mn.hud.banner_s.text == sub_line and mn.hud.banner_dur >= VoiceBank.read_seconds(sub_line) - 0.01 and (VoiceBank.current == null or VoiceBank.current.active_id() == "narrator_act_0_0")
 	ok(full, "once moving is learnt, a run opens with the act's place in the story (%d characters, %.1f s) and the narrator's line again" % [sub_line.length(), mn.hud.banner_dur])
 	mn._on_act("leave", null)
+	Entitlement.set_dev_unlock(true)         # today's daily may sit in a locked act
 	mn._on_act("daily_go", Daily.today())
+	Entitlement.set_dev_unlock(false)
 	await get_tree().process_frame
 	ok(mn.coach.w == null, "the Daily Rift runs without the coach")
 	mn._on_act("leave", null)
@@ -7504,7 +7510,9 @@ func _camp_ui_tests() -> void:
 	var none_on_loss := _btn(mn.screens, "Next: Act II") == null and _btn(mn.screens, "Play again") != null
 	mn._on_act("leave", null)
 	sv.data.cleared = [true, true, true, true, false]
+	Entitlement.set_dev_unlock(true)
 	mn._on_act("campaign", 4)
+	Entitlement.set_dev_unlock(false)
 	await get_tree().process_frame
 	mn.world.end_run(true, true)
 	mn.screens.show_end(mn.world)
@@ -7575,11 +7583,13 @@ func _camp_ui_tests() -> void:
 	var ul_hid := _labels_out_of_view(mn.screens, ["Unlocked: "])
 	mn._menu()
 	var lit0 := _gold_actions(mn.screens).has("Modes")
+	Entitlement.set_dev_unlock(true)         # the Torment stepper is the unlocked page's
 	mn._on_act("endgame", null)
 	await get_tree().process_frame
 	var modes_hid := _labels_out_of_view(mn.screens, ["Daily Rift", "Atlas of Falls", "Greater Rift", "Normal"])
 	var tt := _tile(mn.screens, "Normal")
 	if tt != null: tt.pressed.emit()
+	Entitlement.set_dev_unlock(false)
 	var tm1 := int(sv.data.torment)
 	mn._menu()
 	var lit1 := _gold_actions(mn.screens).has("Modes")
@@ -9775,7 +9785,9 @@ func _edge_view_tests() -> void:
 	var mn: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(mn)
 	await get_tree().process_frame
+	Entitlement.set_dev_unlock(true)
 	mn.start({"mode": "campaign", "stage": 4})
+	Entitlement.set_dev_unlock(false)
 	var w: World = mn.world
 	w.stats.set_source("t", [["invuln", "add", 1.0]])
 	w.need = 1.0e12
@@ -9842,7 +9854,9 @@ func _r12_main(stage: int, renderer: int, t: float, sd: int, win: Vector2i = Vec
 	var mn: Node = load("res://scenes/main.tscn").instantiate()
 	add_child(mn)
 	await get_tree().process_frame
+	Entitlement.set_dev_unlock(true)
 	mn.start({"mode": "campaign", "stage": stage, "seed": sd})
+	Entitlement.set_dev_unlock(false)
 	var w: World = mn.world
 	w.stats.set_source("t", [["invuln", "add", 1.0]])
 	w.need = 1.0e12
@@ -12616,6 +12630,7 @@ func _unlock_tests() -> void:
 	_unlock_clear()
 	_unlock_rules()
 	await _unlock_entitlement()
+	await _unlock_gate()
 	_unlock_clear()
 
 func _unlock_clear() -> void:
@@ -12719,3 +12734,108 @@ func _unlock_entitlement() -> void:
 	ok(e3.unlocked() == OS.is_debug_build(), "the dev toggle unlocks only in a debug build")
 	e3.queue_free()
 	_unlock_clear()
+
+
+## Task 2: the gate at run start, the locks and the offer page, through a real main.tscn.
+func _unlock_gate() -> void:
+	print("== unlock: the gate and the offer page")
+	var sv: Node = get_node("/root/Save")
+	var keep: Dictionary = sv.data
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	sv.data.intro_seen = true
+	sv.data.cleared = [true, true, true, true, true]
+	sv.data.torment = 3
+	sv.data.torment_max = 3
+	Entitlement.cache_path = _UNLOCK_CACHE
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	await get_tree().process_frame
+	mn._menu()
+	await get_tree().process_frame
+	var sc: Screens = mn.screens
+	# test_start_blocked_opens_offer (weekday, locked): Act V, a rift, the atlas and the pinnacle do not start
+	Entitlement.clock_override = {"weekday": 3}
+	ok(not Entitlement.unlocked() and not Entitlement.weekend_now(), "the test starts locked on a weekday")
+	for cfg in [{"mode": "campaign", "stage": 4}, {"mode": "campaign", "stage": 2}, {"mode": "rift", "gr": 1}, {"mode": "pinnacle"}]:
+		mn.start(cfg)
+		await get_tree().process_frame
+		ok(mn.world == null and sc.page == "sub" and _btn(sc, "Back") != null and _any_text(sc, "COFFEE UNLOCK"), "a blocked %s start opens the offer page and no world" % str(cfg))
+		ok(int(sv.data.torment) == 3 and int(sv.data.torment_max) == 3, "a blocked start leaves the saved Torment alone")
+	# a blocked pinnacle offering keeps its fragments
+	sv.data.fragments = {"rupture": 1, "greed": 1, "dread": 1}
+	mn._on_act("pinnacle", null)
+	ok(int(sv.data.fragments.rupture) == 1 and mn.world == null, "a blocked pinnacle keeps the fragments")
+	# test_start_allowed_weekend
+	Entitlement.clock_override = {"weekday": 6}
+	mn.start({"mode": "campaign", "stage": 3})
+	ok(mn.world != null and mn.world.stage == 3, "Act IV starts on a Saturday")
+	ok(mn.world != null and mn.world.torment == 0, "a locked run uses Torment 0 (the save keeps 3: %d)" % int(sv.data.torment))
+	mn._free_world()
+	mn.start({"mode": "campaign", "stage": 4})
+	ok(mn.world == null, "the weekend does not open Act V")
+	# a daily config as the game builds it, on a weekday
+	Entitlement.clock_override = {"weekday": 2}
+	var dc := Daily.config(1)
+	for s in range(1, 60):
+		dc = Daily.config(s)
+		if int(dc.stage) >= 2: break
+	mn.start(dc)
+	ok(mn.world == null, "a daily on Act III-V is blocked on a weekday")
+	# bench and selftest are never gated
+	mn.start_bench()
+	ok(mn.world != null and mn.world.mode == "rift" and mn.state == "bench", "the benchmark runs locked")
+	mn._free_world()
+	# unlocked: the saved Torment is used
+	Entitlement.set_dev_unlock(true)
+	if OS.is_debug_build():
+		mn.start({"mode": "campaign", "stage": 4})
+		ok(mn.world != null and mn.world.torment == 3, "an unlocked run uses the saved Torment")
+		mn._free_world()
+	Entitlement.set_dev_unlock(false)
+	# test_offer_without_billing
+	mn._menu()
+	sc.show_unlock("act")
+	ok(_btn(sc, "Restore purchase") == null and not _has_buy(sc), "no backend: no Buy or Restore button")
+	ok(_any_text(sc, "Buy the unlock in the Play Store version of Rift Survivors."), "no backend: the Play Store sentence")
+	ok(_any_text(sc, "Free on Saturday and Sunday") or _any_text(sc, "every Saturday and Sunday"), "the offer says Acts III and IV are free at the weekend")
+	# test_offer_refreshes
+	var fake := FakeBilling.new()
+	Entitlement.attach(fake)
+	fake.connected.emit()
+	fake.product.emit(Entitlement.PRODUCT, "$1.23")
+	await get_tree().process_frame
+	ok(_has_buy(sc) and _btn(sc, "Restore purchase") != null and _btn(sc, "Buy for $1.23") != null, "a ready store shows Buy for <price> and Restore purchase")
+	fake.owned.emit(PackedStringArray([Entitlement.PRODUCT]))
+	await get_tree().process_frame
+	ok(_any_text(sc, "Unlocked. Thank you for the coffee.") and not _has_buy(sc), "the open page refreshes to Unlocked without reopening")
+	# CONTINUE on a locked act leads to the offer page; a lock shows on the tile
+	fake.owned.emit(PackedStringArray())
+	Entitlement.attach(null)
+	Entitlement.clock_override = {"weekday": 3}
+	mn._menu()
+	await get_tree().process_frame
+	var play: Button = _tile(sc, "CONTINUE") if _tile(sc, "CONTINUE") != null else _tile(sc, "PLAY")
+	ok(play != null and not play.disabled and "Coffee unlock" in _tile_sub(play), "the PLAY tile on locked Act V says Coffee unlock (%s)" % (_tile_sub(play) if play != null else "none"))
+	play.pressed.emit()
+	await get_tree().process_frame
+	ok(mn.world == null and _any_text(sc, "COFFEE UNLOCK"), "CONTINUE on a locked act opens the offer page")
+	ok(int(sv.data.torment) == 3, "nothing is wiped: the saved Torment is still 3")
+	# cleanup
+	Entitlement.clock_override = {}
+	_unlock_clear()
+	mn.queue_free()
+	await get_tree().process_frame
+	sv.data = keep
+
+func _any_text(root: Node, needle: String) -> bool:
+	for l in root.find_children("*", "Label", true, false):
+		if _live(l) and String(l.text).contains(needle): return true
+	for b in root.find_children("*", "Button", true, false):
+		if _live(b) and String(b.text).contains(needle): return true
+	return false
+
+func _has_buy(root: Node) -> bool:
+	for b in root.find_children("*", "Button", true, false):
+		if _live(b) and String(b.text).begins_with("Buy for"): return true
+	return false

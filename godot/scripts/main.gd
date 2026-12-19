@@ -301,11 +301,25 @@ func _free_world() -> void:
 	touch.world = null
 	if coach != null: coach.unbind()
 
+## The coffee unlock's gate, checked only here, when a run starts (never in a run in progress). A blocked start opens
+## the offer page instead and returns true. The benchmark and the self-test pass `_ungated`; the balance harness and the
+## bot build worlds directly and never come through start().
+var _ungated := false
+func _gate(cfg: Dictionary) -> bool:
+	if _ungated: return false
+	var why := Access.run_block(cfg, Entitlement.unlocked(), Entitlement.weekend_now())
+	if why == "": return false
+	screens.show_unlock(why)
+	return true
+
 func start(cfg: Dictionary) -> void:
+	if _gate(cfg): return
 	_free_world()
 	VoiceBank.stop_all(0.1)
 	menu_stage.hide_stage()
 	last_cfg = cfg.duplicate()
+	if not cfg.get("daily", false) and String(cfg.get("mode", "")) in ["campaign", "atlas", "pinnacle"]:
+		cfg["torment"] = Access.run_torment(int(cfg.get("torment", Save.data.get("torment", 0))), Entitlement.unlocked())      # the save keeps its level
 	cfg["hero"] = int(cfg.get("hero", Save.data.hero)) if cfg.get("daily", false) else int(Save.data.hero)
 	Diag.mark("start %s gfx=%s scale=%.2f crowd=%s" % [str(cfg), Quality.NAMES[Quality.tier()], get_viewport().scaling_3d_scale, "gpu" if crowd != null else "cpu"])
 	if not cfg.has("moon"):
@@ -519,7 +533,9 @@ var _bench_ms: PackedFloat32Array = PackedFloat32Array()
 var _bench_acc := {}
 
 func start_bench() -> void:
+	_ungated = true
 	start({"mode": "rift", "gr": 3, "seed": 7, "moon": -1.0})
+	_ungated = false
 	voice_dir.unbind()                     # the benchmark runs silent of voices
 	state = "bench"
 	_bench_t = 0.0
@@ -786,7 +802,9 @@ func _on_act(what: String, arg) -> void:
 		"atlas":
 			var a := get_atlas()
 			start({"mode": "atlas", "node": a.nodes[int(arg)]})
+		"unlock": screens.show_unlock(String(arg) if arg != null else "")
 		"pinnacle":
+			if _gate({"mode": "pinnacle"}): return          # before the fragments are taken
 			for k in ["rupture", "greed", "dread"]:
 				Save.data.fragments[k] = int(Save.data.fragments[k]) - 1
 			Save.mark_dirty()

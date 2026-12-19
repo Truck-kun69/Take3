@@ -32,6 +32,7 @@ func _process(_dt: float) -> void:
 	match phase:
 		0:
 			if t > 0.8:
+				Entitlement.set_dev_unlock(true)        # a tool, not a player: never gated
 				main.start({"mode": "campaign", "stage": stage})
 				main.world.stats.set_source("shot", [["max_hp", "add", 1e6]])
 				phase = 1; t = 0.0
