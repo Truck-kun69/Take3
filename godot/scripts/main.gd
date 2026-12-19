@@ -309,6 +309,7 @@ func _gate(cfg: Dictionary) -> bool:
 	if _ungated: return false
 	var why := Access.run_block(cfg, Entitlement.unlocked(), Entitlement.weekend_now())
 	if why == "": return false
+	_free_world()                                  # from the end screen: the finished run goes, the offer opens
 	screens.show_unlock(why)
 	return true
 

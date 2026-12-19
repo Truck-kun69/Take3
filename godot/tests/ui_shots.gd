@@ -87,5 +87,6 @@ func _process(dt: float) -> void:
 		16: pass
 		17: await _snap("u8_end"); main._menu(); main.screens._sel_passive = "a6"; main.screens.show_web()
 		18: await _snap("u9_web"); main._menu(); Entitlement.clock_override = {"weekday": 3}; main.screens.show_unlock("act")
-		19: await _snap("unlock"); Entitlement.clock_override = {}; get_tree().quit()
+		19: await _snap("unlock"); main._menu(); main.screens.show_endgame()
+		20: await _snap("unlock_tiles"); Entitlement.clock_override = {}; get_tree().quit()
 	step += 1

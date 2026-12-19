@@ -12821,6 +12821,59 @@ func _unlock_gate() -> void:
 	await get_tree().process_frame
 	ok(mn.world == null and _any_text(sc, "COFFEE UNLOCK"), "CONTINUE on a locked act opens the offer page")
 	ok(int(sv.data.torment) == 3, "nothing is wiped: the saved Torment is still 3")
+	# the other lock paths (weekday, locked)
+	var lp := func(what: String) -> bool:
+		return mn.world == null and sc.page == "sub" and _any_text(sc, "COFFEE UNLOCK") and _any_text(sc, "Play Store")
+	# end of run: "Next: Act III" after winning Act II
+	mn._menu()
+	mn.start({"mode": "campaign", "stage": 1})
+	mn.world.end_run(true, true)
+	sc.show_end(mn.world)
+	await get_tree().process_frame
+	var nb := _btn(sc, "Next: Act III")
+	ok(nb != null, "the end of a won Act II offers Next: Act III")
+	if nb != null: nb.pressed.emit()
+	await get_tree().process_frame
+	ok(lp.call("next"), "Next: Act III on a weekday opens the offer page and leaves no world")
+	# the endgame page: Atlas, Shard Herald, Greater Rift, Torment
+	sv.data.fragments = {"rupture": 1, "greed": 1, "dread": 1}
+	for t in ["Atlas of Falls", "The Shard Herald", "Greater Rift"]:
+		mn._menu()
+		mn._on_act("endgame", null)
+		await get_tree().process_frame
+		var tl: Button = null
+		for b in sc.find_children("*", "Button", true, false):
+			if _live(b) and b.has_meta("title_label") and String((b.get_meta("title_label") as Label).text).begins_with(t): tl = b
+		ok(tl != null and not tl.disabled and "Coffee unlock" in _tile_sub(tl), "the %s tile shows Coffee unlock and stays tappable" % t)
+		if tl != null: tl.pressed.emit()
+		await get_tree().process_frame
+		ok(lp.call(t), "the %s tile opens the offer page and leaves no world" % t)
+	mn._menu()
+	mn._on_act("endgame", null)
+	await get_tree().process_frame
+	var steppers := 0
+	var live_steppers := 0
+	for b in sc.find_children("*", "Button", true, false):
+		if _live(b) and (String(b.text) == "\u2212" or String(b.text) == "+"):
+			steppers += 1
+			if not b.disabled: live_steppers += 1
+	ok(steppers == 4 and live_steppers == 0, "the Greater Rift and Torment steppers are all disabled while locked (%d of %d live)" % [live_steppers, steppers])
+	var ttile := _tile(sc, "Normal")
+	ok(ttile != null and "Coffee unlock" in _tile_sub(ttile), "the Torment tile shows Normal and Coffee unlock while the save sits at Torment 3")
+	if ttile != null: ttile.pressed.emit()
+	await get_tree().process_frame
+	ok(lp.call("torment") and int(sv.data.torment) == 3, "the Torment tile opens the offer and the save keeps Torment 3")
+	# the Daily page: a locked act for today shows its note and the button opens the offer
+	var td := Daily.today()
+	var locked_today := int(td.stage) >= 2
+	mn._menu()
+	sc.show_daily("", "menu")
+	await get_tree().process_frame
+	ok(_any_text(sc, "Today's act:") == locked_today, "the Daily page notes a locked act exactly when today's act is III-V (stage %d)" % int(td.stage))
+	if locked_today:
+		_press(sc, "Enter today's rift")
+		await get_tree().process_frame
+		ok(lp.call("daily"), "Enter today's rift on a locked act opens the offer page and leaves no world")
 	# cleanup
 	Entitlement.clock_override = {}
 	_unlock_clear()

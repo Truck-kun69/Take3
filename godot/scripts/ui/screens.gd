@@ -435,12 +435,12 @@ func show_endgame() -> void:
 	var pr := UIKit.tile("Prophecy" + (" \u2605" if not act_p.is_empty() else ""), (String(Content.PROPHECIES[act_p.id].d)) if not act_p.is_empty() else "Take a contract before a run, for a reward you choose", func(): act.emit("prophecy", null), Color("e8b54e"), not act_p.is_empty(), th)
 	eg.add_child(pr)
 	var coffee := Entitlement.unlocked()
-	var atl := UIKit.tile("Atlas of Falls", "Chart the shattered maps" if unlocked else "Clear Mossglen Hollow to unlock", func(): show_atlas() if coffee else act.emit("unlock", "atlas"), Color("8fd8ff"), false, th)
+	var atl := UIKit.tile("Atlas of Falls", "Chart the shattered maps" if unlocked else "Clear Mossglen Hollow to unlock", func(): _coffee_or(coffee, "atlas", show_atlas), Color("8fd8ff"), false, th)
 	_lock(atl, not unlocked)
 	if unlocked and not coffee: _mark_locked(atl, "Coffee unlock")
 	eg.add_child(atl)
 	var have: bool = int(d.fragments.rupture) > 0 and int(d.fragments.greed) > 0 and int(d.fragments.dread) > 0
-	var pin := UIKit.tile("The Shard Herald", "Offer three fragments" if have else "Needs Rupture, Greed and Dread fragments", func(): act.emit("pinnacle", null) if coffee else act.emit("unlock", "pinnacle"), Color("ff5a4a"), false, th)
+	var pin := UIKit.tile("The Shard Herald", "Offer three fragments" if have else "Needs Rupture, Greed and Dread fragments", func(): _coffee_or(coffee, "pinnacle", func(): act.emit("pinnacle", null)), Color("ff5a4a"), false, th)
 	_lock(pin, not have)
 	if have and not coffee: _mark_locked(pin, "Coffee unlock")
 	eg.add_child(pin)
@@ -449,7 +449,7 @@ func show_endgame() -> void:
 	var grow := UIKit.hbox(6)
 	var dec := _step_btn("\u2212", func(): Save.data.gr_sel = maxi(1, int(Save.data.get("gr_sel", Save.data.gr_key)) - 1); show_endgame(), th)
 	dec.disabled = not unlocked or grs <= 1 or not coffee
-	var grt := UIKit.tile("Greater Rift %d" % grs, ("Best %d  \u00b7  keys to %d" % [int(d.gr_best), int(d.gr_key)]) if unlocked else "Clear Mossglen Hollow to unlock", func(): act.emit("rift", int(Save.data.get("gr_sel", Save.data.gr_key))) if coffee else act.emit("unlock", "rift"), Color("c48aff"), false, th)
+	var grt := UIKit.tile("Greater Rift %d" % grs, ("Best %d  \u00b7  keys to %d" % [int(d.gr_best), int(d.gr_key)]) if unlocked else "Clear Mossglen Hollow to unlock", func(): _coffee_or(coffee, "rift", func(): act.emit("rift", int(Save.data.get("gr_sel", Save.data.gr_key)))), Color("c48aff"), false, th)
 	_lock(grt, not unlocked)
 	if unlocked and not coffee: _mark_locked(grt, "Coffee unlock")
 	var inc := _step_btn("+", func(): Save.data.gr_sel = mini(int(Save.data.gr_key), int(Save.data.get("gr_sel", Save.data.gr_key)) + 1); show_endgame(), th)
@@ -643,6 +643,11 @@ func _lock_glyph(b: Control) -> void:
 	b.add_child(g)
 	g.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
 	g.offset_left = -34; g.offset_right = -12; g.offset_top = -11; g.offset_bottom = 11
+
+## Unlocked: `go`; locked: the offer page for `reason`.
+func _coffee_or(unlocked: bool, reason: String, go: Callable) -> void:
+	if unlocked: go.call()
+	else: act.emit("unlock", reason)
 
 var _unlock_reason := ""
 var _unlock_sheet: Node
