@@ -80,6 +80,7 @@ func _ready() -> void:
 		_white_tests()
 		await _carried13_tests()
 		await _calls_tests()
+		await _unlock_tests()
 	elif "closed" in args:
 		await _closed_test_tests()
 	elif "edge" in args:
@@ -97,6 +98,8 @@ func _ready() -> void:
 		_rules_tests()
 	elif "calls" in args:
 		await _calls_tests()
+	elif "unlock" in args:
+		await _unlock_tests()
 	elif "white" in args:
 		_white_tests()
 	elif "carried13" in args:
@@ -12590,3 +12593,129 @@ func _find_button(n: Node, text: String) -> Button:
 		var r := _find_button(c, text)
 		if r != null: return r
 	return null
+
+
+## The coffee unlock: the pure access rules and the Entitlement autoload (cache, backend signals), with a fake backend.
+class FakeBilling extends RefCounted:
+	signal connected
+	signal disconnected
+	signal product(id: String, price: String)
+	signal owned(ids: PackedStringArray)
+	signal owned_failed(code: int)
+	signal purchase_result(code: int, message: String)
+	var calls: Array = []
+	func startConnection() -> void: calls.append("start")
+	func queryProduct(id: String) -> void: calls.append("product:" + id)
+	func purchase(id: String) -> void: calls.append("purchase:" + id)
+	func queryOwned() -> void: calls.append("owned")
+
+const _UNLOCK_CACHE := "user://test_entitlement.cfg"
+
+func _unlock_tests() -> void:
+	print("== unlock: access rules and entitlement")
+	_unlock_clear()
+	_unlock_rules()
+	await _unlock_entitlement()
+	_unlock_clear()
+
+func _unlock_clear() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(_UNLOCK_CACHE))
+
+func _unlock_new(cached: bool) -> Node:
+	_unlock_clear()
+	if cached:
+		var cf := ConfigFile.new()
+		cf.set_value("entitlement", Entitlement.PRODUCT, true)
+		cf.save(_UNLOCK_CACHE)
+	var e: Node = load("res://scripts/autoload/entitlement.gd").new()
+	e.cache_path = _UNLOCK_CACHE
+	add_child(e)
+	return e
+
+func _unlock_rules() -> void:
+	var dt := func(wd: int) -> Dictionary: return {"weekday": wd, "hour": 0, "minute": 0}
+	# test_weekend_bounds: Fri 23:59, Sat 00:00, Sun 23:59, Mon 00:00
+	ok(not Access.is_weekend({"weekday": 5, "hour": 23, "minute": 59}), "Friday 23:59 is not the weekend")
+	ok(Access.is_weekend({"weekday": 6, "hour": 0, "minute": 0}), "Saturday 00:00 is the weekend")
+	ok(Access.is_weekend({"weekday": 0, "hour": 23, "minute": 59}), "Sunday 23:59 is the weekend")
+	ok(not Access.is_weekend(dt.call(1)), "Monday 00:00 is not the weekend")
+	# test_act_table
+	for u in [false, true]:
+		for wk in [false, true]:
+			ok(Access.act_open(0, u, wk) and Access.act_open(1, u, wk), "Acts I-II open (unlocked %s, weekend %s)" % [u, wk])
+			for st in [2, 3]:
+				ok(Access.act_open(st, u, wk) == (u or wk), "stage %d open only when unlocked or weekend (%s, %s)" % [st, u, wk])
+			ok(Access.act_open(4, u, wk) == u, "Act V open only when unlocked (%s, %s)" % [u, wk])
+	# test_run_block
+	ok(Access.run_block({"mode": "campaign", "stage": 4}, false, false) == "act", "locked Act V campaign blocked as act")
+	ok(Access.run_block({"mode": "campaign", "stage": 4}, false, true) == "act", "the weekend does not open Act V")
+	ok(Access.run_block({"mode": "rift", "gr": 3}, false, true) == "rift", "locked rift blocked")
+	ok(Access.run_block({"mode": "atlas"}, false, true) == "atlas", "locked atlas blocked")
+	ok(Access.run_block({"mode": "pinnacle"}, false, true) == "pinnacle", "locked pinnacle blocked")
+	for m in ["campaign", "rift", "atlas", "pinnacle"]:
+		ok(Access.run_block({"mode": m, "stage": 4}, true, false) == "", "%s allowed when unlocked" % m)
+	ok(Access.run_block({"mode": "bench"}, false, false) == "", "bench is never gated")
+	ok(Access.run_block({"mode": "campaign", "stage": 2, "daily": true}, false, true) == "", "a daily on stage 2 at the weekend is allowed")
+	ok(Access.run_block({"mode": "campaign", "stage": 2, "daily": true}, false, false) == "act", "a daily on stage 2 on a weekday is blocked")
+	# test_locked_torment_kept: only the pure rule here; the run-start gate (Task 2) asserts Save.data is untouched
+	var keep: Dictionary = Save.data
+	Save.data = Save.defaults()
+	Save.data.torment = 3
+	ok(Access.run_torment(3, false) == 0, "a locked run uses Torment 0")
+	ok(Access.run_torment(3, true) == 3, "an unlocked run uses the saved Torment")
+	Access.run_block({"mode": "campaign", "stage": 4}, false, false)
+	ok(int(Save.data.torment) == 3, "evaluating a block leaves the saved Torment alone")
+	Save.data = keep
+
+func _unlock_entitlement() -> void:
+	var e: Node = _unlock_new(false)
+	var fake := FakeBilling.new()
+	e.attach(fake)
+	fake.connected.emit()
+	ok(e.store_ready() and "owned" in fake.calls and ("product:" + Entitlement.PRODUCT) in fake.calls, "connecting queries the product and the owned list")
+	fake.product.emit(Entitlement.PRODUCT, "$2.99")
+	ok(e.price_text() == "$2.99", "price comes from the backend")
+	# test_pending_not_unlocked
+	fake.calls.clear()
+	fake.purchase_result.emit(0, "pending")
+	ok(not e.unlocked(), "a pending purchase does not unlock")
+	ok("owned" in fake.calls, "a finished purchase re-queries the owned list")
+	# test_cache_round_trip
+	fake.owned.emit(PackedStringArray([Entitlement.PRODUCT]))
+	ok(e.unlocked(), "owned coffee_unlock unlocks")
+	var cf := ConfigFile.new()
+	ok(cf.load(_UNLOCK_CACHE) == OK and bool(cf.get_value("entitlement", Entitlement.PRODUCT, false)), "the cache file says unlocked")
+	# test_not_in_save_text
+	var txt: String = Save.export_text()
+	var dec: Variant = Save.decode_save(txt)
+	var bad := false
+	if dec is Dictionary:
+		for k in dec.keys():
+			var ks := String(k).to_lower()
+			if "coffee" in ks or "entitlement" in ks: bad = true      # (the save's own "unlocked" is the weapon track)
+		bad = bad or Entitlement.PRODUCT in JSON.stringify(dec)
+	ok(dec is Dictionary and not bad, "the save text carries no coffee/entitlement key or product id")
+	e.queue_free()
+	var e2: Node = load("res://scripts/autoload/entitlement.gd").new()
+	e2.cache_path = _UNLOCK_CACHE
+	add_child(e2)
+	ok(e2.unlocked() and not e2.store_ready(), "a fresh Entitlement with no backend reads the cache")
+	e2.queue_free()
+	# test_offline_keeps_unlock
+	var e3: Node = _unlock_new(true)
+	var f3 := FakeBilling.new()
+	e3.attach(f3)
+	f3.owned_failed.emit(2)
+	ok(e3.unlocked(), "a failed query never relocks")
+	# test_refund_relocks
+	var n := [0]
+	e3.changed.connect(func() -> void: n[0] += 1)
+	f3.owned.emit(PackedStringArray())
+	ok(not e3.unlocked() and n[0] == 1, "an owned list without the product relocks, changed once (%d)" % n[0])
+	var cf2 := ConfigFile.new()
+	ok(cf2.load(_UNLOCK_CACHE) == OK and not bool(cf2.get_value("entitlement", Entitlement.PRODUCT, true)), "the refund is cached")
+	# dev toggle (debug builds only)
+	e3.set_dev_unlock(true)
+	ok(e3.unlocked() == OS.is_debug_build(), "the dev toggle unlocks only in a debug build")
+	e3.queue_free()
+	_unlock_clear()
