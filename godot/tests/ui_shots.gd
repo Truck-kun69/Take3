@@ -1,6 +1,7 @@
 extends Node
 ## UI tour: every menu screen without a long bot run, for theme critiques. Works at any window size:
 ##   xvfb-run -a godot --path godot --rendering-method mobile --resolution 720x1280 res://tests/ui_shots.tscn -- <outdir> [prefix]
+## SHOT_NO_SUBS=1 clears the subtitle banner before each frame (the store shots).
 ## A phone with a camera cutout (the S22, 2340x1080): SHOT_SAFE=left,top,right,bottom insets in pixels, e.g.
 ##   SHOT_SAFE=96,0,0,0 ... --resolution 2340x1080 (landscape, the cutout on the left; portrait: 0,96,0,0)
 var main: Node
@@ -37,6 +38,8 @@ func _ready() -> void:
 	add_child(main)
 
 func _snap(name: String) -> void:
+	if OS.get_environment("SHOT_NO_SUBS") == "1":            # a store shot: no voice-line subtitle over the screen
+		main.subtitles._left = 0.0; main.subtitles._alpha = 0.0; main.subtitles._queue.clear(); main.subtitles.step(0.0)
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out.path_join(pre + name + ".png"))
 	print("shot ", pre + name)

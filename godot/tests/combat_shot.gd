@@ -3,7 +3,8 @@ extends Node
 ## a real run through main.tscn on the Mobile renderer, the Emberwitch's contagion burning through a pack,
 ## one frame saved for the gate to measure (central playfield contrast and brightness).
 ##   xvfb-run -a godot --path godot --rendering-method mobile --resolution 1280x720 res://tests/combat_shot.tscn -- <out.png> [hero] [stage] [store]
-## "store": a Play Store screenshot, the hero kept alive by invulnerability so the life globe shows their own life.
+## "store": a Play Store screenshot, the hero kept alive by invulnerability so the life globe shows their own life, one fragment of
+## each kind lying near them, the frame taken 9 s in (the hero's opening line has gone).
 ## Prints "SMOKE foes=<n> burning=<n> hero=<id> stage=<i>" before it quits.
 var main: Node
 var out := "user://combat.png"
@@ -26,6 +27,7 @@ func _ready() -> void:
 	sv.data.options.gfx = 2
 	sv.data.hero = hero
 	sv.data.intro_seen = true
+	if store: sv.data.tutorial = {"on": false, "done": []}        # no coach tip over the shot
 	main = load("res://scenes/main.tscn").instantiate()
 	main.bot_drive = true
 	add_child(main)
@@ -50,7 +52,9 @@ func _process(dt: float) -> void:
 			if w.spawn_foe(Content.E.GRUNT + (w.sw.n % 4), w.pp + Vector2(cos(a), sin(a)) * randf_range(140.0, 360.0), 0, 0, 4.0) < 0: break
 		# game time, not wall time: a software renderer draws a few frames a second and the fixed clock runs at
 		# most two ticks a frame. 4 s in, the Emberwitch has cast and the pack is burning.
-		if w.t > 4.0 or t > 90.0:
+		if store and w.t > 1.0 and not w.picks.any(func(p): return p.k == "fragment"):
+			for k in 3: w.add_pick(w.pp + Vector2([-210.0, 40.0, 230.0][k], [-70.0, 190.0, -50.0][k]), "fragment", 0.0, ["rupture", "greed", "dread"][k])
+		if w.t > (9.0 if store else 4.0) or t > 90.0:
 			phase = 2
 			await RenderingServer.frame_post_draw
 			get_viewport().get_texture().get_image().save_png(out)

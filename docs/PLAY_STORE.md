@@ -41,8 +41,20 @@ The release key steps are in `docs/RELEASE.md`.
 | Feature graphic (1024 x 500) | `docs/store/feature-graphic-1024x500.png` |
 | Phone screenshots (1920 x 1080) | `docs/store/phone-1-combat.jpg` to `phone-6-shard-web.jpg` |
 
-Before the first upload: the feature graphic and `phone-2-menu.jpg` still show the old SHARDFALL logo and must be
-recaptured with the new one (the new logo is drawn by `tools/make_logo.py`).
+### How the store art is made
+
+All from the 0.13 build, 3D view, High quality, on the Mobile renderer under xvfb, with no cutout inset. `$G` is the Godot binary;
+every command is run from the repo root with `SHOT_SAFE=0,0,0,0` set, and each has the prefix
+`xvfb-run -a -s "-screen 0 2400x2400x24" $G --path godot --rendering-method mobile --resolution 1920x1080` (written `RUN` below).
+The captures are PNGs; each is saved as a 1920x1080 JPEG at quality 90 (Pillow `save(..., quality=90)`).
+
+- `phone-1-combat.jpg`: `RUN res://tests/combat_shot.tscn -- out.png 2 4 store` (Emberwitch, Act V, a fragment of each kind lying near her, 9 s in).
+- `phone-2-menu.jpg`: `RUN res://tests/menu_shot.tscn -- outdir 1 0`, the file `menu.png`.
+- `phone-3-heroes.jpg`: `SHOT_NO_SUBS=1 RUN res://tests/ui_shots.tscn -- outdir "" 1`, the file `u1b_heroes.png`.
+- `phone-4-levelup.jpg`: the same run, `u5_levelup.png`.
+- `phone-5-whisperer.jpg`: the same run, `u7b_whisper.png`.
+- `phone-6-shard-web.jpg`: the same run, `u9_web.png`.
+- `feature-graphic-1024x500.png`: `python3 tools/make_logo.py logo.png`, then `python3 tools/store_art.py <phone-1 capture> logo.png docs/store/feature-graphic-1024x500.png`.
 
 Category: **Action**. Contact email: yours (shown publicly on the listing).
 
