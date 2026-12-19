@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- com.android.vending.BILLING comes from Play Billing Library's own manifest when Gradle merges it. -->
+    <application>
+        <!-- Godot (4.2+) loads v2 plugins from this meta-data; the name after the prefix is the singleton name. -->
+        <meta-data
+            android:name="org.godotengine.plugin.v2.RiftBilling"
+            android:value="com.brokenskies.riftbilling.RiftBilling" />
+    </application>
+</manifest>

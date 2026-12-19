@@ -1,0 +1,17 @@
+// RiftBilling: the Godot Android plugin (v2) that wraps Play Billing Library for the Play bundle.
+// Built by tools/build_billing_plugin.sh; see that script for the inputs (godot-lib from the export templates).
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'riftbilling'

@@ -1,0 +1,39 @@
+// The AAR holds only this plugin's classes and manifest. Godot's classes come from the export templates'
+// godot-lib (compileOnly: the game's own godot-lib provides them at run time), and Play Billing Library is
+// added to the Gradle export by the editor addon (godot/addons/riftbilling: _get_android_dependencies).
+plugins {
+    id 'com.android.library' version '8.6.1'
+}
+
+// tools/build_billing_plugin.sh extracts godot-lib's classes.jar here
+def godotLibJar = project.findProperty('godotLibJar') ?: "${projectDir}/build/godot-lib/classes.jar"
+
+android {
+    namespace 'com.brokenskies.riftbilling'
+    compileSdk 36
+    buildToolsVersion '36.0.0'
+
+    defaultConfig {
+        minSdk 24
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+}
+
+dependencies {
+    compileOnly files(godotLibJar)
+    // Play Billing Library 9.2.1 (the same coordinate the addon hands the Godot export)
+    implementation 'com.android.billingclient:billing:9.2.1'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs << '-Xlint:deprecation'
+}

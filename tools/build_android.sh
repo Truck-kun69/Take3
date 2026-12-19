@@ -5,7 +5,9 @@
 #                                        test key in tools/keys, so it installs over earlier test builds)
 #   tools/build_android.sh debug      -> build/shardfall-debug.apk  (debug template, same key)
 #   tools/build_android.sh aab        -> build/shardfall-release.aab (Gradle build; needs the Android
-#                                        build template and network access to Google Maven + Gradle)
+#                                        build template and network access to Google Maven + Gradle).
+#                                        Only the bundle carries the RiftBilling plugin (Play Billing,
+#                                        tools/build_billing_plugin.sh) and the BILLING permission; the APKs never do.
 # The release APK is then repacked (tools/apk_repack.py: textures deflated, the engine library
 # zopfli-compressed when `pip install zopfli` is available), aligned and signed again with the same key.
 # On CI (CI=true, as GitHub Actions sets it) a release build needs SHARDFALL_KEYSTORE: it never falls back to
@@ -64,6 +66,9 @@ case "$MODE" in
       touch android/build/.gdignore
     fi
     : "${SHARDFALL_KEYSTORE:?a release keystore is required for an AAB}"
+    # The Play bundle carries the RiftBilling plugin (Play Billing Library): build its AAR into
+    # godot/addons/riftbilling/bin, where the addon hands it to this Gradle export (the APK modes never do).
+    bash "$ROOT/tools/build_billing_plugin.sh"
     export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$SHARDFALL_KEYSTORE" GODOT_ANDROID_KEYSTORE_RELEASE_USER="$SHARDFALL_KEYSTORE_USER" GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$SHARDFALL_KEYSTORE_PASS"
     OUT="$ROOT/build/shardfall-release.aab"
     cp export_presets.cfg "$ROOT/build/.export_presets.cfg.bak"
@@ -74,6 +79,18 @@ case "$MODE" in
     echo "unknown mode: $MODE (release, debug or aab)" >&2; exit 2 ;;
 esac
 [ -f "$OUT" ] || { echo "export failed: $OUT missing" >&2; exit 1; }
+if [ "$MODE" = "aab" ]; then
+  # The bundle must carry the plugin: its meta-data and Play Billing's BILLING permission in the merged manifest
+  # (protobuf, strings stored as UTF-8) and the plugin's class in the dex.
+  MAN="$(unzip -p "$OUT" base/manifest/AndroidManifest.xml | tr -c '[:print:]' '\n')"
+  for want in org.godotengine.plugin.v2.RiftBilling com.brokenskies.riftbilling.RiftBilling com.android.vending.BILLING; do
+    grep -qF "$want" <<<"$MAN" || { echo "error: $OUT: the manifest lacks $want" >&2; exit 1; }
+  done
+  # grep -c reads to the end (grep -q would stop early and fail the pipe under pipefail)
+  NDEX="$(unzip -p "$OUT" 'base/dex/*.dex' | grep -acF "Lcom/brokenskies/riftbilling/RiftBilling;" || true)"
+  [ "${NDEX:-0}" -gt 0 ] || { echo "error: $OUT: no com/brokenskies/riftbilling/RiftBilling in its dex" >&2; exit 1; }
+  echo "bundle: RiftBilling plugin, its meta-data and com.android.vending.BILLING present"
+fi
 if [ "$MODE" = "release" ]; then
   # Repack (tools/apk_repack.py): deflate the textures Godot stores raw and zopfli-recompress the engine
   # library, contents unchanged; then align and sign again with the same key as the export.

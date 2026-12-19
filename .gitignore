@@ -5,3 +5,7 @@ godot/.godot/
 godot/android/
 tools/.fal_raw/
 tools/.voice_raw/
+# RiftBilling (tools/build_billing_plugin.sh): the Gradle outputs and the AAR it copies into the addon
+android/riftbilling/build/
+android/riftbilling/.gradle/
+godot/addons/riftbilling/bin/
