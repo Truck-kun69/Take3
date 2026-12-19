@@ -6,9 +6,9 @@ class_name About
 ## Facts: docs/PRIVACY.md, godot/fonts/LICENSE-*.txt, godot/models/textures/CREDITS.md, godot/textures/README.md,
 ## docs/MODELS.md, docs/VOICES.md, tools/fal_cache.json, tools/audio, godot/audio/README.md.
 
-const PRIVACY := """Broken Skies: Rift Survivors collects no data. It has no accounts, no ads, no analytics and no tracking, and it makes no network connections of its own: the game works offline and sends nothing to the developer or anyone else.
+const PRIVACY := """Broken Skies: Rift Survivors sends no data to the developer. It has no accounts, no ads, no analytics and no tracking, and it makes no network connections of its own: the game works offline.
 
-The Play Store version offers one optional purchase, the coffee unlock. Google Play takes the payment and keeps its record under your Google account; the game never sees your payment details. It asks Google Play whether you own the unlock and stores only the answer (unlocked or not) in a small file on this phone, apart from your save. The Google Play Billing library it includes talks to Google. Acts that are free on weekends use this phone's clock only.
+The Play Store version offers one optional purchase, the coffee unlock. Google Play takes the payment and keeps the purchase record under your Google account, under Google's privacy policy. The game never sees your payment details. It asks Google Play whether you own the unlock and stores only that yes or no in a small file on this phone, apart from your save. Nothing is sent to the developer. Acts that are free on weekends use this phone's clock only.
 
 Your progress, settings, a backup copy of your save and a short play log (the days you played, minutes, runs and wins per mode, and what ended your runs) are kept in the game's own storage on this phone. They never leave it. Uninstalling the game deletes them.
 
@@ -16,7 +16,7 @@ Copy save and Copy report put text on your phone's clipboard only when you tap t
 
 Permissions: vibration, for haptic feedback (you can turn it off in Options > Game > Haptics) and, in the Play Store version, the billing permission and network access, which the Google Play Billing library needs to reach Google Play. The sideload APK has vibration only.
 
-The game is not directed at children under 13 and collects no data from anyone.
+The game is not directed at children under 13 and sends no data from anyone to the developer.
 
 The same text is in docs/PRIVACY.md in the game's repository, which is the policy linked from the store listing."""
 

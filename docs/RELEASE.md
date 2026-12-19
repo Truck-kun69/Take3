@@ -35,10 +35,9 @@ The text is one line: `RIFTSURVIVORS-SAVE:1:<size>:<checksum>:<base64 of the gzi
 breaks a chat app adds are ignored; a cut-off or edited copy is refused with a message and changes nothing.
 Saves copied in 0.12.x (tagged `SHARDFALL-SAVE`, when the game was called Shardfall) still paste. The package changed with the rename
 (`com.brokenskies.riftsurvivors` is a new install), so a tester moves a save with Copy save in the old app and Paste save in the new one.
-The profile it replaces is kept beside the new one as `profile_before_paste.json`. Three things never
-travel with a save and stay as the phone has them: the graphics self-test results, the benchmark result and
-`purchases` (kept for the store purchases planned for a later version, which belong to the Google account,
-not to a copied text).
+The profile it replaces is kept beside the new one as `profile_before_paste.json`. Two things never travel with a save and stay as the phone has them: the graphics self-test results and the benchmark result.
+The coffee unlock never travels either: it lives in `user://entitlement.cfg`, not in the save or its Copy save text. After the
+forced uninstall it comes back from Google Play (the offer page's Restore purchase, or the check at launch), not from pasted text.
 
 ## APK size
 

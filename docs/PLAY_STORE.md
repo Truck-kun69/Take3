@@ -143,5 +143,6 @@ supports "no data collected". The conservative answer, which is the one to use, 
 | Other types (location, identifiers, app activity, diagnostics) | No. The two network permissions belong to the Billing Library; the game itself sends nothing. |
 
 If Play review or a later Google page says purchase history through the Billing Library need not be declared, you can go back to
-"collects no data" and update the privacy policy to match. `docs/PRIVACY.md` and the in-game privacy text already say what is
-above: a purchase goes through Google Play and the game stores only whether it is unlocked.
+"collects no data" and update the privacy policy to match. `docs/PRIVACY.md` and the in-game privacy text say the same as this
+section: the purchase goes through Google Play, which keeps the record under Google's privacy policy; the game asks Play whether the
+unlock is owned and stores only that yes or no on the phone; nothing is sent to the developer.
