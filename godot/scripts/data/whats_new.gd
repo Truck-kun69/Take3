@@ -8,9 +8,10 @@ const NOTES := {
 	"0.13.0": [
 		["A wall of bodies", "Packs now hold the screen edge behind rift tears, then charge together. Lockdown waves stream in from breaches instead of appearing all at once."],
 		["Threats you can tell apart", "Wardens, Mortars, Firebrands, Hunters and seals each have their own icon, colour and sound."],
-		["Bosses turn at half life", "Each act boss roars at half life. In Acts II to V it also calls its pack and gains a new attack. In the bot's runs a Normal fight lasts about a minute to a minute and a half."],
+		["Bosses turn at half life", "Each act boss roars at half life. In Acts II to V it also calls its pack and gains a new attack. In the bot's runs a Normal fight lasts about a minute to a minute and a half. Act V hits harder late."],
 		["Torment adds a rule", "Each tier adds a rule: earlier threats, elite-led packs, a third Lockdown, bursting elites, seals in every act and faster charges. Torment's life and damage rise more gently."],
-		["A less bright late screen", "The ice is darker, hit flashes take the act's colour, and plain damage numbers hide after 4:00 unless you turn them on in Options. Piles of threat effects can still look bright."],
+		["Fragments you can spot", "Rupture, Greed and Dread fragments are white-cored shards with a ring and an icon in their own colour, and picking one up tells you how many of the three you hold."],
+		["A less bright late screen", "The ice is darker, hit flashes take the act's colour, and plain damage numbers hide after 4:00 unless you turn them on in Options. Threat warnings are toned down where they pile up: late frames are about half as white, but not every one is under the 15% aim."],
 	],
 	"0.12.2": [
 		["A new name", "Shardfall is now Broken Skies: Rift Survivors. Broken Skies is a series, and Rift Survivors is one game in it. To carry your progress over, use Copy save in the old app, then Paste save in this one."],

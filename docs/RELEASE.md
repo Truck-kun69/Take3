@@ -42,7 +42,7 @@ not to a copied text).
 
 ## APK size
 
-0.13.0: 150.01 MB (150,005,141 bytes), +0.11 MB: scripts, shaders, the five threat cues and constants; no new models or textures.
+0.13.0: 150.01 MB (150,013,333 bytes), +0.12 MB: scripts, shaders, the five threat cues, the fragment shard, icon and pickup sound, and constants; no new models or textures.
 0.12.2: 149.89 MB (149,893,250 bytes), -0.02 MB: the rename, the new title logo and scripts; no new models or textures.
 0.12.1: 149.91 MB (149,909,634 bytes), +0.01 MB: scripts, the About page and constants only; no new assets.
 0.12.0: 149.89 MB (149,893,099 bytes), +1.34 MB: the heavy score's stems and the title's own bed (+0.68 MB of Vorbis), one new effect (+43 KB of WAV), and about 0.6 MB of scripts and other data, not broken down; no new models or textures.
