@@ -11335,13 +11335,17 @@ func _fragment_tests() -> void:
 	w.bursts.clear()
 	w.fx.clear()
 	var said: Array = []
-	w.banner.connect(func(tt: String, s: String, c: Color, _hold: float = 0.0) -> void: said.append([tt, s, c]))
+	var said_hold: Array = []
+	w.banner.connect(func(tt: String, s: String, c: Color, hold: float = 0.0) -> void:
+		said.append([tt, s, c])
+		said_hold.append(hold))
 	var p := w.add_pick(w.pp, "fragment", 0.0, "greed")
 	var gc := Content.fragment_col("greed")
 	var st0: int = w.rng.state
 	w.collect(p)
 	ok(said.size() == 1 and said[0][0] == "Fragment of Greed" and said[0][1] == "1 of 3: Greed. Collect all three to summon the Shard Herald."
 		and (said[0][2] as Color).is_equal_approx(gc), "picking up a Greed fragment: the banner %s" % str(said))
+	ok(said_hold == [4.5], "the fragment banner is held 4.5 s (%s)" % str(said_hold))
 	ok(w.bursts.size() == 1 and (w.bursts[0][1] as Color).is_equal_approx(gc), "a burst at the hero in Greed's colour (%s)" % str(w.bursts))
 	var rings := w.fx.filter(func(f: Dictionary) -> bool: return f.k == "ring" and (f.col as Color).is_equal_approx(gc))
 	ok(rings.size() == 1 and (rings[0].pos as Vector2) == w.pp and float(rings[0].max) == 150.0, "a ring at the hero in Greed's colour (%s)" % str(w.fx))

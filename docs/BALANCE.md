@@ -1311,13 +1311,13 @@ Final-review fixes (R12, breaches turned into the open view; K 3.0): r13f_a5 (`r
 
 #### Carried items (R34c)
 
-- R17, the owner's on-screen median for mid A5 Normal from 4:00 to the boss: 38 and 39 on 32 seeds at K 3.5 (r14_a5, r14_a5x); at K 3.0 it was 37 (r13_a5, 16 seeds;
-  matrix cell 33 on 4 seeds) and 39 on 32 seeds (r13_a5x). Earlier tasks read 38-39 against the >= 40 target. Not met, 1 short on 32 seeds. Outside Lockdowns it is 44, so the gap is the
+- R17, the owner's on-screen median for mid A5 Normal from 4:00 to the boss: 38 on 16 seeds and 39 on 32 at K 3.5 (r14_a5, r14_a5x); at K 3.0 it was 37 (r13_a5, 16 seeds;
+  matrix cell 33 on 4 seeds) and 39 on 32 seeds (r13_a5x). Earlier tasks read 38-39 against the >= 40 target. Not met, 1 short on 32 seeds. Outside Lockdowns it is 43 on 16 seeds and 46 on 32 (K 3.5), so the gap is the
   Lockdown seconds (37 inside one, at K 3.0).
-- Act II's Normal boss fight: 63.9 s at Task 13 (16 seeds, share 1.2); 55.2 s now on the same 16 seeds (r13_n1), 60.0 s on 32 (r13_m1). Same constants:
-  the change is sampling noise (Task 16 stopped drawing the plain damage numbers from 4:00 on, which can shift the unseeded random draws; the won fights
+- Act II's Normal boss fight: 63.9 s at Task 13 (16 seeds, share 1.2); 52.8 s at K 3.5 on the same 16 seeds (r14_a2); at K 3.0 it was 55.2 s (r13_n1) and 60.0 s on 32 (r13_m1). The 3.0 change was
+  sampling noise (Task 16 stopped drawing the plain damage numbers from 4:00 on, which can shift the unseeded random draws; the won fights
   range 16 to 139 s in r13_n1). Act II is at its 1.2 ceiling, so there is no lever.
-- Torment I Lockdown timeouts: 29% at Task 15 (10/35); 43% now in the matrix (15/35, r13_mx2; Normal 5/35 = 14%, Torment II 9/34 = 26%); pooled with the A5 cell
+- Torment I Lockdown timeouts: 29% at Task 15 (10/35); 43% in the matrix at K 3.0 (15/35, r13_mx2; at K 3.5 it is 9/35 = 26%, r14_mx; Normal 5/35 = 14%, Torment II 9/34 = 26%); pooled with the A5 cell
   (matrix Acts I-IV + r13_a5t1) 23/58 = 40%. The bar is 25%, not met. TIME and MINI_HP are closed (Tasks 8, 15). Lockdown timeouts pooled mid Normal-Torment II
   in the matrix: 29/104 (28%).
 

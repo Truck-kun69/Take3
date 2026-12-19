@@ -3506,7 +3506,7 @@ func collect(p: Dictionary) -> void:
 			# a moment (0.13, the owner's call): the banner in the kind's colour with how many kinds are held, a burst and a ring at the
 			# hero and a chime. Feed only, no w.rng draw: Reduce flashing is the views' to apply (they never reach the sim)
 			var kc := Content.fragment_col(String(p.data))
-			banner.emit("Fragment of " + String(p.data).capitalize(), fragment_line(Save.data.fragments), kc)
+			banner.emit("Fragment of " + String(p.data).capitalize(), fragment_line(Save.data.fragments), kc, 4.5)   # 4.5 s: the 59-72 character line is read, not glimpsed
 			_burst(pp, kc, 18, 240.0)
 			fx.append({"k": "ring", "pos": pp, "r": 0.0, "max": 150.0, "col": kc, "life": 0.5, "t": 0.0})
 			Sfx.play("fragment")

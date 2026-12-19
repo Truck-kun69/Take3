@@ -487,7 +487,7 @@ the sim's `Tele.col` stays, no `w.rng` draw):
 - `FIRE_LINE_K` 0.4 scales every hostile line (a Firebrand's flames, a boss's dash-cleave and beam).
 - `BOSS_RING_K` 0.75 scales a hostile ring (the Tide Bishop's toll, the Herald's arena) and a hostile cone. The closing seal (a ring
   with a gap) is its own warning and keeps its strength.
-- `HERO_GLOW_CAP` 0.6: the hero's own blast rings within 0.4 x view_r of the hero, and the Incineration's burning ground there, have
+- `HERO_GLOW_CAP` 0.6: any "ring" fx within 0.4 x view_r of the hero that is not in a pickup's colour (the hero's blast rings, but also the execution and prophecy rings), and the Incineration's burning ground there, have
   their summed alpha capped. A fragment's ring and a Rift Echo's (violet) are pickups and keep their strength (a test pins the
   fragment ground ring's alpha unchanged beside a stack).
 
@@ -519,7 +519,7 @@ The steps between (one run each, from 4:40 to the boss): first guess 10.8, 18.7,
 
 The 15% aim is not met on every frame. What stays white in the L* >= 80 masks (build/white/final/masks) is mostly not a threat
 warning: the ice's crack veins, lightning chains (Superconduct), shrine and event rune circles, pale foes in a pack, the hero's own
-weapon arcs, and the edges and stripes of many stacked discs (each at the stack floor of 0.3; lower would fail the four-stack floor).
+weapon arcs, and the edges and stripes of many stacked discs (each at the stack floor of 0.3 once five or more discs stack; four discs sit above it, at 0.375. The floor is not set by the four-stack test; `TELE_STACK_MIN` 0.3 is pinned by the stack-rule test, and the readability floors were measured at four discs, not below 0.3).
 The hostile fills and lines that dominated the before masks are gone from them. Readability was not traded for the number.
 
 Stills, 3D, Act V at a frozen lake's shore (a scratch scene, not committed): a four-Mortar volley on the hero (17.6% to 10.0%), a
