@@ -7571,6 +7571,7 @@ func _camp_ui_tests() -> void:
 	sv.data.stats.runs = 1
 	sv.data.options.ui_scale = main_script().phone_ui_scale(Vector2(2340, 1080), 422.0)
 	mn._ui_scale()
+	Entitlement.set_dev_unlock(true)         # an unlocked player's first clear lists every mode as opened (a locked one: _unlock_fixes)
 	mn._on_act("campaign", 0)
 	await get_tree().process_frame
 	mn.world.end_run(true)
@@ -12631,6 +12632,7 @@ func _unlock_tests() -> void:
 	_unlock_rules()
 	await _unlock_entitlement()
 	await _unlock_gate()
+	await _unlock_fixes()
 	_unlock_clear()
 
 func _unlock_clear() -> void:
@@ -12877,6 +12879,154 @@ func _unlock_gate() -> void:
 	# cleanup
 	Entitlement.clock_override = {}
 	_unlock_clear()
+	mn.queue_free()
+	await get_tree().process_frame
+	sv.data = keep
+
+## The final-review fixes: back targets, the gated restart, the store states, the purchase outcome, the end screen's
+## lines and the open pages redrawing on an unlock.
+func _unlock_fixes() -> void:
+	print("== unlock: final review fixes")
+	var sv: Node = get_node("/root/Save")
+	var keep: Dictionary = sv.data
+	sv.data = sv.defaults()
+	sv.data.options.sound = false
+	sv.data.intro_seen = true
+	sv.data.cleared = [true, true, true, true, true]
+	Entitlement.cache_path = _UNLOCK_CACHE
+	Entitlement.attach(null)
+	var mn: Node = load("res://scenes/main.tscn").instantiate()
+	add_child(mn)
+	await get_tree().process_frame
+	mn._menu()
+	await get_tree().process_frame
+	var sc: Screens = mn.screens
+	Entitlement.clock_override = {"weekday": 3}
+	# 1: Pause > Options > Game > Coffee unlock > Back > Back lands in the pause menu, the run alive
+	mn.start({"mode": "campaign", "stage": 0})
+	mn._pause()
+	sc.show_options("resume_pause")
+	sc._opt_tab = 2
+	sc.show_options("resume_pause")
+	await get_tree().process_frame
+	_press(sc, "See what it opens")
+	await get_tree().process_frame
+	ok(_any_text(sc, "COFFEE UNLOCK"), "the Options row opens the offer page")
+	_press(sc, "Back")
+	await get_tree().process_frame
+	ok(_any_text(sc, "OPTIONS") and mn.world != null, "Back from the offer reopens Options")
+	_press(sc, "Back")
+	await get_tree().process_frame
+	ok(mn.world != null and mn.state == "pause" and sc.page == "pause", "Options > offer > Back > Back ends in the pause menu with the world alive (state %s, page %s)" % [mn.state, sc.page])
+	mn._free_world()
+	mn._menu()
+	# 1b: from the main menu's Options the same path ends on the menu
+	sc.show_options("menu")
+	sc._opt_tab = 2
+	sc.show_options("menu")
+	_press(sc, "See what it opens")
+	await get_tree().process_frame
+	_press(sc, "Back")
+	await get_tree().process_frame
+	_press(sc, "Back")
+	await get_tree().process_frame
+	ok(sc.page == "menu", "the main menu's Options path still ends on the menu")
+	# 7: Enter today's rift on a locked act, Back: the Daily page again
+	sc.show_daily("", "menu")
+	await get_tree().process_frame
+	mn._on_act("daily_go", {"mode": "campaign", "stage": 2, "daily": true})
+	await get_tree().process_frame
+	ok(_any_text(sc, "COFFEE UNLOCK"), "a blocked daily opens the offer")
+	_press(sc, "Back")
+	await get_tree().process_frame
+	ok(_btn(sc, "Enter today's rift") != null, "Back from the offer opened by the Daily page returns to the Daily page")
+	# 2: a gated Restart Run leaves main in the menu state
+	mn._menu()
+	Entitlement.clock_override = {"weekday": 6}
+	mn.start({"mode": "campaign", "stage": 2})
+	ok(mn.world != null, "the weekend run starts")
+	mn._pause()
+	Entitlement.clock_override = {"weekday": 1}
+	mn._restart_run()
+	await get_tree().process_frame
+	ok(mn.state == "menu" and mn.world == null and not mn.hud.visible and not mn.touch.visible and _any_text(sc, "COFFEE UNLOCK"),
+		"a blocked Restart Run: menu state, no HUD or touch, offer open (state %s)" % mn.state)
+	mn.back()
+	await get_tree().process_frame
+	ok(mn.state == "menu" and sc.page == "menu", "Back from the blocked restart's offer goes to the menu")
+	# 3: no store vs a store that is not reachable
+	Entitlement.clock_override = {"weekday": 3}
+	sc.show_unlock("act")
+	ok(_any_text(sc, "Play Store version") and not _any_text(sc, "reach Google Play"), "no backend: the Play Store sentence only")
+	var fb := FakeBilling.new()
+	Entitlement.attach(fb)
+	sc.show_unlock("act")
+	ok(_any_text(sc, "Can't reach Google Play right now. Try again in a moment.") and not _any_text(sc, "Play Store version") and not _has_buy(sc) and _btn(sc, "Restore purchase") == null,
+		"a backend that is not connected: Can't reach Google Play, no Buy")
+	fb.connected.emit()
+	fb.product.emit(Entitlement.PRODUCT, "$1.23")
+	await get_tree().process_frame
+	ok(_has_buy(sc) and not _any_text(sc, "reach Google Play"), "connected: Buy shows and the sentence goes")
+	fb.disconnected.emit()
+	await get_tree().process_frame
+	ok(_any_text(sc, "Can't reach Google Play") and not _has_buy(sc), "a dropped connection brings the sentence back")
+	fb.connected.emit()
+	# 4: the purchase outcome
+	fb.purchase_result.emit(1, "user cancelled")
+	await get_tree().process_frame
+	ok(not _any_text(sc, "Payment pending") and not _any_text(sc, "didn't go through"), "a cancelled purchase says nothing")
+	fb.purchase_result.emit(0, "pending")
+	await get_tree().process_frame
+	ok(_any_text(sc, "Payment pending. The unlock opens when Google Play confirms it."), "a pending purchase says so")
+	fb.purchase_result.emit(6, "error")
+	await get_tree().process_frame
+	ok(_any_text(sc, "Purchase didn't go through. Try again later.") and not _any_text(sc, "Payment pending"), "a failed purchase says so")
+	fb.purchase_result.emit(1, "user cancelled")
+	await get_tree().process_frame
+	ok(not _any_text(sc, "didn't go through"), "a later cancel clears the message")
+	fb.owned.emit(PackedStringArray())
+	Entitlement.attach(null)
+	# 5: the end screen of a locked first clear does not list the coffee modes as unlocked
+	sv.data.cleared = [false, false, false, false, false]
+	sv.data.torment_max = 0
+	mn._menu()
+	mn.start({"mode": "campaign", "stage": 0})
+	mn.world.end_run(true, true)
+	sc.show_end(mn.world)
+	await get_tree().process_frame
+	var up := ""
+	var cu := ""
+	for l in sc.find_children("*", "Label", true, false):
+		if not _live(l): continue
+		if String(l.text).begins_with("Unlocked: "): up = String(l.text)
+		if String(l.text).begins_with("With the coffee unlock: "): cu = String(l.text)
+	ok(up.contains("Cinder Wastes") and not up.contains("Atlas") and not up.contains("Greater Rifts") and not up.contains("Torment"), "Unlocked: names only what is open (%s)" % up)
+	ok(cu.contains("Atlas") and cu.contains("Greater Rifts") and cu.contains("Torment I"), "the coffee modes get their own line (%s)" % cu)
+	# 8: a Modes page and a menu already on screen redraw on an unlock
+	sv.data.cleared = [true, true, true, true, true]
+	sv.data.stage_sel = 4
+	mn._menu()
+	await get_tree().process_frame
+	mn._on_act("endgame", null)
+	await get_tree().process_frame
+	var at := _tile(sc, "Atlas of Falls")
+	ok(at != null and "Coffee unlock" in _tile_sub(at), "the Modes page shows the Atlas locked")
+	Entitlement.set_dev_unlock(true)
+	await get_tree().process_frame
+	at = _tile(sc, "Atlas of Falls")
+	ok(at != null and not ("Coffee unlock" in _tile_sub(at)), "the open Modes page redraws unlocked")
+	Entitlement.set_dev_unlock(false)
+	await get_tree().process_frame
+	mn._menu()
+	await get_tree().process_frame
+	var pl: Button = _tile(sc, "CONTINUE") if _tile(sc, "CONTINUE") != null else _tile(sc, "PLAY")
+	var was_locked := pl != null and "Coffee unlock" in _tile_sub(pl)
+	Entitlement.set_dev_unlock(true)
+	await get_tree().process_frame
+	pl = _tile(sc, "CONTINUE") if _tile(sc, "CONTINUE") != null else _tile(sc, "PLAY")
+	ok(was_locked and pl != null and not ("Coffee unlock" in _tile_sub(pl)), "the open menu redraws its PLAY tile on an unlock (was locked: %s)" % str(was_locked))
+	Entitlement.set_dev_unlock(false)
+	Entitlement.clock_override = {}
 	mn.queue_free()
 	await get_tree().process_frame
 	sv.data = keep

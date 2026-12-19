@@ -4,6 +4,19 @@ extends Node
 ## SHOT_NO_SUBS=1 clears the subtitle banner before each frame (the store shots).
 ## A phone with a camera cutout (the S22, 2340x1080): SHOT_SAFE=left,top,right,bottom insets in pixels, e.g.
 ##   SHOT_SAFE=96,0,0,0 ... --resolution 2340x1080 (landscape, the cutout on the left; portrait: 0,96,0,0)
+## A billing backend that never connects: the offer page's "can't reach Google Play" state.
+class OfflineBilling extends RefCounted:
+	signal connected
+	signal disconnected
+	signal product(id: String, price: String)
+	signal owned(ids: PackedStringArray)
+	signal owned_failed(code: int)
+	signal purchase_result(code: int, message: String)
+	func startConnection() -> void: pass
+	func queryProduct(_id: String) -> void: pass
+	func purchase(_id: String) -> void: pass
+	func queryOwned() -> void: pass
+
 var main: Node
 var out := "user://ui_shots"
 var pre := ""
@@ -88,5 +101,6 @@ func _process(dt: float) -> void:
 		17: await _snap("u8_end"); main._menu(); main.screens._sel_passive = "a6"; main.screens.show_web()
 		18: await _snap("u9_web"); main._menu(); Entitlement.clock_override = {"weekday": 3}; main.screens.show_unlock("act")
 		19: await _snap("unlock"); main._menu(); main.screens.show_endgame()
-		20: await _snap("unlock_tiles"); Entitlement.clock_override = {}; get_tree().quit()
+		20: await _snap("unlock_tiles"); Entitlement.attach(OfflineBilling.new()); main._menu(); main.screens.show_unlock("act")
+		21: await _snap("unlock_offline"); Entitlement.attach(null); Entitlement.clock_override = {}; get_tree().quit()
 	step += 1

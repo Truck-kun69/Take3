@@ -304,8 +304,8 @@ func check_unlocks() -> Array:
 ## with the Play Store) means uninstalling, and that wipes the app's data. The profile travels as one line of text:
 ##   RIFTSURVIVORS-SAVE:1:<JSON size>:<checksum>:<base64 of the gzipped JSON>
 ## The checksum catches a paste that was cut short or mangled; spaces and line breaks a chat app adds are ignored.
-## NOT_TRANSFERRED stays with the phone: its own benchmark and self-test results, and purchases (from the next
-## iteration), which only Google Play can restore, so a pasted save can never grant one.
+## NOT_TRANSFERRED stays with the phone: its own benchmark and self-test results, and purchases. The coffee unlock
+## lives in user://entitlement.cfg, never in the save, and only Google Play can restore it, so a pasted save can never grant one.
 const SAVE_TAG := "RIFTSURVIVORS-SAVE"
 ## Saves copied from 0.12.x, when the game was called Shardfall, still import, so a profile can move to the new package.
 const OLD_SAVE_TAG := "SHARDFALL-SAVE"

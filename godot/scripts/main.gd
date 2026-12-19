@@ -278,7 +278,7 @@ func _input_map() -> void:
 			InputMap.action_add_event(a, m)
 
 # ================================================================= flow
-func _menu() -> void:
+func _menu(show_page: bool = true) -> void:
 	state = "menu"
 	Sfx.stop_ambience()
 	VoiceBank.stop_all(0.15)
@@ -288,7 +288,7 @@ func _menu() -> void:
 	hud.visible = false
 	touch.visible = false
 	menu_stage.show_stage(int(Save.data.hero))
-	screens.show_menu()
+	if show_page: screens.show_menu()
 
 func _free_world() -> void:
 	if voice_dir != null: voice_dir.unbind()
@@ -309,7 +309,8 @@ func _gate(cfg: Dictionary) -> bool:
 	if _ungated: return false
 	var why := Access.run_block(cfg, Entitlement.unlocked(), Entitlement.weekend_now())
 	if why == "": return false
-	_free_world()                                  # from the end screen: the finished run goes, the offer opens
+	if state != "menu": _menu(false)               # state, HUD and touch agree with the offer page (a pause or end screen is behind it)
+	_free_world()
 	screens.show_unlock(why)
 	return true
 
@@ -824,7 +825,7 @@ func _on_act(what: String, arg) -> void:
 		"prophecy": screens.show_prophecies()
 		"daily": screens.show_daily("", String(arg) if arg != null else "endgame")     # arg: where its Back returns
 		"daily_go": start(arg)
-		"options": screens.show_options("menu")
+		"options": screens.show_options(String(arg) if arg != null else "menu")
 		"bench": start_bench()
 		"selftest": start_selftest(false)
 		"selftest_resume": start_selftest(true)

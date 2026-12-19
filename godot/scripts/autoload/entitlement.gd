@@ -17,6 +17,7 @@ var _dev := false                        # debug-build toggle, this run only
 var _price := ""
 var _connected := false
 var _backend: Object = null
+var last_result := ""                    # the last purchase outcome worth telling: "pending", "failed" or "" (cancelled, done)
 
 func _ready() -> void:
 	_load_cache()
@@ -29,6 +30,10 @@ func unlocked() -> bool:
 func weekend_now() -> bool:
 	return Access.is_weekend(clock_override if not clock_override.is_empty() else Time.get_datetime_dict_from_system())
 
+## A billing backend is attached (the Play build); false for a sideloaded APK or the desktop.
+func has_store() -> bool:
+	return _backend != null
+
 func store_ready() -> bool:
 	return _backend != null and _connected
 
@@ -36,7 +41,9 @@ func price_text() -> String:
 	return _price
 
 func buy() -> void:
-	if store_ready(): _backend.purchase(PRODUCT)
+	if not store_ready(): return
+	last_result = ""
+	_backend.purchase(PRODUCT)
 
 func restore() -> void:
 	if store_ready(): _backend.queryOwned()
@@ -86,8 +93,13 @@ func _on_owned_failed(_code: int) -> void:
 	pass
 
 ## Only a PURCHASED product unlocks, and that arrives through owned(); success or already-owned asks again.
-func _on_purchase_result(code: int, _message: String) -> void:
+func _on_purchase_result(code: int, message: String) -> void:
+	var was := last_result
+	if message == "pending": last_result = "pending"
+	elif code == 0 or code == 1 or code == 7: last_result = ""        # done (owned() follows), cancelled, already owned
+	else: last_result = "failed"
 	if (code == 0 or code == 7) and _backend != null: _backend.queryOwned()
+	if last_result != was: changed.emit()
 
 func _set_cached(on: bool) -> void:
 	if on == _cached: return

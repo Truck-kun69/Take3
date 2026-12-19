@@ -23,6 +23,7 @@ var _prev_scroll := 0
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_seen_unlocked = Entitlement.unlocked()
 	Entitlement.changed.connect(_on_entitlement_changed)
 
 var _choices: Array = []       # level-up choices, so number keys can pick them
@@ -651,14 +652,30 @@ func _coffee_or(unlocked: bool, reason: String, go: Callable) -> void:
 
 var _unlock_reason := ""
 var _unlock_sheet: Node
+var _unlock_from := ""                 # the page key the offer was opened from ("Options", "Daily Rift"), for its Back
+var _opt_back := "menu"                # the back target of the last Options page (the pause menu's, or the title's)
+var _seen_unlocked := false
 
+## The offer page redraws on every change; the pages that show locks (the title, Modes, the Daily page) redraw when the
+## unlock itself flips, so a page left open never keeps a stale padlock.
 func _on_entitlement_changed() -> void:
-	if is_instance_valid(_unlock_sheet) and _sheet_m == _unlock_sheet and page == "sub": show_unlock(_unlock_reason)
+	var u := Entitlement.unlocked()
+	var flipped := u != _seen_unlocked
+	_seen_unlocked = u
+	if is_instance_valid(_unlock_sheet) and _sheet_m == _unlock_sheet and page == "sub":
+		show_unlock(_unlock_reason)
+	elif flipped and page == "sub" and is_instance_valid(_sheet_m):
+		match _page_key:
+			"Modes": show_endgame()
+			"Daily Rift": show_daily()
+	elif flipped and page == "menu":
+		show_menu()
 
 ## The offer page: what the one purchase opens, the weekend rule, and Buy / Restore while the store answers.
 ## `reason` says what the player ran into: "act", "rift", "atlas", "pinnacle", "torment" or "" (Options).
 func show_unlock(reason: String) -> void:
 	_unlock_reason = reason
+	if _page_key != "Coffee unlock": _unlock_from = _page_key          # a redraw keeps where the player came from
 	var v := _open(760)
 	_unlock_sheet = _sheet_m
 	var why := {"act": "That act is behind the coffee unlock.", "rift": "Greater Rifts are behind the coffee unlock.", "atlas": "The Atlas of Falls is behind the coffee unlock.",
@@ -678,6 +695,11 @@ func show_unlock(reason: String) -> void:
 	var wk := UIKit.label("Acts I and II are always free. Acts III and IV are free every Saturday and Sunday.", 17, UIKit.DIM, true, "italic")
 	v.add_child(wk)
 	if not Entitlement.unlocked():
+		var lr := String(Entitlement.last_result)
+		if lr != "" and Entitlement.has_store():
+			var rl := UIKit.label("Payment pending. The unlock opens when Google Play confirms it." if lr == "pending" else "Purchase didn't go through. Try again later.", 18, Color("ffd27a"), true, "italic")
+			rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			v.add_child(rl)
 		if Entitlement.store_ready():
 			var pr := Entitlement.price_text()
 			var buy := UIKit.button(("Buy for " + pr) if pr != "" else "Buy the unlock", func(): Entitlement.buy(), 60)
@@ -687,10 +709,16 @@ func show_unlock(reason: String) -> void:
 			rs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			v.add_child(rs)
 		else:
-			var no := UIKit.label("Buy the unlock in the Play Store version of Rift Survivors.", 18, Color("ffd27a"), true, "italic")
+			# a backend that has not connected (offline, billing unavailable, still starting) is not the sideload APK
+			var no := UIKit.label("Can't reach Google Play right now. Try again in a moment." if Entitlement.has_store() else "Buy the unlock in the Play Store version of Rift Survivors.", 18, Color("ffd27a"), true, "italic")
 			no.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			v.add_child(no)
-	_back(v, "options" if reason == "" else ("menu" if reason == "act" else "endgame"))
+	# Back: to the page that opened the offer (Options keeps its own back target, the Daily page its own)
+	var from := _unlock_from
+	UIKit.foot(v).add_child(UIKit.button("Back", func():
+		if reason == "" or from == "Options": act.emit("options", _opt_back)
+		elif from == "Daily Rift": act.emit("daily", _daily_back)
+		else: act.emit("menu" if reason == "act" else "endgame", null)))
 
 ## A small padlock for a tile or button's right edge.
 class LockGlyph extends Control:
@@ -1186,6 +1214,7 @@ var _opt_tab := 0
 const OPT_TABS := ["Audio", "Graphics", "Game", "Diagnostics"]
 const UI_SCALES := [0.85, 1.0, 1.15, 1.3]
 func show_options(back: String = "menu") -> void:
+	_opt_back = back
 	var v := _open(900)
 	_title(v, "Options", "Broken Skies: Rift Survivors " + Diag.version())
 	# upright the four tabs take two rows: on one row they needed ~600 units, wider than an S22's 598-unit canvas
@@ -1915,6 +1944,15 @@ static func torment_sub(tm: int) -> String:
 	var T: Dictionary = Content.TORMENT[tm]
 	return "+%d%% loot  \u00b7  %s" % [int(float(T.loot) * 100), Content.TORMENT_RULES[tm - 1]]
 
+## An entry of World.opened that the coffee unlock still holds shut: the Atlas, Greater Rifts, every Torment tier, Act V,
+## and Acts III-IV on a weekday.
+static func is_coffee_only(o: String, unlocked: bool, weekend: bool) -> bool:
+	if unlocked: return false
+	if o == "Atlas" or o == "Greater Rifts" or o.begins_with("Torment"): return true
+	for i in range(2, Content.STAGES.size()):
+		if String(Content.STAGES[i].name) == o: return not Access.act_open(i, false, weekend)
+	return false
+
 static func opened_text(o: String) -> String:
 	if not o.begins_with("Torment"): return o
 	for n in range(1, Content.TORMENT.size()):
@@ -1939,12 +1977,19 @@ func show_end(w: World) -> void:
 	# Act I (Act II, the Daily Rift, the Atlas, Greater Rifts, Torment I) was not named at all
 	var opened: Array = w.new_unlocks.map(func(x): return String(Content.WEAPONS[x].name))
 	if not opened.is_empty(): opened[opened.size() - 1] = String(opened[opened.size() - 1]) + " (at level-ups)"
-	for o in w.opened: opened.append(opened_text(String(o)))
+	var coffee_only: Array = []          # what the run opened that still waits behind the coffee unlock
+	for o in w.opened:
+		if is_coffee_only(String(o), Entitlement.unlocked(), Entitlement.weekend_now()): coffee_only.append(String(o))
+		else: opened.append(opened_text(String(o)))
 	if not opened.is_empty():
 		var ul := UIKit.label("Unlocked: " + ", ".join(opened), 18, UIKit.GOLD, true, "display")
 		ul.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		ul.set_meta("unlocked", true)
 		v.add_child(ul)
+	if not coffee_only.is_empty():
+		var cl := UIKit.label("With the coffee unlock: " + ", ".join(coffee_only), 17, UIKit.DIM, true, "italic")
+		cl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(cl)
 	if not bool(Save.data.get("camp_seen", false)) and not w.daily:      # a new exile: point them to the Camp
 		var tip := UIKit.label("Captain Brask: \u201c%s\u201d" % String(CampPages.next_station(Save.data)[1]), 17, Color("cfe8c0"), true, "italic")
 		tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
