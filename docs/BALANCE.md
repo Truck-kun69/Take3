@@ -1298,7 +1298,7 @@ rename), marked (0.12.2). "Not met, owner's call pending (R28/R31c/R32d)" marks 
 | Goal 5: mid A5 Torment I wins | 6-7 of 16 | not measured | 8/16 (r14_a5t1), at DMG_LATE_K 3.5 (was 11/16) | not met, 1 over (was 4 over) |
 | Goal 5: mid A5 Torment II wins | 4 of 16 | 3/16 (0.12.1) | 12/16 (r14_a5t2), at DMG_LATE_K 3.5 (was 11/16) | not met, 8 over (one more than before; within 16-seed noise) |
 | Goal 5: Torment III-VI, Acts I, III, V | no rise over one run in eight | | A1 and A3 none; A5 on 16 seeds 5, 7, 4, 5 of 16 (none over 2/16); on 8 seeds one flag, T5 1/8 to T6 3/8 | yes on 16 seeds; one 8-seed flag, see the ruling |
-| Goal 6: near-white pixels, late frames | <= 15% | 20-54% before | after r1 5.3-37.8%, after r2 4.1-37.7% | not met, owner's call pending (R32d); see docs/OPTIMIZATION.md |
+| Goal 6: near-white pixels, late frames | <= 15% | 20-54% before; 12.0-37.5% at 2d4b5fe (median 30.6) | after r1 5.3-37.8%, after r2 4.1-37.7%; with the owner's quieter threat warnings (0.13 calls, Task 3) 4.4-26.4% (median 15.5, 7 of 16 frames under 15%; late_bench 19.0, 25.4) | not met on every frame; what stays white is mostly not a threat warning (ice veins, lightning, runes, pale foes), and the readability floors hold; see docs/OPTIMIZATION.md goal 6 |
 | Goal 3: threat icons, colours and sounds | no balance measure | | unit group `faces` | n/a |
 
 Act V on the wins rows: Normal 13/16 and 24/32, Torment I 11/16 and Torment II 11/16 all read above their bands, as at Tasks 13 and 15. Every in-range lever

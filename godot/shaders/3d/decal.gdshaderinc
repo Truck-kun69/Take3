@@ -10,6 +10,7 @@ instance uniform float inner = 0.0;      // ring inner radius fraction, cone hal
 instance uniform float hatch = 0.0;
 instance uniform float gap = 0.0;        // ring / disc: half-angle (radians) of a gap around local +x left clear (the closing seal; a disc's from r inner)
 instance uniform float calm = 0.0;       // 1: no pulse (the reduce-flashing option)
+instance uniform float fill_k = 1.0;     // kind 0: scales its fill alone, not its edge or hatching (FX3D.HOSTILE_FILL_K on a hostile disc)
 uniform float time = 0.0;
 #include "res://shaders/3d/terrain_h.gdshaderinc"
 void vertex() {
@@ -24,7 +25,7 @@ void fragment() {
 	float pulse = mix(0.6 + 0.4 * sin(time * 10.0), 0.8, calm);
 	if (kind < 0.5) {
 		float edge = smoothstep(0.9, 0.97, r) * smoothstep(1.0, 0.97, r);
-		float fill = step(r, prog) * 0.55 + 0.18;
+		float fill = (step(r, prog) * 0.55 + 0.18) * fill_k;
 		a = (r < 1.0 ? fill : 0.0) + edge * (1.4 + pulse * step(0.8, prog));
 		if (hatch > 0.5 && r < 1.0) a += step(0.5, fract((p.x + p.y) * 6.0 + time)) * 0.25;
 		if (gap > 0.0) {

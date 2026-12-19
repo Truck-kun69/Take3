@@ -469,11 +469,75 @@ frames: 83-98 before, 54-59 after.
 What remains: additive threat effects stacked round the hero (Mortar fills, Firebrand lines, the hero's own blast, boss rings), seen in
 the L* >= 80 masks. Proposed levers for the owner, none built (they change goal 3's danger look): a stack rule that makes overlapped
 hostile discs share their strength (a four-Mortar still went from 18.6% to 11.1% with one, then reverted); a lower hostile fill alpha;
-a lower Firebrand line alpha; a cap on the hero blast glow.
+a lower Firebrand line alpha; a cap on the hero blast glow. (The owner took all four in 0.13: see "Goal 6, the owner's call" below.)
 
 late_bench against a9c214e, High, six seeds, three runs a side (`tools/late_compare.py`): median per-seed sim+view delta +1.6%
 (sim -0.3%, view +3.9%); per seed +10.4, +3.9, -4.2, -0.6, +9.8, -22.4. Within noise (at most +5%). Measured before the revert of the
 stack rule, which only removes work.
+
+### Goal 6, the owner's call: quieter threat warnings (0.13 owner calls, Task 3)
+
+The owner's call: "tone down the threat warnings". The four levers above are built, view-side only (`FX3D`, `decal.gdshaderinc`;
+the sim's `Tele.col` stays, no `w.rng` draw):
+
+- The stack rule: past one, the hostile discs on screen share `TELE_STACK` 1.5 between them (each at 1.5 / n, never under
+  `TELE_STACK_MIN` 0.3). One disc is drawn at full strength.
+- `HOSTILE_FILL_K` 0.3 scales a hostile disc's fill alone (a new `fill_k` instance uniform); its edge ring and hatching keep their
+  strength, so the shape and the "hostile" stripes stay.
+- `FIRE_LINE_K` 0.4 scales every hostile line (a Firebrand's flames, a boss's dash-cleave and beam).
+- `BOSS_RING_K` 0.75 scales a hostile ring (the Tide Bishop's toll, the Herald's arena) and a hostile cone. The closing seal (a ring
+  with a gap) is its own warning and keeps its strength.
+- `HERO_GLOW_CAP` 0.6: the hero's own blast rings within 0.4 x view_r of the hero, and the Incineration's burning ground there, have
+  their summed alpha capped. A fragment's ring and a Rift Echo's (violet) are pickups and keep their strength (a test pins the
+  fragment ground ring's alpha unchanged beside a stack).
+
+The readability floors (unit group `calls`, `_quiet_warning_tests`), dE00 of the drawn body (`ground.lerp(col, alpha)`) from the
+lowest of Act V's ice and its three ground tones: a lone Mortar's fill 18.3 (floor 10), one of four stacked Mortars 6.0 (floor 5),
+a Firebrand line 18.2 (floor 10), the boss ring 16.8 (floor 10). The fill can go little lower: at about 0.25 the four-stack floor binds.
+
+The factors were cut in three steps, each captured: the first guess (fill 0.7, line 0.7), then 0.4 / 0.5, then 0.3 / 0.4, then the
+burning ground added to the hero cap. Captures as above (`timeline_shot.tscn -- 4 2 4207 mid 0`, late_bench `-- 3`), 2340x1080, High,
+xvfb Mobile, `near_white.py`. Before = 2d4b5fe (two runs, rB and rB2), after = the final tree (rA and rA2). The goal 6 table above
+(a9c214e before, the 0.13 release tree after) stays as the earlier record.
+
+| Frame | Before rB | Before rB2 | After rA | After rA2 |
+|---|---|---|---|---|
+| 4:40 | 14.5 | 12.0 | 15.5 | 4.4 |
+| 5:20 | 30.3 | 12.9 | 21.2 | 14.9 |
+| 6:00 | 33.9 | 18.8 | 11.3 | 15.5 |
+| 6:40 | 18.7 | 20.2 | 22.5 | 9.2 |
+| 7:10 | 30.9 | 20.9 | 24.1 | 11.6 |
+| 7:50 | 32.2 | 34.2 | 20.6 | 17.6 |
+| boss arrives | 31.0 | 37.5 | 26.4 | 4.9 |
+| boss half life | 34.1 | 37.5 | 19.3 | 13.2 |
+| late_bench High (two runs) | 19.2, 21.5 | | 19.0, 25.4 | |
+
+Over the 16 frames: median 30.6% before, 15.5% after; mean 26.2 to 15.8; the most 37.5 to 26.4; 3 frames under 15% before, 7 after.
+The steps between (one run each, from 4:40 to the boss): first guess 10.8, 18.7, 11.2, 7.5, 24.7, 25.7, 6.1 (late 23.8); 0.4 / 0.5:
+6.9, 9.7, 15.1, 15.6, 21.7, 16.6, 9.0 (late 20.6, 14.5); 0.3 / 0.4 without the burning ground: 7.5, 24.4, 6.3, 19.9, 19.5, 26.9,
+14.5. Runs vary by about 10 points a frame (the bot's pace); late_bench by about 6 at the same tree.
+
+The 15% aim is not met on every frame. What stays white in the L* >= 80 masks (build/white/final/masks) is mostly not a threat
+warning: the ice's crack veins, lightning chains (Superconduct), shrine and event rune circles, pale foes in a pack, the hero's own
+weapon arcs, and the edges and stripes of many stacked discs (each at the stack floor of 0.3; lower would fail the four-stack floor).
+The hostile fills and lines that dominated the before masks are gone from them. Readability was not traded for the number.
+
+Stills, 3D, Act V at a frozen lake's shore (a scratch scene, not committed): a four-Mortar volley on the hero (17.6% to 10.0%), a
+Firebrand line across ice and ground (14.1% to 9.1%), the Tide Bishop's toll, its disc on the hero and the ring round it (92.7% to
+75.8%: one disc, drawn at full edge and hatching strength). All three read by eye on ice and ground after.
+
+late_bench against 2d4b5fe (`tools/late_compare.py --base <2d4b5fe worktree> --new <tree> --tier <n>`, six seeds, three runs a side,
+run alone). The first round was noisy on this machine (tier 3 +27.0% with the untouched sim at +29.4%, one seed's sim +51%; tier 2
++8.3% with the sim at +8.5%, the view -0.8%), so both tiers were run again:
+
+| Bench | Tier 3 (High) | Tier 2 (Medium) |
+|---|---|---|
+| Plain late_bench | LATECMP tier 3: +1.4% (sim -5.1%, view +2.5%) | LATECMP tier 2: +0.1% (sim -1.6%, view +0.6%) |
+
+Per seed, tier 3: -23.0, +5.9, +5.5, +10.9, -4.5, -2.8; tier 2: -6.8, -0.5, -5.5, +0.7, +6.1, +0.8. Within noise (at most +5%).
+
+The balance cell before and after (`run_cell.sh r14_quiet 4 mid 4 0 16` on the first-guess tree, `r14_quiet2` on the final tree,
+each against `build/balance/r14_frag`) matches on all 16 seeds on won, t and kills, both times.
 
 ### Final: late_bench against 0.12.2 (Task 18, release)
 

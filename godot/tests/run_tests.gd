@@ -11311,6 +11311,7 @@ func _white_tests() -> void:
 func _calls_tests() -> void:
 	ok(World.DMG_LATE_K == 3.5, "Act V late damage is the owner's 3.5")
 	await _fragment_tests()
+	_quiet_warning_tests()
 
 ## The owner's calls, fragments: a fragment (Rupture, Greed, Dread) reads as a fragment, and as its kind, at a glance (a white-cored shard, a ring at
 ## its feet, an icon and a beam in its kind's colour, in 3D and in Classic 2D), and picking one up is a moment (a banner saying how
@@ -11483,6 +11484,184 @@ func _fragment_tests() -> void:
 		var lit2 := vf.fx._lights.filter(func(l: Array) -> bool: return (l[1] as Color).is_equal_approx(rc))
 		ok(lit2.size() == 1 and is_equal_approx(float(lit2[0][2]), FX3D.RING_LIGHT), "3D, without it: the ring lights the ground at %.1f (%s)" % [FX3D.RING_LIGHT, str(lit2)])
 		vf.free()                    # now: the runner disposes the worlds before a queued free would come
+	Save.data = keep
+
+## The owner's calls, quieter threat warnings (0.13 goal 6: the late screen under 15% near-white). View-side only: the sim's Tele.col
+## stays. Stacked hostile discs share their strength (one is drawn at full strength), hostile fills, lines, boss rings and cones are
+## lighter, and the hero's own blast rings are capped. Each warning must still read on Act V's ice and its ground (dE00 floors).
+func _quiet_warning_tests() -> void:
+	print("== calls: quieter threat warnings")
+	# ---- the stack rule (restored from 0134856): one disc at full strength, n discs 1.5 / n each, never under 0.3
+	ok(FX3D.tele_stack_k(0) == 1.0 and FX3D.tele_stack_k(1) == 1.0, "one hostile disc is drawn at full strength (tele_stack_k(1) = %.3f)" % FX3D.tele_stack_k(1))
+	ok(is_equal_approx(FX3D.tele_stack_k(2), 0.75) and is_equal_approx(FX3D.tele_stack_k(4), 0.375) and is_equal_approx(FX3D.tele_stack_k(10), 0.3)
+		and is_equal_approx(FX3D.TELE_STACK_MIN, 0.3) and is_equal_approx(FX3D.tele_stack_k(40), 0.3),
+		"the stack rule: two discs 0.75 each, four 0.375, ten and forty at the floor 0.3 (%.3f, %.3f, %.3f, %.3f)" % [FX3D.tele_stack_k(2), FX3D.tele_stack_k(4),
+		FX3D.tele_stack_k(10), FX3D.tele_stack_k(40)])
+	var ks := [FX3D.HOSTILE_FILL_K, FX3D.FIRE_LINE_K, FX3D.BOSS_RING_K]
+	ok(ks.all(func(k: float) -> bool: return k > 0.0 and k <= 1.0) and FX3D.HERO_GLOW_CAP > 0.0,
+		"each factor in (0, 1]: fill %.2f, line %.2f, boss ring %.2f; the hero blast cap %.2f > 0" % (ks + [FX3D.HERO_GLOW_CAP]))
+	# ---- the shader bodies the floors read (decal.gdshaderinc): a disc's fill once armed 0.55 + 0.18 (fill_k scales it, not the
+	# edge or the hatching), a line's 0.3 + 0.45, a ring's band 0.25 + 0.5 x its pulse (0.8 held steady, the pulse's mean)
+	var src := FileAccess.get_file_as_string("res://shaders/3d/decal.gdshaderinc")
+	ok(src.contains("float fill = (step(r, prog) * 0.55 + 0.18) * fill_k;") and src.contains("a = (r < 1.0 ? fill : 0.0) + edge * (1.4 + pulse * step(0.8, prog));")
+		and src.contains("a += step(0.5, fract((p.x + p.y) * 6.0 + time)) * 0.25;") and src.contains("a = step(side, 1.0) * (0.3 + 0.45 * step(UV.x, prog))")
+		and src.contains("a = band * (0.25 + 0.5 * step(0.999, prog) * pulse) + rim;") and src.contains("float pulse = mix(0.6 + 0.4 * sin(time * 10.0), 0.8, calm);"),
+		"the decal shader's bodies are the ones the floors below read (fill_k on the fill alone)")
+	const DISC_BODY := 0.55 + 0.18
+	const LINE_BODY := 0.3 + 0.45
+	const RING_BODY := 0.25 + 0.5 * 0.8
+	# ---- drawn through _decals in Act V: a lone Mortar disc, a Firebrand line, the Tide Bishop's ring, your own ground, the seal and a
+	# fragment; then four Mortar discs on the hero and the same fragment
+	var keep: Dictionary = Save.data
+	Save.data = Save.defaults()
+	Save.data.options.sound = false
+	var w := _world({"mode": "campaign", "stage": 4, "hero": 2, "seed": 4207})
+	w.teles.clear()
+	w.fx.clear()
+	w.picks.clear()
+	var v := WorldView3D.new()
+	add_child(v)
+	v.bind(w)
+	var fx := v.fx
+	var at := func(q: Vector2) -> int:                     # the pool slot drawn at q (each decal below has its own centre)
+		for i in fx._decal_used:
+			if Vector2(fx.decals[i].transform.origin.x, fx.decals[i].transform.origin.z).distance_to(q) < 0.01: return i
+		return -1
+	var o := w.pp
+	var mortar := w.add_tele(0, o + Vector2(-300, 0), World.MORTAR_R, 1.0, 0.0, 1.0, true, false, -1, Color(Content.WARN, 0.55), World.MORTAR_TAG)
+	var fire := w.add_tele(2, o + Vector2(0, 200), 0.0, 1.0, 1.0, 1.0, true, false, Content.El.FIRE, Color(World.FIRE_COL, 0.5), World.FIRE_TAG)
+	fire.length = 300.0; fire.width = 40.0; fire.dir = Vector2.RIGHT
+	var bell := w.add_tele(1, o + Vector2(300, -300), 260.0, 1.0, 0.0, 1.0, true, false, Content.El.COLD, Color(0.5, 0.95, 0.85, 0.5), "the tolling bell")
+	bell.r2 = 150.0
+	var own := w.add_tele(0, o + Vector2(-300, -300), 120.0, 0.0, 5.0, 1.0, false, true, Content.El.FIRE, Color(w.el(Content.El.FIRE), 0.5), "ground")
+	var frag := w.add_pick(o + Vector2(0, -200), "fragment", 0.0, "rupture")
+	fx._decals()
+	var sm := at.call(mortar.pos) as int
+	var sf := at.call(fire.pos + fire.dir * fire.length * 0.5) as int
+	var sb := at.call(bell.pos) as int
+	var sg := at.call(own.pos) as int
+	var sr := at.call(frag.pos) as int
+	ok(sm >= 0 and sf >= 0 and sb >= 0 and sg >= 0 and sr >= 0, "each is drawn (slots %d %d %d %d %d)" % [sm, sf, sb, sg, sr])
+	if sm < 0 or sf < 0 or sb < 0 or sg < 0 or sr < 0:
+		v.free()
+		Save.data = keep
+		return
+	var one: Color = fx._decal_col[sm]
+	ok(is_equal_approx(one.a, 0.85) and is_equal_approx(fx._decal_fill[sm], FX3D.HOSTILE_FILL_K),
+		"a lone Mortar disc keeps today's 0.85 (its edge and hatching as strong as before); its fill alone at %.2f (%.3f, fill %.2f)" % [FX3D.HOSTILE_FILL_K, one.a, fx._decal_fill[sm]])
+	var fl: Color = fx._decal_col[sf]
+	var bl: Color = fx._decal_col[sb]
+	ok(is_equal_approx(fl.a, 0.8 * FX3D.FIRE_LINE_K) and is_equal_approx(fx._decal_fill[sf], 1.0), "a Firebrand line at 0.8 x %.2f (%.3f)" % [FX3D.FIRE_LINE_K, fl.a])
+	ok(is_equal_approx(bl.a, 0.8 * FX3D.BOSS_RING_K), "the Tide Bishop's ring at 0.8 x %.2f (%.3f)" % [FX3D.BOSS_RING_K, bl.a])
+	ok(is_equal_approx((fx._decal_col[sg] as Color).a, 0.22) and is_equal_approx(fx._decal_fill[sg], 1.0), "your own burning ground is as before (%.3f)" % (fx._decal_col[sg] as Color).a)
+	var ring_frag: Color = fx._decal_col[sr]
+	ok(ring_frag == Color(Content.fragment_col("rupture"), 0.8) and is_equal_approx(fx._decal_fill[sr], 1.0),
+		"a fragment's ring keeps Task 2's colour and 0.8 with the factors in place (%s)" % str(ring_frag))
+	# the closing seal is the seal's own (its slam and posts), not a boss ring: drawn as before
+	w.teles.clear()
+	var seal := w.add_tele(1, o + Vector2(600, 600), 200.0, 1.0, 1.0, 0.0, true, false, -1, Color(World.SEAL_COL, 0.5), World.SEAL_TAG)
+	seal.gap_ang = 0.6; seal.r2 = 170.0
+	fx._decals()
+	var ss := at.call(seal.pos) as int
+	ok(ss >= 0 and is_equal_approx((fx._decal_col[ss] as Color).a, 0.8), "the closing seal keeps its 0.8 (%.3f)" % ((fx._decal_col[ss] as Color).a if ss >= 0 else -1.0))
+	# four Mortar discs on the hero: each at 1.5 / 4 of the lone one's alpha, the fill at the fill factor on top; the fragment's ring unchanged
+	w.teles.clear()
+	var four: Array = []
+	for k in 4: four.append(w.add_tele(0, o + Vector2(20 * k - 30, 15 * (k % 2)), World.MORTAR_R, 1.0, 0.0, 1.0, true, false, -1, Color(Content.WARN, 0.55), World.MORTAR_TAG))
+	fx._decals()
+	var four_ok := true
+	var stacked := 1.0
+	for z in four:
+		var s4 := at.call(z.pos) as int
+		four_ok = four_ok and s4 >= 0 and is_equal_approx(fx._decal_fill[s4], FX3D.HOSTILE_FILL_K)
+		if s4 >= 0:
+			stacked = minf(stacked, (fx._decal_col[s4] as Color).a)
+	ok(four_ok and is_equal_approx(stacked, 0.85 * 0.375), "four stacked Mortar discs: each at 0.85 x 0.375 (%.3f)" % stacked)
+	var sr2 := at.call(frag.pos) as int
+	ok(sr2 >= 0 and fx._decal_col[sr2] == ring_frag, "and the fragment's ring is the same beside them (%s)" % str(fx._decal_col[sr2] if sr2 >= 0 else null))
+	# ---- the hero's own blast: two Incineration rings round the hero share HERO_GLOW_CAP; a fragment pickup's ring at the hero and a
+	# blast far off keep their strength. Four rings: ring_dim stays 1
+	w.teles.clear()
+	var ring := func(q: Vector2, c: Color) -> Dictionary: return {"k": "ring", "pos": q, "r": 0.0, "max": 120.0, "col": c, "life": 0.35, "t": 0.1}
+	var blasts := [ring.call(o + Vector2(12, 5), Contagion.COL), ring.call(o + Vector2(-14, 9), Color("ff7b50"))]
+	var pick_ring: Dictionary = ring.call(o + Vector2(3, -11), Content.fragment_col("greed"))
+	var far: Dictionary = ring.call(o + Vector2(w.view_r * 0.8, 0), Color("ff7b50"))
+	var blast_a := func() -> Array:                         # the drawn alphas: the blasts' sum, each blast's, the pickup's, the far one's
+		fx._decals()
+		var each: Array = []
+		for f in blasts: each.append((fx._decal_col[at.call(f.pos)] as Color).a)
+		return [each.reduce(func(s: float, x: float) -> float: return s + x, 0.0), each, (fx._decal_col[at.call(pick_ring.pos)] as Color).a,
+			(fx._decal_col[at.call(far.pos)] as Color).a]
+	w.fx.clear()
+	w.fx.append_array(blasts + [pick_ring, far])
+	var full: Array = blast_a.call()
+	ok(is_equal_approx(full[0], FX3D.HERO_GLOW_CAP) and is_equal_approx(full[1][0], FX3D.HERO_GLOW_CAP * 0.5) and is_equal_approx(full[1][1], FX3D.HERO_GLOW_CAP * 0.5),
+		"two blast rings at the hero (alpha 1 each) share the cap %.2f (%s)" % [FX3D.HERO_GLOW_CAP, str(full)])
+	ok(is_equal_approx(full[2], 1.0) and is_equal_approx(full[3], 1.0), "a fragment pickup's ring at the hero and a blast at 0.8 view_r keep 1.0 (%.3f, %.3f)" % [full[2], full[3]])
+	# the Incineration's burning ground near the hero is the hero's blast glow too: its fill joins the sum, its fill and edge take the factor
+	var cg := w.contagion
+	ok(cg != null, "the Emberwitch has an Incineration")
+	if cg != null:
+		var keep_zones: Array = cg.zones.duplicate()
+		cg.zones.clear()
+		var zfar := o + Vector2(w.view_r * 0.8, 120)
+		for q in [o + Vector2(40, -30), o + Vector2(-40, 30), zfar]: cg.zones.append({"pos": q, "r": 85.0, "t": 0.0, "next": 1.0, "power": 1.0})
+		w.fx.clear()
+		w.fx.append_array(blasts)
+		fx._decals()
+		var zsum := 0.0
+		for f in blasts: zsum += (fx._decal_col[at.call(f.pos)] as Color).a
+		var z0 := at.call(o + Vector2(40, -30)) as int
+		var z1 := at.call(o + Vector2(-40, 30)) as int
+		zsum += (fx._decal_col[z0] as Color).a + (fx._decal_col[z1] as Color).a
+		var want_k := FX3D.HERO_GLOW_CAP / (2.0 + 2.0 * FX3D.zone_alpha(0.0))
+		ok(is_equal_approx(zsum, FX3D.HERO_GLOW_CAP) and is_equal_approx((fx._decal_col[z0 + 1] as Color).a, 0.7 * want_k)
+			and is_equal_approx((fx._decal_col[at.call(zfar)] as Color).a, 0.3),
+			"two burning grounds and two blast rings at the hero share the cap (sum %.3f, each ground's edge at 0.7 x %.3f); one far off keeps 0.3" % [zsum, want_k])
+		cg.zones.clear()
+		cg.zones.append_array(keep_zones)
+	w.fx.clear()
+	w.fx.append(ring.call(o + Vector2(12, 5), Color(Contagion.COL, 0.5)))
+	fx._decals()
+	ok(is_equal_approx((fx._decal_col[at.call(o + Vector2(12, 5))] as Color).a, 0.5), "a lone blast under the cap is drawn as before (0.5)")
+	# with Reduce flashing (Task 2's RING_CALM on every ring) and the cap together: each ring calm, and the blasts' sum still at most the cap
+	Save.data.options.reduce_flash = true
+	w.fx.clear()
+	w.fx.append_array(blasts + [pick_ring, far])
+	var calm: Array = blast_a.call()
+	ok(calm[0] <= FX3D.HERO_GLOW_CAP + 1e-6 and calm[1].all(func(x: float) -> bool: return x <= FX3D.RING_CALM + 1e-6)
+		and is_equal_approx(calm[2], FX3D.RING_CALM) and is_equal_approx(calm[3], FX3D.RING_CALM),
+		"Reduce flashing and the cap: blasts %s (sum %.3f, at most %.2f), the pickup's ring and the far one at RING_CALM %.2f (%.3f, %.3f)" % [str(calm[1]), calm[0],
+		FX3D.HERO_GLOW_CAP, FX3D.RING_CALM, calm[2], calm[3]])
+	Save.data.options.reduce_flash = false
+	# ---- the floors: each warning drawn over Act V's ice and its ground (ground.lerp(colour, alpha) against the ground, CIEDE2000).
+	# Ice: water.gdshader's mid ice albedo (linear 0.32, 0.43, 0.51) at the lit median L* 58 (docs/OPTIMIZATION.md goal 6). Ground:
+	# Act V's terrain palette (Content.STAGES[4] g0, g1, g2). Act V's liquid is water: it has no lava ground
+	var alb := Vector3(0.32, 0.43, 0.51)
+	var lo := 0.0
+	var hi := 3.0
+	for it in 50:
+		var m := (lo + hi) * 0.5
+		if _lab(Color(alb.x * m, alb.y * m, alb.z * m).linear_to_srgb()).x < 58.0: lo = m
+		else: hi = m
+	var ice := Color(alb.x * lo, alb.y * lo, alb.z * lo).linear_to_srgb()
+	var st: Dictionary = Content.STAGES[4]
+	var grounds := [ice, Content.col(String(st.g0)), Content.col(String(st.g1)), Content.col(String(st.g2))]
+	ok(String(Content.TERRAIN[4].liquid) == "water" and absf(_lab(ice).x - 58.0) < 0.1, "the grounds: Act V's ice at L* %.1f and its palette (its liquid is water)" % _lab(ice).x)
+	var floor_de := func(c: Color, a: float) -> float:
+		var lowest := 1e9
+		for g in grounds: lowest = minf(lowest, _de00(g, g.lerp(Color(c.r, c.g, c.b), a)))
+		return lowest
+	var d_one: float = floor_de.call(one, one.a * FX3D.HOSTILE_FILL_K * DISC_BODY)
+	var d_four: float = floor_de.call(one, stacked * FX3D.HOSTILE_FILL_K * DISC_BODY)
+	var d_line: float = floor_de.call(fl, fl.a * LINE_BODY)
+	var d_ring: float = floor_de.call(bl, bl.a * RING_BODY)
+	ok(d_one >= 10.0, "floor: a lone Mortar's fill reads at %.1f dE00 at least on ice and ground (>= 10)" % d_one)
+	ok(d_four >= 5.0, "floor: one of four stacked Mortar fills at %.1f (>= 5)" % d_four)
+	ok(d_line >= 10.0, "floor: a Firebrand line at %.1f (>= 10)" % d_line)
+	ok(d_ring >= 10.0, "floor: the Tide Bishop's ring at %.1f (>= 10)" % d_ring)
+	print("  floors (dE00, the lowest of ice and ground): Mortar %.1f, one of four %.1f, Firebrand line %.1f, boss ring %.1f" % [d_one, d_four, d_line, d_ring])
+	v.free()
 	Save.data = keep
 
 func _rules_tests() -> void:

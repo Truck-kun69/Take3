@@ -58,6 +58,8 @@ var decals: Array[MeshInstance3D] = []
 var _decal_used := 0
 var _decal_gap := PackedFloat32Array()      # per pool slot: the gap and calm uniforms last set (set only when they change)
 var _decal_calm := PackedFloat32Array()
+var _decal_fill := PackedFloat32Array()     # per pool slot: the fill_k uniform last drawn with (set only when it changes)
+var _decal_col := PackedColorArray()        # per pool slot: the colour last drawn with (the tests read it: the dummy renderer keeps no uniforms)
 var marks_mm: MultiMeshInstance3D
 var _marks: Array = []          # [pos, rot, size, kind]
 var _mark_head := 0
@@ -220,6 +222,9 @@ void fragment() {
 		decals.append(d)
 	_decal_gap.resize(DECAL_POOL)
 	_decal_calm.resize(DECAL_POOL)
+	_decal_fill.resize(DECAL_POOL)
+	_decal_fill.fill(1.0)                    # the shader's default
+	_decal_col.resize(DECAL_POOL)
 	var mm_mat := ShaderMaterial.new()
 	var ms := Shader.new()
 	ms.code = """shader_type spatial;
@@ -961,8 +966,9 @@ func _lightning() -> void:
 # ================================================================= ground decals
 ## top: a hostile zone, drawn over the bodies and props standing in it (decal_top_mat), not under them.
 ## gap: a ring's gap, half-angle in radians around the basis' x axis (0 none); calm: 1 holds its pulse steady.
+## fill_k: a disc's (kind 0) fill alone is scaled by it, not its edge or hatching (HOSTILE_FILL_K on a hostile disc).
 func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, y: float = 0.6, top: bool = false,
-		gap: float = 0.0, calm: float = 0.0, dark: bool = false) -> void:
+		gap: float = 0.0, calm: float = 0.0, dark: bool = false, fill_k: float = 1.0) -> void:
 	if _decal_used >= DECAL_POOL: return
 	var slot := _decal_used
 	var d := decals[slot]
@@ -971,7 +977,11 @@ func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: flo
 	d.visible = true
 	d.transform = Transform3D(xform_basis, Vector3(pos.x, y, pos.y))
 	d.material_override = decal_dark_mat if dark else (decal_top_mat if top else decal_mat)
+	_decal_col[slot] = col
+	var fill_was := _decal_fill[slot]
+	_decal_fill[slot] = fill_k
 	if _headless: return                 # the dummy renderer keeps no materials: setting their instance uniforms only logs errors
+	if fill_was != fill_k: d.set_instance_shader_parameter("fill_k", fill_k)
 	d.set_instance_shader_parameter("col", col)
 	d.set_instance_shader_parameter("kind", kind)
 	d.set_instance_shader_parameter("prog", prog)
@@ -985,8 +995,8 @@ func _decal(pos: Vector2, xform_basis: Basis, kind: float, col: Color, prog: flo
 		d.set_instance_shader_parameter("calm", calm)
 
 func _circle(pos: Vector2, r: float, kind: float, col: Color, prog: float, inner: float = 0.0, hatch: bool = false, top: bool = false, dark: bool = false,
-		calm: float = 0.0) -> void:
-	_decal(pos, Basis().scaled(Vector3(r, 1, r)), kind, col, prog, inner, hatch, 0.6, top, 0.0, calm, dark)
+		calm: float = 0.0, fill_k: float = 1.0) -> void:
+	_decal(pos, Basis().scaled(Vector3(r, 1, r)), kind, col, prog, inner, hatch, 0.6, top, 0.0, calm, dark, fill_k)
 
 ## An effect ring (World.fx "ring": a pickup's, a level-up's, a slam's) as _decals draws it: in its colour, dimmer when many share
 ## the screen (dim), and at RING_CALM of its alpha with Options > Reduce flashing. Its light (_consume_feed) is RING_LIGHT, and
@@ -999,12 +1009,66 @@ static func ring_color(f: Dictionary, dim: float, calm: bool) -> Color:
 	c.a *= dim * (RING_CALM if calm else 1.0)
 	return c
 
+## The hero's own blast (0.13, the owner's call; goal 6): the effect rings of the hero's weapons and ult (a nova, an Incineration's
+## detonation, its burning ground's pulses and conflagrations, a meteor, an ult) round the hero added up to near-white over the
+## middle of the screen. Their summed alpha is capped: past HERO_GLOW_CAP, each is scaled by HERO_GLOW_CAP / the sum (after
+## ring_color, so with Reduce flashing the calmer alphas are summed). A ring counts when its centre is within HERO_BLAST_R x
+## view_r of the hero (the screen's middle, where goal 6 measures). A pickup's ring keeps its strength: a fragment's (its kind's
+## colour) and a Rift Echo's (violet). The Incineration's burning ground near the hero shares the same cap (hero_zone below).
+const HERO_GLOW_CAP := 0.6
+const HERO_BLAST_R := 0.4
+static func hero_blast(f: Dictionary, pp: Vector2, view_r: float) -> bool:
+	if f.k != "ring" or (f.pos as Vector2).distance_to(pp) > HERO_BLAST_R * view_r: return false
+	var c: Color = f.col
+	var rgb := Color(c.r, c.g, c.b)
+	return rgb != Content.fragment_col("") and Content.FRAGMENT_COL.find_key(rgb) == null
+## An Incineration's burning ground (Contagion.zones, the Emberwitch's blast glow on the ground) counts with them when its centre is
+## as near: its fill's alpha (zone_alpha) joins the sum, and its fill and edge are drawn at the same factor.
+static func hero_zone(pos: Vector2, pp: Vector2, view_r: float) -> bool:
+	return pos.distance_to(pp) <= HERO_BLAST_R * view_r
+static func zone_alpha(t: float) -> float:
+	return 0.3 * clampf((Contagion.ZONE_TIME - t) / 0.4, 0.0, 1.0)
+## The factor each of the hero's blast rings and burning grounds is drawn at, given their summed alpha.
+static func hero_glow_k(sum: float) -> float:
+	return 1.0 if sum <= HERO_GLOW_CAP else HERO_GLOW_CAP / sum
+
 ## The hero's ring: in a pack of sixty foes (tests/combat_shot.tscn, Act I) the hero could not be told from the swarm,
 ## and the x-ray silhouette only shows where props hide them. A ring in the hero's colour and a faint pool under it.
 ## The ring is drawn over the foes standing on it (decal_top_mat: no depth test, skips the hero by the stencil):
 ## depth-tested, the pack hid 43-79% of it in 7 frozen fights; on top 89-97% shows and 0-2% of the hero is repainted.
 ## The pool stays under the bodies (on top it washed the hero's colour over the foes beside it).
 const HERO_RING_R := 34.0
+
+## Quieter threat warnings (0.13, the owner's call: "tone down the threat warnings"; goal 6, the late screen under 15% near-white).
+## View-side only: the sim's Tele.col stays. The hostile telegraphs add (blend_add), and stacked round the hero in Act V they summed
+## to near-white (docs/OPTIMIZATION.md goal 6). The factors were cut in three steps (fill and line 0.7, then 0.4 and 0.5, then 0.3 and
+## 0.4), each measured on the timeline captures; the floors each must keep on Act V's ice and ground are in tests/run_tests.gd
+## (_quiet_warning_tests). At 0.3 one of four stacked discs is 6.0 dE00 from the ground against its floor of 5: about the lowest the
+## fill can go. What stays white past them is mostly not a threat warning (see the goal 6 masks).
+## The stack rule: past one, the hostile discs share TELE_STACK between them, so a four-Mortar volley or a Lockdown's volleys stop
+## summing to white. One disc is drawn at full strength; each of n at TELE_STACK / n, never under TELE_STACK_MIN. (Restored from
+## 0134856: a four-Mortar still went from 18.6% to 11.1% near-white with it.)
+const TELE_STACK := 1.5
+const TELE_STACK_MIN := 0.3
+static func tele_stack_k(n: int) -> float:
+	return 1.0 if n <= 1 else maxf(TELE_STACK_MIN, TELE_STACK / float(n))
+const HOSTILE_FILL_K := 0.3      # a hostile disc's fill (Mortars and the rest); its edge ring and hatching keep their strength. Floors: one 18.3, one of four 6.0
+const FIRE_LINE_K := 0.4         # a hostile line (a Firebrand's flames, a boss's dash-cleave and beam). Floor 18.2
+const BOSS_RING_K := 0.75        # a hostile ring (the Tide Bishop's double toll, the Herald's closing arena) and a hostile cone (a boss's dash-cleave). Floor 16.8
+
+## The colour _decals draws a telegraph in: its sim colour at alpha + 0.3 (at most 1), then the factors above. disc_k is
+## tele_stack_k of the hostile discs on screen. The closing seal (a ring with a gap) is its own warning and keeps its strength.
+## Every hostile cone is a boss's (Bosses: the dash-cleave; the volley's cone hurts no one).
+static func tele_color(z: World.Tele, disc_k: float) -> Color:
+	var c := Color(z.col.r, z.col.g, z.col.b, minf(1.0, z.col.a + 0.3))
+	if z.hostile:
+		match z.shape:
+			0: c.a *= disc_k
+			1: if z.gap_ang <= 0.0: c.a *= BOSS_RING_K
+			2: c.a *= FIRE_LINE_K
+			3: c.a *= BOSS_RING_K
+	return c
+
 func _decals() -> void:
 	_decal_used = 0
 	if not w.over and w.hp > 0.0:
@@ -1026,15 +1090,19 @@ func _decals() -> void:
 	for p in w.picks:
 		if p.k != "fragment" or (p.pos as Vector2).distance_to(w.pp) > cull: continue
 		_circle(p.pos, 26.0, 1, Color(Content.fragment_col(String(p.data)), 0.8), 1.0, 0.78, false, false, false, calm)
+	var disc_n := 0
+	for z in w.teles:
+		if z.shape == 0 and z.hostile and z.col.a > 0.01: disc_n += 1
+	var disc_k := tele_stack_k(disc_n)
 	for z in w.teles:
 		if z.col.a <= 0.01: continue
 		var prog := 1.0 - clampf(z.arm / z.arm_max, 0.0, 1.0) if z.arm > 0.0 else 1.0
-		var c := Color(z.col.r, z.col.g, z.col.b, minf(1.0, z.col.a + 0.3))
+		var c := tele_color(z, disc_k)
 		match z.shape:
 			0:
 				# hatched for everyone, not only in the colour-blind mode: a hostile zone and your own ground can share a
 				# hue (a Volatile foe's blast and your Sulphur flask's fire were the very same orange); stripes tell them apart
-				if z.hostile: _circle(z.pos, z.r, 0, c, prog, 0.0, true, true)
+				if z.hostile: _circle(z.pos, z.r, 0, c, prog, 0.0, true, true, false, 0.0, HOSTILE_FILL_K)
 				else:                                          # your own consecrated / burning ground
 					_circle(z.pos, z.r, 5, Color(c.r, c.g, c.b, 0.22), 1.0)
 					_circle(z.pos, z.r, 1, Color(c.r, c.g, c.b, 0.5), 1.0, 0.97)
@@ -1063,17 +1131,27 @@ func _decals() -> void:
 	for f in w.fx:
 		if f.k == "ring": rings += 1
 	var ring_dim := 1.0 if rings <= 4 else maxf(0.35, sqrt(4.0 / rings))
+	var blast_sum := 0.0
+	for f in w.fx:
+		if hero_blast(f, w.pp, w.view_r): blast_sum += ring_color(f, ring_dim, calm > 0.0).a
 	var cg := w.contagion
+	if cg != null:
+		for z in cg.zones:
+			if hero_zone(z.pos, w.pp, w.view_r): blast_sum += zone_alpha(float(z.t))
+	var blast_k := hero_glow_k(blast_sum)
 	if cg != null:
 		var fc := Content.el_col(Content.El.FIRE, w.colorblind)    # the Fire swatch, the colour-blind option's too
 		for z in cg.zones:                                 # Incineration: burning ground and its edge
 			var fade := clampf((Contagion.ZONE_TIME - float(z.t)) / 0.4, 0.0, 1.0)
-			_circle(z.pos, z.r, 5, Color(fc, 0.3 * fade), 1.0)
-			_circle(z.pos, z.r, 1, Color(fc.lerp(Color.WHITE, 0.15), 0.7 * fade), 1.0, 0.95)
+			var zk := blast_k if hero_zone(z.pos, w.pp, w.view_r) else 1.0
+			_circle(z.pos, z.r, 5, Color(fc, 0.3 * fade * zk), 1.0)
+			_circle(z.pos, z.r, 1, Color(fc.lerp(Color.WHITE, 0.15), 0.7 * fade * zk), 1.0, 0.95)
 	for f in w.fx:
 		if f.k == "ring":
 			var k: float = clampf(f.t / f.life, 0, 1)
-			_circle(f.pos, maxf(20.0, float(f.max)), 4, ring_color(f, ring_dim, calm > 0.0), k)     # many at once: each one dimmer
+			var rcol := ring_color(f, ring_dim, calm > 0.0)                 # many at once: each one dimmer
+			if blast_k < 1.0 and hero_blast(f, w.pp, w.view_r): rcol.a *= blast_k
+			_circle(f.pos, maxf(20.0, float(f.max)), 4, rcol, k)
 	for ev in w.director.active:
 		var col := Content.col(Content.EVENTS[ev.id].col)
 		match ev.id:
